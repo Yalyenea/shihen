@@ -141,16 +141,19 @@ func summarizeAI(items []domain.AITotal, filterAgent string) aiAggregate {
 func viewAI(st *appState) {
 	sortCol := ui.NewSignal("tokens")
 	sortDesc := ui.NewSignal(true)
+	summary := ui.NewMemoFunc(func() aiAggregate {
+		snap := st.historyFrame.Get()
+		if snap == nil || snap.History == nil {
+			return aiAggregate{}
+		}
+		return summarizeAI(snap.History.AI, st.aiAgent.Get())
+	}, nil)
 
 	ui.Column().Style(s.Width(s.Fill), s.Gap(30)).Children(func() {
 		// Top filter row: Agent tabs on left, range picker on right.
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8)).Children(func() {
 			ui.Dynamic(func() {
-				var items []domain.AITotal
-				if snap := st.snap.Get(); snap != nil && snap.History != nil {
-					items = snap.History.AI
-				}
-				agents := summarizeAI(items, "all").Agents
+				agents := summary.Get().Agents
 				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
 					ui.Text(locales.All()).Style(
 						stRangeTab,
@@ -175,20 +178,20 @@ func viewAI(st *appState) {
 		// Primary 4 KPIs (ccusage style).
 		metricRow(func() {
 			kpi(locales.TotalTokens(), func() string {
-				snap := st.snap.Get()
+				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil {
 					return "—"
 				}
-				agg := summarizeAI(snap.History.AI, st.aiAgent.Get())
+				agg := summary.Get()
 				return fmtCount(agg.InTotal + agg.OutTotal)
 			}, nil)
 
 			kpi(locales.CacheHit(), func() string {
-				snap := st.snap.Get()
+				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil {
 					return "—"
 				}
-				agg := summarizeAI(snap.History.AI, st.aiAgent.Get())
+				agg := summary.Get()
 				if agg.InTotal <= 0 {
 					return "—"
 				}
@@ -196,11 +199,11 @@ func viewAI(st *appState) {
 			}, nil)
 
 			kpi(locales.ApiValue(), func() string {
-				snap := st.snap.Get()
+				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil {
 					return "—"
 				}
-				agg := summarizeAI(snap.History.AI, st.aiAgent.Get())
+				agg := summary.Get()
 				if !agg.HasCost {
 					return "—"
 				}
@@ -208,11 +211,11 @@ func viewAI(st *appState) {
 			}, nil)
 
 			kpi(locales.CacheSavings(), func() string {
-				snap := st.snap.Get()
+				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil {
 					return "—"
 				}
-				agg := summarizeAI(snap.History.AI, st.aiAgent.Get())
+				agg := summary.Get()
 				if agg.SavedMicros <= 0 {
 					return locales.SessionCount(fmtCount(agg.Sessions))
 				}
@@ -222,11 +225,11 @@ func viewAI(st *appState) {
 
 		// Token composition bar (Cache Read / Fresh Input / Output).
 		ui.Dynamic(func() {
-			snap := st.snap.Get()
+			snap := st.historyFrame.Get()
 			if snap == nil || snap.History == nil {
 				return
 			}
-			agg := summarizeAI(snap.History.AI, st.aiAgent.Get())
+			agg := summary.Get()
 			tot := agg.InTotal + agg.OutTotal
 			if tot <= 0 {
 				return
@@ -283,7 +286,7 @@ func viewAI(st *appState) {
 				})
 			})
 			ui.Dynamic(func() {
-				snap := st.snap.Get()
+				snap := st.historyFrame.Get()
 				mode := st.aiChartMode.Get()
 				selectedAgent := st.aiAgent.Get()
 				if snap == nil || snap.History == nil {
@@ -339,7 +342,7 @@ func viewAI(st *appState) {
 
 		// Quota windows (CodexBar style), filtered by selected agent and showing freshness.
 		ui.Dynamic(func() {
-			snap := st.snap.Get()
+			snap := st.historyFrame.Get()
 			selectedAgent := st.aiAgent.Get()
 			if snap == nil || snap.History == nil || len(snap.History.Quotas) == 0 {
 				return
@@ -365,11 +368,11 @@ func viewAI(st *appState) {
 
 		// Agent share summary when viewing all agents and >=2 agents are present.
 		ui.Dynamic(func() {
-			snap := st.snap.Get()
+			snap := st.historyFrame.Get()
 			if snap == nil || snap.History == nil || st.aiAgent.Get() != "all" {
 				return
 			}
-			agg := summarizeAI(snap.History.AI, "all")
+			agg := summary.Get()
 			if len(agg.Agents) < 2 {
 				return
 			}
@@ -437,7 +440,7 @@ func viewAI(st *appState) {
 				ui.Text(locales.PricingNote()).Style(stSubtle)
 			})
 			ui.Dynamic(func() {
-				snap := st.snap.Get()
+				snap := st.historyFrame.Get()
 				selectedAgent := st.aiAgent.Get()
 				activeCol := sortCol.Get()
 				desc := sortDesc.Get()
@@ -446,7 +449,7 @@ func viewAI(st *appState) {
 					renderAIEmptyState(snap, selectedAgent)
 					return
 				}
-				agg := summarizeAI(snap.History.AI, selectedAgent)
+				agg := summary.Get()
 				if len(agg.Rows) == 0 {
 					renderAIEmptyState(snap, selectedAgent)
 					return

@@ -30,7 +30,7 @@ func viewApps(st *appState) {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(10), s.Gap(6)).Children(func() {
 					ui.Text(locales.Current()).Style(stMicroLabel)
 					ui.Text(func() string {
-						snap := st.snap.Get()
+						snap := st.historyFrame.Get()
 						if snap == nil || snap.Current == nil || snap.Current.Name == "" {
 							return "—"
 						}
@@ -39,7 +39,7 @@ func viewApps(st *appState) {
 				})
 
 				kpi(locales.Active(), func() string {
-					snap := st.snap.Get()
+					snap := st.historyFrame.Get()
 					if snap == nil || snap.History == nil {
 						return "—"
 					}
@@ -47,7 +47,7 @@ func viewApps(st *appState) {
 				}, nil)
 
 				kpi(locales.Focus(), func() string {
-					snap := st.snap.Get()
+					snap := st.historyFrame.Get()
 					if snap == nil || snap.History == nil {
 						return "—"
 					}
@@ -55,7 +55,7 @@ func viewApps(st *appState) {
 				}, nil)
 
 				kpi(locales.Idle(), func() string {
-					snap := st.snap.Get()
+					snap := st.historyFrame.Get()
 					if snap == nil || snap.History == nil {
 						return "—"
 					}
@@ -67,7 +67,7 @@ func viewApps(st *appState) {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
 			sectionHeader(locales.TimeDistribution(), nil)
 			ui.Dynamic(func() {
-				snap := st.snap.Get()
+				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil {
 					bucketBarChart(locales.TimeDistribution(), 136, nil, colAccent)
 					return
@@ -99,7 +99,7 @@ func viewApps(st *appState) {
 				compactSearchField(query, locales.FilterApps(), locales.FilterRanking())
 			})
 			ui.Dynamic(func() {
-				snap := st.snap.Get()
+				snap := st.historyFrame.Get()
 				q := strings.ToLower(strings.TrimSpace(query.Get()))
 				activeCol := sortCol.Get()
 				desc := sortDesc.Get()

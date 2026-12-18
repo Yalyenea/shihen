@@ -44,6 +44,9 @@ func (d *desktop) runApp(ctx context.Context, _ []domain.Cursor, emit func(domai
 		return err
 	}
 	return poll(ctx, time.Second, func() error {
+		if d.disabled()&domain.ActivityMonitor != 0 {
+			return nil
+		}
 		f, err := probeWindow(ctx, path, sway)
 		s := status("app_usage", "foreground", domain.Active)
 		if err != nil {

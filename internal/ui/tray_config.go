@@ -20,13 +20,14 @@ const (
 
 // TrayConfig controls which metrics appear in the menu bar and how compactly they render.
 type TrayConfig struct {
-	Style    string `json:"style"`
-	ShowCPU  bool   `json:"show_cpu"`
-	ShowMem  bool   `json:"show_mem"`
-	ShowGPU  bool   `json:"show_gpu"`
-	ShowNet  bool   `json:"show_net"`
-	ShowDisk bool   `json:"show_disk"`
-	ShowAI   bool   `json:"show_ai"`
+	Style      string `json:"style"`
+	HideLabels bool   `json:"hide_labels,omitempty"`
+	ShowCPU    bool   `json:"show_cpu"`
+	ShowMem    bool   `json:"show_mem"`
+	ShowGPU    bool   `json:"show_gpu"`
+	ShowNet    bool   `json:"show_net"`
+	ShowDisk   bool   `json:"show_disk"`
+	ShowAI     bool   `json:"show_ai"`
 }
 
 // DefaultTrayConfig displays CPU and Memory together in the compact 2-row stacked style.
@@ -47,9 +48,24 @@ func (c TrayConfig) normalized() TrayConfig {
 	return c
 }
 
+// Visible leaves the saved menu bar selection intact while a monitor is off.
+func (c TrayConfig) Visible(off domain.ResourceMask) TrayConfig {
+	c.ShowCPU = c.ShowCPU && off&domain.CPU == 0
+	c.ShowGPU = c.ShowGPU && off&domain.GPU == 0
+	c.ShowMem = c.ShowMem && off&domain.Memory == 0
+	c.ShowDisk = c.ShowDisk && off&domain.Disk == 0
+	c.ShowNet = c.ShowNet && off&domain.Network == 0
+	c.ShowAI = c.ShowAI && off&domain.AIMonitor == 0
+	return c
+}
+
 // HasMetrics reports whether at least one status bar metric is enabled.
 func (c TrayConfig) HasMetrics() bool {
-	return c.ShowCPU || c.ShowMem || c.ShowGPU || c.ShowNet || c.ShowDisk || c.ShowAI
+	return c.hasPercentages() || c.ShowNet || c.ShowDisk
+}
+
+func (c TrayConfig) hasPercentages() bool {
+	return c.ShowCPU || c.ShowMem || c.ShowGPU || c.ShowAI
 }
 
 // LoadTrayConfig reads tray preferences from disk, returning defaults when absent or invalid.
@@ -88,6 +104,20 @@ type TrayRow struct {
 	Value string
 }
 
+func (c TrayConfig) percentage(label string, value *float64) TrayRow {
+	if c.HideLabels {
+		label = ""
+	}
+	return TrayRow{Label: label, Value: fmtShortPct(value)}
+}
+
+func (r TrayRow) text() string {
+	if r.Label == "" {
+		return r.Value
+	}
+	return r.Label + " " + r.Value
+}
+
 // TrayColumn represents a compact vertical column (1 or 2 rows) in the macOS menu bar.
 type TrayColumn struct {
 	Top TrayRow
@@ -104,16 +134,16 @@ func BuildTrayColumns(snap *domain.Snapshot, cfg TrayConfig) []TrayColumn {
 
 	var scalars []TrayRow
 	if cfg.ShowCPU {
-		scalars = append(scalars, TrayRow{Label: "CPU", Value: fmtShortPct(ptCPU(pt))})
+		scalars = append(scalars, cfg.percentage("CPU", ptCPU(pt)))
 	}
 	if cfg.ShowMem {
-		scalars = append(scalars, TrayRow{Label: "MEM", Value: fmtShortPct(ptMemPct(pt))})
+		scalars = append(scalars, cfg.percentage("MEM", ptMemPct(pt)))
 	}
 	if cfg.ShowGPU {
-		scalars = append(scalars, TrayRow{Label: "GPU", Value: fmtShortPct(ptGPU(pt))})
+		scalars = append(scalars, cfg.percentage("GPU", ptGPU(pt)))
 	}
 	if cfg.ShowAI {
-		scalars = append(scalars, TrayRow{Label: "AI", Value: fmtShortPct(snapAIPct(snap))})
+		scalars = append(scalars, cfg.percentage("AI", snapAIPct(snap)))
 	}
 
 	var cols []TrayColumn
@@ -163,13 +193,13 @@ func FormatTrayTitleWithConfig(snap *domain.Snapshot, cfg TrayConfig) string {
 
 	var parts []string
 	if cfg.ShowCPU {
-		parts = append(parts, "CPU "+fmtShortPct(ptCPU(pt)))
+		parts = append(parts, cfg.percentage("CPU", ptCPU(pt)).text())
 	}
 	if cfg.ShowMem {
-		parts = append(parts, "MEM "+fmtShortPct(ptMemPct(pt)))
+		parts = append(parts, cfg.percentage("MEM", ptMemPct(pt)).text())
 	}
 	if cfg.ShowGPU {
-		parts = append(parts, "GPU "+fmtShortPct(ptGPU(pt)))
+		parts = append(parts, cfg.percentage("GPU", ptGPU(pt)).text())
 	}
 	if pt == nil {
 		pt = &domain.SystemPoint{}
@@ -181,7 +211,7 @@ func FormatTrayTitleWithConfig(snap *domain.Snapshot, cfg TrayConfig) string {
 		parts = append(parts, "R"+fmtCompactRate(pt.ReadBPS)+" W"+fmtCompactRate(pt.WriteBPS))
 	}
 	if cfg.ShowAI {
-		parts = append(parts, "AI "+fmtShortPct(snapAIPct(snap)))
+		parts = append(parts, cfg.percentage("AI", snapAIPct(snap)).text())
 	}
 	return strings.Join(parts, "  ")
 }
@@ -204,11 +234,11 @@ func FormatTrayPreview(snap *domain.Snapshot, cfg TrayConfig) string {
 	}
 	var groups []string
 	for _, col := range cols {
+		line := col.Top.text()
 		if col.Bot != nil {
-			groups = append(groups, fmt.Sprintf("%s %s / %s %s", col.Top.Label, col.Top.Value, col.Bot.Label, col.Bot.Value))
-		} else {
-			groups = append(groups, fmt.Sprintf("%s %s", col.Top.Label, col.Top.Value))
+			line += " / " + col.Bot.text()
 		}
+		groups = append(groups, line)
 	}
 	return strings.Join(groups, "   ")
 }

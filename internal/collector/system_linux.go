@@ -15,7 +15,7 @@ import (
 	"shihen/internal/domain"
 )
 
-func newAppSampler(context.Context) appSampler { return nil }
+func newAppSampler(context.Context, domain.ResourceMask) appSampler { return nil }
 
 func memoryStats(p *domain.SystemPoint) {
 	if m, err := mem.VirtualMemory(); err == nil && m.Total >= m.Available {
@@ -55,7 +55,11 @@ func network() counters {
 	return n
 }
 
-func power(p *domain.SystemPoint) { linuxPower(p, "/sys/class/power_supply") }
+func power(p *domain.SystemPoint, off domain.ResourceMask) {
+	if off&domain.Power == 0 {
+		linuxPower(p, "/sys/class/power_supply")
+	}
+}
 func linuxPower(p *domain.SystemPoint, root string) {
 	supplies, _ := os.ReadDir(root)
 	var now, total float64

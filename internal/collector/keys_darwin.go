@@ -166,7 +166,7 @@ func (d *desktop) runTap(ctx context.Context, h health, emit func(domain.Event) 
 				select {
 				case <-ctx.Done():
 					return nil
-				case <-time.After(100 * time.Millisecond):
+				case <-time.After(500 * time.Millisecond):
 				}
 			}
 			if !tap.allowed() {
@@ -178,7 +178,7 @@ func (d *desktop) runTap(ctx context.Context, h health, emit func(domain.Event) 
 			tap.enable(port, true)
 		}
 		// Bounded runs let cancellation unwind on this thread even without input.
-		if tap.run(mode, 0.05, false) == 1 {
+		if tap.run(mode, 0.5, false) == 1 {
 			if !tap.allowed() {
 				return h.report(emit, keyboardDenied())
 			}

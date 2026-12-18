@@ -24,51 +24,88 @@ type sysTabItem struct {
 	Label string
 }
 
-func sysTabItems() []sysTabItem {
-	return []sysTabItem{
-		{ID: SysTabCompute, Label: "CPU / GPU"},
-		{ID: SysTabMem, Label: locales.Memory()},
-		{ID: SysTabDisk, Label: locales.Disk()},
-		{ID: SysTabNet, Label: locales.Network()},
+func computeLabel(off domain.ResourceMask) string {
+	if off&domain.CPU != 0 {
+		return "GPU"
 	}
+	if off&domain.GPU != 0 {
+		return "CPU"
+	}
+	return "CPU / GPU"
 }
 
-func viewSystem(st *appState) {
+func sysTabItems(off domain.ResourceMask) []sysTabItem {
+	var tabs []sysTabItem
+	if off&(domain.CPU|domain.GPU) != domain.CPU|domain.GPU {
+		tabs = append(tabs, sysTabItem{SysTabCompute, computeLabel(off)})
+	} else if off&domain.Power == 0 {
+		tabs = append(tabs, sysTabItem{SysTabCompute, locales.Power()})
+	} else if off&domain.Thermal == 0 {
+		tabs = append(tabs, sysTabItem{SysTabCompute, locales.ThermalState()})
+	}
+	if off&domain.Memory == 0 {
+		tabs = append(tabs, sysTabItem{SysTabMem, locales.Memory()})
+	}
+	if off&domain.Disk == 0 {
+		tabs = append(tabs, sysTabItem{SysTabDisk, locales.Disk()})
+	}
+	if off&domain.Network == 0 {
+		tabs = append(tabs, sysTabItem{SysTabNet, locales.Network()})
+	}
+	return tabs
+}
+
+func viewSystem(st *appState, off domain.ResourceMask) {
+	tabs := sysTabItems(off)
+	if len(tabs) == 0 {
+		return
+	}
+	active := func() string {
+		id := st.sysTab.Get()
+		for _, tab := range tabs {
+			if tab.ID == id {
+				return id
+			}
+		}
+		return tabs[0].ID
+	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(28)).Children(func() {
-		// Top sub-navigation bar: 4 resource tabs on left, Live/History + rangePicker on right.
+		// The selected tab may have been disabled from Settings.
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-				for _, item := range sysTabItems() {
+				for _, item := range tabs {
 					id := item.ID
 					ui.Text(item.Label).Style(
 						stRangeTab,
-						s.When(func() bool { return st.sysTab.Get() == id }, stRangeTabActive),
+						s.When(func() bool { return active() == id }, stRangeTabActive),
 					).Label(item.Label).OnClick(func() {
 						st.sysTab.Set(id)
 					})
 				}
 			})
 
-			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-				ui.Text(locales.Live()).Style(
-					stRangeTab,
-					s.When(func() bool { return st.sysMode.Get() == SysModeLive }, stRangeTabActive),
-				).Label(locales.LiveMode()).OnClick(func() {
-					st.sysMode.Set(SysModeLive)
-				})
-				ui.Text(locales.History()).Style(
-					stRangeTab,
-					s.When(func() bool { return st.sysMode.Get() == SysModeHistory }, stRangeTabActive),
-				).Label(locales.HistoryMode()).OnClick(func() {
-					st.sysMode.Set(SysModeHistory)
-				})
-				ui.Show(func() bool { return st.sysMode.Get() == SysModeHistory }, func() {
-					rangePicker(st)
+			ui.Show(func() bool { return active() != SysTabCompute || (domain.CPU|domain.GPU)&^off != 0 }, func() {
+				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+					ui.Text(locales.Live()).Style(
+						stRangeTab,
+						s.When(func() bool { return st.sysMode.Get() == SysModeLive }, stRangeTabActive),
+					).Label(locales.LiveMode()).OnClick(func() {
+						st.sysMode.Set(SysModeLive)
+					})
+					ui.Text(locales.History()).Style(
+						stRangeTab,
+						s.When(func() bool { return st.sysMode.Get() == SysModeHistory }, stRangeTabActive),
+					).Label(locales.HistoryMode()).OnClick(func() {
+						st.sysMode.Set(SysModeHistory)
+					})
+					ui.Show(func() bool { return st.sysMode.Get() == SysModeHistory }, func() {
+						rangePicker(st)
+					})
 				})
 			})
 		})
 
-		ui.DynamicOn(st.sysTab.Get, func(tab string) {
+		ui.DynamicOn(active, func(tab string) {
 			switch tab {
 			case SysTabMem:
 				sysViewMem(st)
@@ -77,215 +114,265 @@ func viewSystem(st *appState) {
 			case SysTabNet:
 				sysViewNet(st)
 			default:
-				sysViewCompute(st)
+				sysViewCompute(st, off)
 			}
 		})
 	})
 }
 
-func sysViewCompute(st *appState) {
+func sysViewCompute(st *appState, off domain.ResourceMask) {
+	cpu, gpu := off&domain.CPU == 0, off&domain.GPU == 0
+	primary := "cpu"
+	if !cpu {
+		primary = "gpu"
+	}
 	query := ui.NewSignal("")
-	sortCol := ui.NewSignal("cpu")
+	sortCol := ui.NewSignal(primary)
 	sortDesc := ui.NewSignal(true)
 	expanded := ui.NewSignal(false)
 
 	ui.Column().Style(s.Width(s.Fill), s.Gap(30)).Children(func() {
 		ui.DynamicOn(st.sysMode.Get, func(mode string) {
-			if mode == SysModeHistory {
+			if mode == SysModeHistory && (cpu || gpu) {
 				metricRow(func() {
-					kpi(locales.AvgCPU(), func() string {
-						return fmtPct(historyAvgSystem(st.snap.Get(), func(p domain.SystemPoint) (float64, bool) {
-							if p.CPUPct == nil {
-								return 0, false
-							}
-							return *p.CPUPct, true
-						}))
-					}, nil)
+					if cpu {
+						kpi(locales.AvgCPU(), func() string {
+							return fmtPct(historyAvgSystem(st.snap.Get(), func(p domain.SystemPoint) (float64, bool) {
+								if p.CPUPct == nil {
+									return 0, false
+								}
+								return *p.CPUPct, true
+							}))
+						}, nil)
+					}
 
-					kpi(locales.PeakCPU(), func() string {
-						return fmtPct(historyMaxSystem(st.snap.Get(), func(p domain.SystemPoint) (float64, bool) {
-							if p.CPUPct == nil {
-								return 0, false
-							}
-							return *p.CPUPct, true
-						}))
-					}, nil)
+					if cpu {
+						kpi(locales.PeakCPU(), func() string {
+							return fmtPct(historyMaxSystem(st.snap.Get(), func(p domain.SystemPoint) (float64, bool) {
+								if p.CPUPct == nil {
+									return 0, false
+								}
+								return *p.CPUPct, true
+							}))
+						}, nil)
+					}
 
-					kpi(locales.AvgGPU(), func() string {
-						return fmtPct(historyAvgSystem(st.snap.Get(), func(p domain.SystemPoint) (float64, bool) {
-							if p.GPUPct == nil {
-								return 0, false
-							}
-							return *p.GPUPct, true
-						}))
-					}, nil)
+					if gpu {
+						kpi(locales.AvgGPU(), func() string {
+							return fmtPct(historyAvgSystem(st.snap.Get(), func(p domain.SystemPoint) (float64, bool) {
+								if p.GPUPct == nil {
+									return 0, false
+								}
+								return *p.GPUPct, true
+							}))
+						}, nil)
+					}
 
-					kpi(locales.AvgLoad(), func() string {
-						v := historyAvgSystem(st.snap.Get(), func(p domain.SystemPoint) (float64, bool) {
-							if p.Load1 == nil {
-								return 0, false
+					if cpu {
+						kpi(locales.AvgLoad(), func() string {
+							v := historyAvgSystem(st.snap.Get(), func(p domain.SystemPoint) (float64, bool) {
+								if p.Load1 == nil {
+									return 0, false
+								}
+								return *p.Load1, true
+							})
+							if v == nil {
+								return "—"
 							}
-							return *p.Load1, true
-						})
-						if v == nil {
-							return "—"
-						}
-						return fmt.Sprintf("%.2f", *v)
-					}, nil)
+							return fmt.Sprintf("%.2f", *v)
+						}, nil)
+					}
 				})
 				return
 			}
 
 			metricRow(func() {
-				kpi("CPU", func() string {
-					pt := latestSystem(st.snap.Get())
-					if pt == nil {
-						return "—"
-					}
-					return fmtPct(pt.CPUPct)
-				}, nil)
-
-				kpi(locales.UserSystem(), func() string {
-					pt := latestSystem(st.snap.Get())
-					if pt == nil || pt.CPUUserPct == nil || pt.CPUSysPct == nil {
-						if pt != nil && pt.Load1 != nil {
-							return fmt.Sprintf("%.2f", *pt.Load1)
+				if cpu {
+					kpi("CPU", func() string {
+						pt := latestSystem(st.snap.Get())
+						if pt == nil {
+							return "—"
 						}
-						return "—"
-					}
-					return fmt.Sprintf("%.0f%% / %.0f%%", *pt.CPUUserPct, *pt.CPUSysPct)
-				}, nil)
+						return fmtPct(pt.CPUPct)
+					}, nil)
+				}
 
-				kpi("GPU", func() string {
-					pt := latestSystem(st.snap.Get())
-					if pt == nil {
-						return "—"
-					}
-					return fmtPct(pt.GPUPct)
-				}, nil)
+				if cpu {
+					kpi(locales.UserSystem(), func() string {
+						pt := latestSystem(st.snap.Get())
+						if pt == nil || pt.CPUUserPct == nil || pt.CPUSysPct == nil {
+							if pt != nil && pt.Load1 != nil {
+								return fmt.Sprintf("%.2f", *pt.Load1)
+							}
+							return "—"
+						}
+						return fmt.Sprintf("%.0f%% / %.0f%%", *pt.CPUUserPct, *pt.CPUSysPct)
+					}, nil)
+				}
 
-				// Rich battery KPI surfacing Charging, OnAC, BatteryMin, and LowPower.
-				ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(10), s.Gap(6)).Children(func() {
-					ui.Text(locales.Battery()).Style(stMicroLabel)
-					ui.Text(func() string {
-						return formatBatteryPrimary(latestSystem(st.snap.Get()))
-					}).Style(stKPIVal, s.SingleLine(true))
-					ui.Dynamic(func() {
-						sub, lowPower := formatBatteryDetail(latestSystem(st.snap.Get()))
-						if sub == "" {
-							return
+				if gpu {
+					kpi("GPU", func() string {
+						pt := latestSystem(st.snap.Get())
+						if pt == nil {
+							return "—"
 						}
-						col := colSubtle
-						if lowPower {
-							col = colAmber
+						return fmtPct(pt.GPUPct)
+					}, nil)
+				}
+
+				if !cpu && off&domain.Thermal == 0 {
+					kpi(locales.ThermalState(), func() string {
+						pt := latestSystem(st.snap.Get())
+						if pt == nil || pt.Thermal == nil {
+							return "—"
 						}
-						ui.Text(sub).Style(stSubtle, s.TextColor(col), s.SingleLine(true)).Tooltip(sub)
+						return *pt.Thermal
+					}, nil)
+				}
+				if off&domain.Power == 0 {
+					ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(10), s.Gap(6)).Children(func() {
+						ui.Text(locales.Battery()).Style(stMicroLabel)
+						ui.Text(func() string {
+							return formatBatteryPrimary(latestSystem(st.snap.Get()))
+						}).Style(stKPIVal, s.SingleLine(true))
+						ui.Dynamic(func() {
+							sub, lowPower := formatBatteryDetail(latestSystem(st.snap.Get()))
+							if sub == "" {
+								return
+							}
+							col := colSubtle
+							if lowPower {
+								col = colAmber
+							}
+							ui.Text(sub).Style(stSubtle, s.TextColor(col), s.SingleLine(true)).Tooltip(sub)
+						})
 					})
-				})
+				}
 			})
 		})
 
+		if !cpu && !gpu {
+			return
+		}
 		ui.DynamicOn(st.sysMode.Get, func(mode string) {
 			if mode == SysModeHistory {
-				ui.Box().Style(sectionGrid(40)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-						sectionHeader(locales.CpuTrend(), nil)
-						ui.Dynamic(func() {
-							bars := historySystemBars(st.snap.Get(), func(p domain.SystemPoint) (float64, string, bool) {
-								if p.CPUPct == nil {
-									return 0, "", false
-								}
-								return *p.CPUPct, fmtPct(p.CPUPct), true
+				ui.Box().Style(sectionGrid(40), s.When(!cpu || !gpu, s.Columns(s.Repeat(1, s.Fr(1))))).Children(func() {
+					if cpu {
+						ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+							sectionHeader(locales.CpuTrend(), nil)
+							ui.Dynamic(func() {
+								bars := historySystemBars(st.snap.Get(), func(p domain.SystemPoint) (float64, string, bool) {
+									if p.CPUPct == nil {
+										return 0, "", false
+									}
+									return *p.CPUPct, fmtPct(p.CPUPct), true
+								})
+								bucketBarChart(locales.CpuHistory(), 112, bars, colAccent)
 							})
-							bucketBarChart(locales.CpuHistory(), 112, bars, colAccent)
 						})
-					})
-					ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-						sectionHeader(locales.GpuTrend(), nil)
-						ui.Dynamic(func() {
-							bars := historySystemBars(st.snap.Get(), func(p domain.SystemPoint) (float64, string, bool) {
-								if p.GPUPct == nil {
-									return 0, "", false
-								}
-								return *p.GPUPct, fmtPct(p.GPUPct), true
+					}
+					if gpu {
+						ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+							sectionHeader(locales.GpuTrend(), nil)
+							ui.Dynamic(func() {
+								bars := historySystemBars(st.snap.Get(), func(p domain.SystemPoint) (float64, string, bool) {
+									if p.GPUPct == nil {
+										return 0, "", false
+									}
+									return *p.GPUPct, fmtPct(p.GPUPct), true
+								})
+								bucketBarChart(locales.GpuHistory(), 112, bars, colTeal)
 							})
-							bucketBarChart(locales.GpuHistory(), 112, bars, colTeal)
 						})
-					})
+					}
 				})
 				return
 			}
 
-			ui.Box().Style(sectionGrid(40)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-					sectionHeader("CPU", func() {
-						ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-							curveLegendDot(locales.Total(), colAccent)
-							curveLegendDot(locales.System(), colRose)
-							ui.Dynamic(func() {
-								if pt := latestSystem(st.snap.Get()); pt != nil {
-									thermalPill(pt.Thermal)
-								}
+			ui.Box().Style(sectionGrid(40), s.When(!cpu || !gpu, s.Columns(s.Repeat(1, s.Fr(1))))).Children(func() {
+				if cpu {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+						sectionHeader("CPU", func() {
+							ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+								curveLegendDot(locales.Total(), colAccent)
+								curveLegendDot(locales.System(), colRose)
+								ui.Dynamic(func() {
+									if pt := latestSystem(st.snap.Get()); pt != nil && off&domain.Thermal == 0 {
+										thermalPill(pt.Thermal)
+									}
+								})
+								ui.Text(func() string {
+									pt := latestSystem(st.snap.Get())
+									if pt == nil {
+										return "—"
+									}
+									if pt.CPUCores > 0 && pt.Load1 != nil {
+										return fmt.Sprintf(locales.CoreLoad(), pt.CPUCores, *pt.Load1)
+									}
+									if pt.Load1 != nil {
+										return fmt.Sprintf("%s · %.2f", fmtPct(pt.CPUPct), *pt.Load1)
+									}
+									return fmtPct(pt.CPUPct)
+								}).Style(stNumMuted)
 							})
+						})
+						dualSparkline(st.snap, locales.CpuCurve(), 96, colAccent, colRose,
+							func(p domain.SystemPoint) (float64, bool) {
+								if p.CPUPct == nil {
+									return 0, false
+								}
+								return *p.CPUPct, true
+							},
+							func(p domain.SystemPoint) (float64, bool) {
+								if p.CPUSysPct == nil {
+									return 0, false
+								}
+								return *p.CPUSysPct, true
+							},
+						)
+					})
+				}
+
+				if gpu {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+						sectionHeader("GPU", func() {
 							ui.Text(func() string {
 								pt := latestSystem(st.snap.Get())
 								if pt == nil {
 									return "—"
 								}
-								if pt.CPUCores > 0 && pt.Load1 != nil {
-									return fmt.Sprintf(locales.CoreLoad(), pt.CPUCores, *pt.Load1)
+								if pt.GPUMemUsed != nil {
+									return fmt.Sprintf(locales.GpuMemory(), fmtPct(pt.GPUPct), fmtBytes(*pt.GPUMemUsed))
 								}
-								if pt.Load1 != nil {
-									return fmt.Sprintf("%s · %.2f", fmtPct(pt.CPUPct), *pt.Load1)
-								}
-								return fmtPct(pt.CPUPct)
+								return fmtPct(pt.GPUPct)
 							}).Style(stNumMuted)
 						})
-					})
-					dualSparkline(st.snap, locales.CpuCurve(), 96, colAccent, colRose,
-						func(p domain.SystemPoint) (float64, bool) {
-							if p.CPUPct == nil {
+						sparklineSeries(st.snap, locales.GpuCurve(), 96, 100, colTeal, func(p domain.SystemPoint) (float64, bool) {
+							if p.GPUPct == nil {
 								return 0, false
 							}
-							return *p.CPUPct, true
-						},
-						func(p domain.SystemPoint) (float64, bool) {
-							if p.CPUSysPct == nil {
-								return 0, false
-							}
-							return *p.CPUSysPct, true
-						},
-					)
-				})
-
-				ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-					sectionHeader("GPU", func() {
-						ui.Text(func() string {
-							pt := latestSystem(st.snap.Get())
-							if pt == nil {
-								return "—"
-							}
-							if pt.GPUMemUsed != nil {
-								return fmt.Sprintf(locales.GpuMemory(), fmtPct(pt.GPUPct), fmtBytes(*pt.GPUMemUsed))
-							}
-							return fmtPct(pt.GPUPct)
-						}).Style(stNumMuted)
+							return *p.GPUPct, true
+						})
 					})
-					sparklineSeries(st.snap, locales.GpuCurve(), 96, 100, colTeal, func(p domain.SystemPoint) (float64, bool) {
-						if p.GPUPct == nil {
-							return 0, false
-						}
-						return *p.GPUPct, true
-					})
-				})
+				}
 			})
 		})
 
 		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-			sectionHeader(locales.AppCompute(), func() {
+			title := locales.AppCompute()
+			if !cpu || !gpu {
+				title = locales.ByApp(computeLabel(off))
+			}
+			sectionHeader(title, func() {
 				ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 					ui.Text(func() string {
+						if !cpu {
+							return ""
+						}
 						if st.sysMode.Get() == SysModeHistory {
+							if !gpu {
+								return ""
+							}
 							return locales.ComputeTime()
 						}
 						pt := latestSystem(st.snap.Get())
@@ -294,7 +381,7 @@ func sysViewCompute(st *appState) {
 						}
 						return locales.PerCore()
 					}).Style(stSubtle, s.When(narrowWindow(), s.MaxWidth(112)))
-					compactSearchField(query, locales.FilterApps(), locales.FilterCompute())
+					compactSearchField(query, locales.FilterApps(), title)
 				})
 			})
 			ui.Dynamic(func() {
@@ -306,12 +393,12 @@ func sysViewCompute(st *appState) {
 
 				apps := systemApps(st.snap.Get(), mode)
 				if len(apps) == 0 {
-					ui.Text(locales.NoCompute()).Style(stSubtle)
+					ui.Text(locales.NoUsage(computeLabel(off))).Style(stSubtle)
 					return
 				}
 				filtered := make([]domain.AppResource, 0, len(apps))
 				for _, a := range apps {
-					if mode == SysModeHistory && a.CPUMS == 0 && a.GPUMS == 0 {
+					if mode == SysModeHistory && (!cpu || a.CPUMS == 0) && (!gpu || a.GPUMS == 0) {
 						continue
 					}
 					if !matchSysApp(a, q) {
@@ -323,7 +410,7 @@ func sysViewCompute(st *appState) {
 					if q != "" {
 						ui.Text(locales.NoMatches()).Style(stSubtle)
 					} else {
-						ui.Text(locales.NoCompute()).Style(stSubtle)
+						ui.Text(locales.NoUsage(computeLabel(off))).Style(stSubtle)
 					}
 					return
 				}
@@ -370,13 +457,21 @@ func sysViewCompute(st *appState) {
 				}
 				onToggle := func(key string) { toggleSort(sortCol, sortDesc, key) }
 
-				cols := s.Columns(s.Tracks(s.Fr(1), s.Fr(0.65).Max(120), s.Fixed(78), s.Fixed(78), s.Fixed(56)))
+				tracks := []s.Track{s.Fr(1), s.Fr(0.65).Max(120), s.Fixed(78)}
+				if cpu && gpu {
+					tracks = append(tracks, s.Fixed(78))
+				}
+				cols := s.Columns(s.Tracks(append(tracks, s.Fixed(56))...))
 				ui.Column().Style(s.Width(s.Fill), s.Margin(0, -10, 0, -10), s.Gap(2)).Children(func() {
 					ui.Box().Style(s.Width(s.Fill), cols, s.Gap(14), s.Padding(4, 10, 6, 10)).Children(func() {
 						ui.Text(locales.Apps()).Style(stMicroLabel)
 						ui.Text(locales.Share()).Style(stMicroLabel)
-						sortableColHeader("CPU", "cpu", activeCol, desc, onToggle)
-						sortableColHeader("GPU", "gpu", activeCol, desc, onToggle)
+						if cpu {
+							sortableColHeader("CPU", "cpu", activeCol, desc, onToggle)
+						}
+						if gpu {
+							sortableColHeader("GPU", "gpu", activeCol, desc, onToggle)
+						}
 						if mode == SysModeHistory {
 							ui.Text(locales.Average()).Style(stMicroLabel, s.TextAlign(s.End))
 						} else {
@@ -396,12 +491,31 @@ func sysViewCompute(st *appState) {
 							ui.Text(a.Name).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true)).Tooltip(a.Name)
 							slimBar(pct, barCol, 5)
 							if mode == SysModeHistory {
-								ui.Text(fmtCPUMS(a.CPUMS)).Style(stNum, s.TextAlign(s.End))
-								ui.Text(fmtCPUMS(a.GPUMS)).Style(stNumMuted, s.TextAlign(s.End))
-								ui.Text(fmt.Sprintf("%.1f%%", a.CPUPct)).Style(stNumMuted, s.TextAlign(s.End))
+								cpuTime, gpuTime, average := "—", "—", "—"
+								if cpu && a.Omitted&domain.CPU == 0 {
+									cpuTime = fmtCPUMS(a.CPUMS)
+									average = fmt.Sprintf("%.1f%%", a.CPUPct)
+								}
+								if a.Omitted&domain.GPU == 0 {
+									if !cpu {
+										average = fmt.Sprintf("%.1f%%", a.GPUPct)
+									}
+									gpuTime = fmtCPUMS(a.GPUMS)
+								}
+								if cpu {
+									ui.Text(cpuTime).Style(stNum, s.TextAlign(s.End))
+								}
+								if gpu {
+									ui.Text(gpuTime).Style(stNumMuted, s.TextAlign(s.End))
+								}
+								ui.Text(average).Style(stNumMuted, s.TextAlign(s.End))
 							} else {
-								ui.Text(fmt.Sprintf("%.1f%%", a.CPUPct)).Style(stNum, s.TextAlign(s.End))
-								ui.Text(fmt.Sprintf("%.1f%%", a.GPUPct)).Style(stNumMuted, s.TextAlign(s.End))
+								if cpu {
+									ui.Text(fmt.Sprintf("%.1f%%", a.CPUPct)).Style(stNum, s.TextAlign(s.End))
+								}
+								if gpu {
+									ui.Text(fmt.Sprintf("%.1f%%", a.GPUPct)).Style(stNumMuted, s.TextAlign(s.End))
+								}
 								ui.Text(fmt.Sprintf("%d", a.Procs)).Style(stNumMuted, s.TextAlign(s.End))
 							}
 						})
@@ -841,11 +955,7 @@ func sysViewDisk(st *appState) {
 
 			kpi(locales.Read(), func() string {
 				if st.sysMode.Get() == SysModeHistory {
-					var sum int64
-					for _, a := range systemApps(st.snap.Get(), SysModeHistory) {
-						sum += a.DiskReadBytes
-					}
-					return fmtBytes(sum)
+					return historyBytes(st.snap.Get(), domain.Disk, func(a domain.AppResource) int64 { return a.DiskReadBytes })
 				}
 				pt := latestSystem(st.snap.Get())
 				if pt == nil {
@@ -856,11 +966,7 @@ func sysViewDisk(st *appState) {
 
 			kpi(locales.Write(), func() string {
 				if st.sysMode.Get() == SysModeHistory {
-					var sum int64
-					for _, a := range systemApps(st.snap.Get(), SysModeHistory) {
-						sum += a.DiskWriteBytes
-					}
-					return fmtBytes(sum)
+					return historyBytes(st.snap.Get(), domain.Disk, func(a domain.AppResource) int64 { return a.DiskWriteBytes })
 				}
 				pt := latestSystem(st.snap.Get())
 				if pt == nil {
@@ -1140,11 +1246,7 @@ func sysViewNet(st *appState) {
 		metricRow(func() {
 			kpi(locales.Download(), func() string {
 				if st.sysMode.Get() == SysModeHistory {
-					var sum int64
-					for _, a := range systemApps(st.snap.Get(), SysModeHistory) {
-						sum += a.NetRxBytes
-					}
-					return fmtBytes(sum)
+					return historyBytes(st.snap.Get(), domain.Network, func(a domain.AppResource) int64 { return a.NetRxBytes })
 				}
 				pt := latestSystem(st.snap.Get())
 				if pt == nil {
@@ -1155,11 +1257,7 @@ func sysViewNet(st *appState) {
 
 			kpi(locales.Upload(), func() string {
 				if st.sysMode.Get() == SysModeHistory {
-					var sum int64
-					for _, a := range systemApps(st.snap.Get(), SysModeHistory) {
-						sum += a.NetTxBytes
-					}
-					return fmtBytes(sum)
+					return historyBytes(st.snap.Get(), domain.Network, func(a domain.AppResource) int64 { return a.NetTxBytes })
 				}
 				pt := latestSystem(st.snap.Get())
 				if pt == nil {
@@ -1170,11 +1268,7 @@ func sysViewNet(st *appState) {
 
 			kpi(locales.Combined(), func() string {
 				if st.sysMode.Get() == SysModeHistory {
-					var sum int64
-					for _, a := range systemApps(st.snap.Get(), SysModeHistory) {
-						sum += a.NetRxBytes + a.NetTxBytes
-					}
-					return fmtBytes(sum)
+					return historyBytes(st.snap.Get(), domain.Network, func(a domain.AppResource) int64 { return a.NetRxBytes + a.NetTxBytes })
 				}
 				pt := latestSystem(st.snap.Get())
 				if pt == nil || (pt.RxBPS == nil && pt.TxBPS == nil) {
@@ -1573,6 +1667,21 @@ func curveLegendDot(label string, col s.Color) {
 		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(col))
 		ui.Text(label).Style(stSubtle, s.NoWrap(true))
 	})
+}
+
+func historyBytes(snap *domain.Snapshot, kind domain.ResourceMask, value func(domain.AppResource) int64) string {
+	var sum int64
+	recorded := false
+	for _, a := range systemApps(snap, SysModeHistory) {
+		if a.Omitted&kind == 0 {
+			sum += value(a)
+			recorded = true
+		}
+	}
+	if !recorded {
+		return "—"
+	}
+	return fmtBytes(sum)
 }
 
 func systemApps(snap *domain.Snapshot, mode string) []domain.AppResource {

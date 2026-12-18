@@ -22,15 +22,33 @@ func (s source) Run(ctx context.Context, resume []domain.Cursor, emit func(domai
 }
 
 type desktop struct {
-	paused atomic.Uint32
+	paused  atomic.Uint32
+	off     atomic.Uint32
+	changed chan struct{}
 }
 
-func New() []domain.Collector {
-	d := &desktop{}
+func New(off domain.ResourceMask) *desktop {
+	d := &desktop{changed: make(chan struct{}, 1)}
+	d.off.Store(uint32(off))
+	return d
+}
+
+func (d *desktop) SetDisabled(off domain.ResourceMask) {
+	if domain.ResourceMask(d.off.Swap(uint32(off)))&domain.SystemMetrics != off&domain.SystemMetrics {
+		select {
+		case d.changed <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (d *desktop) disabled() domain.ResourceMask { return domain.ResourceMask(d.off.Load()) }
+
+func (d *desktop) Sources() []domain.Collector {
 	return []domain.Collector{
 		source{"app_usage", d.runApp},
 		source{"key_stats", d.runKeys},
-		source{"sys_metrics", runSystem},
+		source{"sys_metrics", d.runSystem},
 		newAI("codex"), newAI("claude"), newOpenCode(), newAI("qoder"), newAgy(),
 	}
 }

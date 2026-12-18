@@ -17,7 +17,7 @@ import (
 )
 
 func TestCollectors(t *testing.T) {
-	got := New()
+	got := New(0).Sources()
 	want := []string{"app_usage", "key_stats", "sys_metrics", "ai:codex", "ai:claude", "ai:opencode", "ai:qoder", "ai:agy"}
 	if len(got) != len(want) {
 		t.Fatal("collector count")
@@ -94,7 +94,7 @@ func TestRates(t *testing.T) {
 
 func TestSystemFirstFrame(t *testing.T) {
 	var b baseline
-	p := b.sample()
+	p := b.sample(0)
 	if p.CPUPct != nil || p.ReadBPS != nil || p.WriteBPS != nil || p.RxBPS != nil || p.TxBPS != nil {
 		t.Fatal("first rates")
 	}
@@ -327,5 +327,18 @@ func TestClaudeSubagentDiscovery(t *testing.T) {
 	}
 	if len(hashes) != 3 {
 		t.Fatalf("expected 3 distinct stream hashes for top + two subagents, got %d", len(hashes))
+	}
+}
+
+func TestDisabledNetworkKeepsDisk(t *testing.T) {
+	var b baseline
+	b.sample(0)
+	p := b.sample(domain.Network)
+	if b.net != nil || p.RxBPS != nil || p.TxBPS != nil || p.DiskTotal == nil || p.MemTotal == nil {
+		t.Fatal("network off affected other resources")
+	}
+	p = b.sample(0)
+	if p.RxBPS != nil || p.TxBPS != nil {
+		t.Fatal("new baseline must skip traffic during pause")
 	}
 }

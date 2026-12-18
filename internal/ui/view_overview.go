@@ -12,11 +12,15 @@ import (
 )
 
 // viewOverview keeps core summary metrics, a compact live system strip, top apps, and AI quota/models.
-func viewOverview(st *appState) {
+func viewOverview(st *appState, off domain.ResourceMask) {
+	if (domain.SystemMetrics|domain.ActivityMonitor|domain.AIMonitor|domain.KeyboardMonitor)&^off == 0 {
+		ui.Text(locales.NoMonitors()).Style(stActionBtn).OnClick(func() { st.page.Set(PageSettings) })
+		return
+	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(30)).Children(func() {
 		// 1-line quiet alert strip shown only when a collector needs permission or errored.
 		ui.Dynamic(func() {
-			issue := firstHealthIssue(st.snap.Get())
+			issue := firstHealthIssue(st.historyFrame.Get())
 			if issue == nil {
 				return
 			}
@@ -52,84 +56,100 @@ func viewOverview(st *appState) {
 				rangePicker(st)
 			})
 			metricRow(func() {
-				kpi(locales.ActiveTime(), func() string {
-					snap := st.snap.Get()
-					if snap == nil || snap.History == nil {
-						return "—"
-					}
-					return fmtDurationMS(snap.History.ActiveMS + snap.History.UnfilteredMS)
-				}, func() { st.page.Set(PageApps) })
-
-				kpi(locales.KeyCount(), func() string {
-					snap := st.snap.Get()
-					if snap == nil || snap.History == nil {
-						return "—"
-					}
-					if snap.History.Keys.ObservedMS == 0 && snap.History.Keys.Total == 0 {
-						if !snap.KeyboardEnabled {
-							return locales.Off()
+				if off&domain.ActivityMonitor == 0 {
+					kpi(locales.ActiveTime(), func() string {
+						snap := st.historyFrame.Get()
+						if snap == nil || snap.History == nil {
+							return "—"
 						}
-						return "0"
-					}
-					return fmtCount(snap.History.Keys.Total)
-				}, func() { st.page.Set(PageKeys) })
+						return fmtDurationMS(snap.History.ActiveMS + snap.History.UnfilteredMS)
+					}, func() { st.page.Set(PageApps) })
+				}
 
-				kpi("CPU", func() string {
-					pt := latestSystem(st.snap.Get())
-					if pt == nil {
-						return "—"
-					}
-					return fmtPct(pt.CPUPct)
-				}, func() { st.page.Set(PageSystem) })
+				if off&domain.KeyboardMonitor == 0 {
+					kpi(locales.KeyCount(), func() string {
+						snap := st.historyFrame.Get()
+						if snap == nil || snap.History == nil {
+							return "—"
+						}
+						if snap.History.Keys.ObservedMS == 0 && snap.History.Keys.Total == 0 {
+							if !snap.KeyboardEnabled {
+								return locales.Off()
+							}
+							return "0"
+						}
+						return fmtCount(snap.History.Keys.Total)
+					}, func() { st.page.Set(PageKeys) })
+				}
 
-				kpi(locales.AiUsage(), func() string {
-					snap := st.snap.Get()
-					if snap == nil || snap.History == nil {
-						return "—"
-					}
-					var tok int64
-					for _, a := range snap.History.AI {
-						if a.InputTokens != nil {
-							tok += *a.InputTokens
+				if off&domain.CPU == 0 {
+					kpi("CPU", func() string {
+						pt := latestSystem(st.snap.Get())
+						if pt == nil {
+							return "—"
 						}
-						if a.OutputTokens != nil {
-							tok += *a.OutputTokens
+						return fmtPct(pt.CPUPct)
+					}, func() { st.page.Set(PageSystem) })
+				}
+
+				if off&domain.AIMonitor == 0 {
+					kpi(locales.AiUsage(), func() string {
+						snap := st.historyFrame.Get()
+						if snap == nil || snap.History == nil {
+							return "—"
 						}
-					}
-					if tok == 0 {
-						return "0"
-					}
-					return fmtCount(tok)
-				}, func() { st.page.Set(PageAI) })
+						var tok int64
+						for _, a := range snap.History.AI {
+							if a.InputTokens != nil {
+								tok += *a.InputTokens
+							}
+							if a.OutputTokens != nil {
+								tok += *a.OutputTokens
+							}
+						}
+						if tok == 0 {
+							return "0"
+						}
+						return fmtCount(tok)
+					}, func() { st.page.Set(PageAI) })
+				}
 			})
 		})
 
 		// Compact borderless live system strip (Mem / GPU / Net / Battery) clicking to System.
-		overviewLiveSystemStrip(st)
+		if (domain.Memory|domain.GPU|domain.Network|domain.Power)&^off != 0 {
+			overviewLiveSystemStrip(st, off)
+		}
 
-		ui.Box().Style(sectionGrid(48)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
-				sectionHeader(locales.Apps(), func() {
-					ui.Text(locales.ViewAll()).Style(stInlineLink).Label(locales.ViewAllApps()).OnClick(func() {
-						st.page.Set(PageApps)
+		if (domain.ActivityMonitor|domain.AIMonitor)&^off != 0 {
+			ui.Box().Style(sectionGrid(48), s.When(off&(domain.ActivityMonitor|domain.AIMonitor) != 0, s.Columns(s.Repeat(1, s.Fr(1))))).Children(func() {
+				if off&domain.ActivityMonitor == 0 {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
+						sectionHeader(locales.Apps(), func() {
+							ui.Text(locales.ViewAll()).Style(stInlineLink).Label(locales.ViewAllApps()).OnClick(func() {
+								st.page.Set(PageApps)
+							})
+						})
+						overviewAppsList(st)
 					})
-				})
-				overviewAppsList(st)
-			})
+				}
 
-			ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
-				sectionHeader(locales.AiQuota(), func() {
-					ui.Text(locales.ViewAll()).Style(stInlineLink).Label(locales.ViewAllAI()).OnClick(func() {
-						st.page.Set(PageAI)
+				if off&domain.AIMonitor == 0 {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
+						sectionHeader(locales.AiQuota(), func() {
+							ui.Text(locales.ViewAll()).Style(stInlineLink).Label(locales.ViewAllAI()).OnClick(func() {
+								st.page.Set(PageAI)
+							})
+						})
+						overviewAISummary(st)
 					})
-				})
-				overviewAISummary(st)
+				}
 			})
-		})
+		}
 	})
 }
 
-func overviewLiveSystemStrip(st *appState) {
+func overviewLiveSystemStrip(st *appState, off domain.ResourceMask) {
 	ui.Box().Style(
 		s.Width(s.Fill),
 		s.Margin(0, -10, 0, -10),
@@ -141,31 +161,39 @@ func overviewLiveSystemStrip(st *appState) {
 	).Label(locales.LiveSystem()).OnClick(func() {
 		st.page.Set(PageSystem)
 	}).Children(func() {
-		liveStripItem(locales.Memory(), func() string {
-			pt := latestSystem(st.snap.Get())
-			if pt == nil || pt.MemUsed == nil || pt.MemTotal == nil || *pt.MemTotal <= 0 {
-				return "—"
-			}
-			pct := float64(*pt.MemUsed) * 100 / float64(*pt.MemTotal)
-			return fmt.Sprintf("%.0f%% · %s", pct, fmtBytes(*pt.MemUsed))
-		})
-		liveStripItem("GPU", func() string {
-			pt := latestSystem(st.snap.Get())
-			if pt == nil {
-				return "—"
-			}
-			return fmtPct(pt.GPUPct)
-		})
-		liveStripItem(locales.Network(), func() string {
-			pt := latestSystem(st.snap.Get())
-			if pt == nil {
-				return "—"
-			}
-			return fmt.Sprintf("↓ %s · ↑ %s", fmtRateBPS(pt.RxBPS), fmtRateBPS(pt.TxBPS))
-		})
-		liveStripItem(locales.Power(), func() string {
-			return fmtPowerBrief(latestSystem(st.snap.Get()))
-		})
+		if off&domain.Memory == 0 {
+			liveStripItem(locales.Memory(), func() string {
+				pt := latestSystem(st.snap.Get())
+				if pt == nil || pt.MemUsed == nil || pt.MemTotal == nil || *pt.MemTotal <= 0 {
+					return "—"
+				}
+				pct := float64(*pt.MemUsed) * 100 / float64(*pt.MemTotal)
+				return fmt.Sprintf("%.0f%% · %s", pct, fmtBytes(*pt.MemUsed))
+			})
+		}
+		if off&domain.GPU == 0 {
+			liveStripItem("GPU", func() string {
+				pt := latestSystem(st.snap.Get())
+				if pt == nil {
+					return "—"
+				}
+				return fmtPct(pt.GPUPct)
+			})
+		}
+		if off&domain.Network == 0 {
+			liveStripItem(locales.Network(), func() string {
+				pt := latestSystem(st.snap.Get())
+				if pt == nil {
+					return "—"
+				}
+				return fmt.Sprintf("↓ %s · ↑ %s", fmtRateBPS(pt.RxBPS), fmtRateBPS(pt.TxBPS))
+			})
+		}
+		if off&domain.Power == 0 {
+			liveStripItem(locales.Power(), func() string {
+				return fmtPowerBrief(latestSystem(st.snap.Get()))
+			})
+		}
 	})
 }
 
@@ -226,7 +254,7 @@ func issueSummaryText(cs domain.Status) string {
 
 func overviewAppsList(st *appState) {
 	ui.Dynamic(func() {
-		snap := st.snap.Get()
+		snap := st.historyFrame.Get()
 		if snap == nil || snap.History == nil || len(snap.History.Apps) == 0 {
 			ui.Text(locales.NoAppActivity()).Style(stMuted)
 			return
@@ -272,7 +300,7 @@ func overviewAppsList(st *appState) {
 
 func overviewAISummary(st *appState) {
 	ui.Dynamic(func() {
-		snap := st.snap.Get()
+		snap := st.historyFrame.Get()
 		if snap == nil || snap.History == nil {
 			ui.Text("—").Style(stMuted)
 			return

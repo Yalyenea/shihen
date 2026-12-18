@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -49,8 +50,26 @@ type navItem struct {
 	Icon     *ui.SVG
 }
 
-func navItems() []navItem {
-	return []navItem{
+func (st *appState) disabled() domain.ResourceMask {
+	return st.recording.Get().Disabled(st.keyboard.Get(), st.aiEnabled.Get())
+}
+
+func pageEnabled(page string, off domain.ResourceMask) bool {
+	switch page {
+	case PageApps:
+		return off&domain.ActivityMonitor == 0
+	case PageKeys:
+		return off&domain.KeyboardMonitor == 0
+	case PageAI:
+		return off&domain.AIMonitor == 0
+	case PageSystem:
+		return off&domain.SystemMetrics != domain.SystemMetrics
+	}
+	return true
+}
+
+func navItems(off domain.ResourceMask) []navItem {
+	items := []navItem{
 		{ID: PageOverview, Label: locales.Overview(), Shortcut: "⌘1", Icon: icoOverview},
 		{ID: PageSystem, Label: locales.System(), Shortcut: "⌘2", Icon: icoSystem},
 		{ID: PageApps, Label: locales.Apps(), Shortcut: "⌘3", Icon: icoApps},
@@ -58,11 +77,14 @@ func navItems() []navItem {
 		{ID: PageAI, Label: "AI", Shortcut: "⌘5", Icon: icoAI},
 		{ID: PageSettings, Label: locales.Settings(), Shortcut: "⌘6", Icon: icoSettings},
 	}
+	return slices.DeleteFunc(items, func(n navItem) bool { return !pageEnabled(n.ID, off) })
 }
 
 // HostActions connects the pure UI package to OS/host actions owned by cmd/shihen.
 // Zero values are valid for headless tests via Root(dash).
 type HostActions struct {
+	HistorySettings    domain.HistorySettings
+	SetHistory         func(domain.HistorySettings)
 	AIAgents           []string
 	AISettings         domain.AISettings
 	SetAI              func(domain.AISettings)
@@ -87,16 +109,19 @@ type HostActions struct {
 // appState owns reactive UI signals for a mounted window.
 type appState struct {
 	*windowState
-	dash  domain.Dashboard
-	host  HostActions
-	ctx   *ui.Context
-	alive atomic.Bool
+	historyFrame *ui.Memo[*domain.Snapshot]
+	dash         domain.Dashboard
+	host         HostActions
+	ctx          *ui.Context
+	alive        atomic.Bool
 }
 
 // MyGo rebuilds the native view on a locale change. Keep window preferences,
 // navigation and the latest snapshot outside that view's subscription lifetime.
 type windowState struct {
+	recording      *ui.Signal[domain.HistorySettings]
 	aiSettings     domain.AISettings
+	aiEnabled      *ui.Signal[bool]
 	snap           *ui.Signal[*domain.Snapshot]
 	page           *ui.Signal[string]
 	sysTab         *ui.Signal[string]
@@ -134,7 +159,9 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		snap = ui.NewSignalFunc[*domain.Snapshot](nil, nil)
 	}
 	return &windowState{
+		recording:      ui.NewSignal(host.HistorySettings),
 		aiSettings:     host.AISettings,
+		aiEnabled:      ui.NewSignal(!host.AISettings.Disabled),
 		snap:           snap,
 		page:           ui.NewSignal(PageOverview),
 		sysTab:         ui.NewSignal(SysTabCompute),

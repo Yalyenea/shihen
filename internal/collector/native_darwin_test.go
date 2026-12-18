@@ -112,7 +112,7 @@ func TestDarwinThermalAndPower(t *testing.T) {
 	}
 
 	var pt domain.SystemPoint
-	power(&pt)
+	power(&pt, 0)
 	if pt.Thermal == nil || !slices.Contains([]string{"nominal", "fair", "serious", "critical"}, *pt.Thermal) {
 		t.Fatalf("unexpected Thermal: %v", pt.Thermal)
 	}

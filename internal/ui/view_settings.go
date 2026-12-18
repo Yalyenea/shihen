@@ -47,8 +47,14 @@ func viewSettings(st *appState) {
 			return s.Of(s.MaxWidth(680), s.Columns(s.Repeat(1, s.Fr(1))))
 		})).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(20)).Children(func() {
+				if st.host.SetHistory != nil {
+					monitorSettings(st)
+				}
 				menuBarSettings(st)
 				generalSettings(st)
+				if st.host.SetHistory != nil {
+					historySettings(st)
+				}
 			})
 			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(20)).Children(func() {
 				collectionSettings(st)
@@ -112,14 +118,16 @@ func menuBarSettings(st *appState) {
 			ui.Text(locales.Preview()).Style(stMicroLabel)
 			ui.Spacer()
 			ui.Dynamic(func() {
-				cfg := st.trayCfg.Get()
+				cfg := st.trayCfg.Get().Visible(st.disabled())
 				snap := st.snap.Get()
 				if cfg.Style == TrayStyleStacked && snap != nil && cfg.HasMetrics() {
 					for _, col := range BuildTrayColumns(snap, cfg) {
-						ui.Column().Style(s.Gap(1)).Children(func() {
+						ui.Column().Style(s.Gap(1), s.Align(s.End)).Children(func() {
 							line := func(r TrayRow) {
 								ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-									ui.Text(r.Label).Style(stMuted, s.FontSize(10))
+									if r.Label != "" {
+										ui.Text(r.Label).Style(stMuted, s.FontSize(10))
+									}
 									ui.Text(r.Value).Style(stNum, s.FontSize(11), s.FontWeight(s.Semibold))
 								})
 							}
@@ -142,25 +150,37 @@ func menuBarSettings(st *appState) {
 			choice[string]{TrayStyleStacked, locales.Stacked()},
 			choice[string]{TrayStyleCompact, locales.Compact()},
 			choice[string]{TrayStyleIconOnly, locales.IconOnly()})
-		ui.Show(func() bool { return st.trayCfg.Get().Style != TrayStyleIconOnly }, func() {
+		ui.Show(func() bool {
+			return st.trayCfg.Get().Style != TrayStyleIconOnly && (domain.AppMetrics|domain.AIMonitor)&^st.disabled() != 0
+		}, func() {
 			settingRow(locales.Metrics(), func() {
 				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-					metric := func(label string, field func(*TrayConfig) *bool) {
-						selected := func() bool { cfg := st.trayCfg.Get(); return *field(&cfg) }
-						ui.Text(label).Style(
-							stRangeTab, s.Padding(5, 8), s.Background(colHover),
-							s.When(selected, s.Background(colAccent), s.TextColor(settingsSurface),
-								s.Hover(s.Background(colAccent), s.TextColor(settingsSurface))),
-						).Label(locales.MetricLabel(label)).OnClick(func() {
-							st.updateTray(func(c *TrayConfig) { v := field(c); *v = !*v })
+					metric := func(key domain.ResourceMask, label string, field func(*TrayConfig) *bool) {
+						ui.Show(func() bool { return st.disabled()&key == 0 }, func() {
+							selected := func() bool { cfg := st.trayCfg.Get(); return *field(&cfg) }
+							ui.Text(label).Style(
+								stRangeTab, s.Padding(5, 8), s.Background(colHover),
+								s.When(selected, s.Background(colAccent), s.TextColor(settingsSurface),
+									s.Hover(s.Background(colAccent), s.TextColor(settingsSurface))),
+							).Label(locales.MetricLabel(label)).OnClick(func() {
+								st.updateTray(func(c *TrayConfig) { v := field(c); *v = !*v })
+							})
 						})
 					}
-					metric("CPU", func(c *TrayConfig) *bool { return &c.ShowCPU })
-					metric(locales.Memory(), func(c *TrayConfig) *bool { return &c.ShowMem })
-					metric("GPU", func(c *TrayConfig) *bool { return &c.ShowGPU })
-					metric(locales.Network(), func(c *TrayConfig) *bool { return &c.ShowNet })
-					metric(locales.Disk(), func(c *TrayConfig) *bool { return &c.ShowDisk })
-					metric(locales.AiQuota(), func(c *TrayConfig) *bool { return &c.ShowAI })
+					metric(domain.CPU, "CPU", func(c *TrayConfig) *bool { return &c.ShowCPU })
+					metric(domain.Memory, locales.Memory(), func(c *TrayConfig) *bool { return &c.ShowMem })
+					metric(domain.GPU, "GPU", func(c *TrayConfig) *bool { return &c.ShowGPU })
+					metric(domain.Network, locales.Network(), func(c *TrayConfig) *bool { return &c.ShowNet })
+					metric(domain.Disk, locales.Disk(), func(c *TrayConfig) *bool { return &c.ShowDisk })
+					metric(domain.AIMonitor, locales.AiQuota(), func(c *TrayConfig) *bool { return &c.ShowAI })
+				})
+			})
+			ui.Show(func() bool { return st.trayCfg.Get().Visible(st.disabled()).hasPercentages() }, func() {
+				settingRow(locales.ShowMetricNames(), func() {
+					show := ui.NewSignal(!st.trayCfg.Peek().HideLabels)
+					ui.Switch(show, "").Label(locales.ShowMetricNames()).OnChange(func() {
+						st.updateTray(func(c *TrayConfig) { c.HideLabels = !show.Peek() })
+					})
 				})
 			})
 		})
@@ -212,7 +232,7 @@ func collectionSettings(st *appState) {
 							ui.Text(locales.PermissionNeeded(locales.InputMonitoring())).Style(stMuted)
 							return
 						}
-						if snap := st.snap.Get(); snap != nil {
+						if snap := st.historyFrame.Get(); snap != nil {
 							for _, cs := range snap.Status {
 								if permissionKindForStatus(cs) != PermInputMonitoring {
 									continue
@@ -233,7 +253,7 @@ func collectionSettings(st *appState) {
 		})
 		settingsDivider()
 		ui.Dynamic(func() {
-			snap := st.snap.Get()
+			snap := st.historyFrame.Get()
 			if snap == nil || len(snap.Status) == 0 {
 				ui.Text(locales.WaitingCollectors()).Style(stMuted)
 				return
@@ -242,7 +262,11 @@ func collectionSettings(st *appState) {
 			slices.SortFunc(items, func(a, b domain.Status) int {
 				return cmp.Or(cmp.Compare(statusSortRank(a.State), statusSortRank(b.State)), cmp.Compare(friendlyCollectorName(a), friendlyCollectorName(b)))
 			})
+			off := st.disabled()
 			for _, cs := range items {
+				if (cs.Source == "app_usage" && off&domain.ActivityMonitor != 0) || (cs.Source == "sys_metrics" && domain.SystemMetrics&^off == 0) {
+					continue
+				}
 				if st.host.SetAI == nil || !strings.HasPrefix(cs.Source, "ai:") {
 					renderCollectorStatusRow(st, cs, snap.AsOfMS)
 				}
@@ -257,7 +281,7 @@ func aiCollectionSettings(st *appState) {
 		st.host.SetAI(next)
 	}
 	settingsGroup(locales.AiUsage(), icoAI, func() {
-		enabled := ui.NewSignal(!st.aiSettings.Disabled)
+		enabled := st.aiEnabled
 		settingRow(locales.CollectAI(), func() {
 			ui.Switch(enabled, "").Label(locales.CollectAI()).OnChange(func() {
 				next := st.aiSettings
@@ -280,7 +304,7 @@ func aiCollectionSettings(st *appState) {
 							ui.Text(locales.Disabled()).Style(stSubtle)
 							return
 						}
-						if snap := st.snap.Get(); snap != nil {
+						if snap := st.historyFrame.Get(); snap != nil {
 							for _, cs := range snap.Status {
 								if cs.Source == "ai:"+agent {
 									_, col, text := collectorStatus(cs, snap.AsOfMS)
@@ -300,6 +324,108 @@ func aiCollectionSettings(st *appState) {
 	})
 }
 
+func storageSize(n int64) string {
+	if n >= 1<<20 {
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	}
+	return fmtBytes(n)
+}
+
+type monitorOption struct {
+	key   domain.ResourceMask
+	label string
+}
+
+func resourceOptions() []monitorOption {
+	return []monitorOption{
+		{domain.CPU, "CPU"}, {domain.GPU, "GPU"}, {domain.Memory, locales.Memory()}, {domain.Disk, locales.Disk()},
+		{domain.Network, locales.Network()}, {domain.Power, locales.Power()}, {domain.Thermal, locales.ThermalState()},
+	}
+}
+
+func (st *appState) updateRecording(change func(*domain.HistorySettings)) {
+	next := st.recording.Peek()
+	change(&next)
+	st.recording.Set(next)
+	st.host.SetHistory(next)
+}
+
+func monitorSettings(st *appState) {
+	options := resourceOptions()
+	settingsGroup(locales.MonitorItems(), icoSystem, func() {
+		ui.Text(locales.MonitorHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
+		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(2, s.Fr(1))), s.GapX(24)).Children(func() {
+			for _, option := range append([]monitorOption{{domain.ActivityMonitor, locales.AppActivity()}}, options...) {
+				enabled := ui.NewSignal(st.recording.Peek().MonitorOff&option.key == 0)
+				settingRow(option.label, func() {
+					ui.Switch(enabled, "").Label(locales.MonitorItem(option.label)).OnChange(func() {
+						st.updateRecording(func(cfg *domain.HistorySettings) { cfg.MonitorOff ^= option.key })
+					})
+				})
+			}
+		})
+	})
+}
+
+func historySettings(st *appState) {
+	toggle := func(label string, off func(*domain.HistorySettings) *bool) {
+		current := st.recording.Peek()
+		enabled := ui.NewSignal(!*off(&current))
+		settingRow(label, func() {
+			ui.Switch(enabled, "").Label(label).OnChange(func() {
+				st.updateRecording(func(s *domain.HistorySettings) { *off(s) = !enabled.Peek() })
+			})
+		})
+	}
+	options := resourceOptions()
+	metrics := func(title string, mask func(*domain.HistorySettings) *domain.ResourceMask, kinds domain.ResourceMask) {
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5), s.Padding(0, 0, 6, 0)).Children(func() {
+			for _, option := range options {
+				key, name := option.key, option.label
+				if key&kinds == 0 {
+					continue
+				}
+				ui.Show(func() bool { return st.recording.Get().MonitorOff&key == 0 }, func() {
+					selected := func() bool { current := st.recording.Get(); return *mask(&current)&key == 0 }
+					ui.Text(name).Style(stRangeTab, s.Padding(5, 8), s.Background(colHover),
+						s.When(selected, s.Background(colAccent), s.TextColor(settingsSurface),
+							s.Hover(s.Background(colAccent), s.TextColor(settingsSurface))),
+					).Label(locales.HistoryMetric(title, name)).OnClick(func() {
+						st.updateRecording(func(cfg *domain.HistorySettings) { *mask(cfg) ^= key })
+					})
+				})
+			}
+		})
+	}
+	settingsGroup(locales.RecordHistory(), icoOverview, func() {
+		ui.Text(locales.HistoryHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
+		ui.Show(func() bool { return st.disabled()&domain.ActivityMonitor == 0 }, func() {
+			toggle(locales.RecordActivity(), func(s *domain.HistorySettings) *bool { return &s.ActivityOff })
+		})
+		ui.Show(st.keyboard, func() {
+			toggle(locales.Heatmap(), func(s *domain.HistorySettings) *bool { return &s.KeyCodesOff })
+			toggle(locales.RecordShortcuts(), func(s *domain.HistorySettings) *bool { return &s.ShortcutsOff })
+		})
+		ui.Show(func() bool { return domain.SystemMetrics&^st.disabled() != 0 }, func() {
+			settingsDivider()
+			toggle(locales.RecordSystem(), func(s *domain.HistorySettings) *bool { return &s.SystemOff })
+			ui.Show(func() bool { return !st.recording.Get().SystemOff }, func() {
+				metrics(locales.RecordSystem(), func(s *domain.HistorySettings) *domain.ResourceMask { return &s.SystemOmit }, domain.SystemMetrics)
+			})
+		})
+		ui.Show(func() bool { return domain.AppMetrics&^st.disabled() != 0 }, func() {
+			settingsDivider()
+			toggle(locales.RecordApps(), func(s *domain.HistorySettings) *bool { return &s.AppsOff })
+			ui.Show(func() bool { return !st.recording.Get().AppsOff }, func() {
+				metrics(locales.RecordApps(), func(s *domain.HistorySettings) *domain.ResourceMask { return &s.AppsOmit }, domain.AppMetrics)
+				settingOptions(locales.AppPeriod(), func() int { return st.recording.Get().AppPeriod() }, func(n int) {
+					st.updateRecording(func(s *domain.HistorySettings) { s.AppMinutes = n })
+				}, locales.PeriodLabel, choice[int]{1, locales.OneMinute()}, choice[int]{15, locales.FifteenMinutes()}, choice[int]{60, locales.OneHour()})
+			})
+		})
+	})
+}
+
 func storageSettings(st *appState, confirm func()) {
 	settingsGroup(locales.Storage(), icoStorage, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -309,8 +435,15 @@ func storageSettings(st *appState, confirm func()) {
 					if stats == nil {
 						return locales.Loading()
 					}
-					return fmtBytes(stats.SizeBytes) + " · " + locales.Records(fmtCount(stats.AppRows+stats.KeyRows+stats.SystemRows+stats.AppSysRows+stats.AIRows))
+					return storageSize(stats.SizeBytes) + " · " + locales.Records(fmtCount(stats.AppRows+stats.KeyRows+stats.SystemRows+stats.AppSysRows+stats.AIRows))
 				}).Style(stNum).Label(locales.Database())
+				ui.Text(func() string {
+					stats := st.dbStats.Get()
+					if stats == nil {
+						return ""
+					}
+					return locales.DatabaseSize(storageSize(stats.SizeBytes-stats.JournalBytes), storageSize(stats.JournalBytes))
+				}).Style(stMuted)
 				ui.Text(func() string {
 					stats := st.dbStats.Get()
 					if stats == nil {

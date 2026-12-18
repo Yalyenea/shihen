@@ -46,13 +46,17 @@ const utf8Encoding = 0x08000100
 
 func cfString(s string) uintptr { return cf.create(0, s, utf8Encoding) }
 func text(v uintptr) string {
+	var buf [4096]byte
+	return readText(v, buf[:])
+}
+
+func readText(v uintptr, b []byte) string {
 	if v == 0 || cf.typeID(v) != cf.stringID() {
 		return ""
 	}
-	var b [4096]byte
 	if cf.get(v, &b[0], int64(len(b)), utf8Encoding) {
-		for n, c := range b {
-			if c == 0 {
+		for n := range b {
+			if b[n] == 0 {
 				return string(b[:n])
 			}
 		}

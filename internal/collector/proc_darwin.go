@@ -185,10 +185,13 @@ type pidState struct {
 const rootProcsCacheTTL = 6 * time.Second
 
 type darwinAppSampler struct {
+	off           domain.ResourceMask
 	nettop        *nettopStream
 	myUID         int
 	prevAt        time.Time
 	pids          map[int32]pidState
+	sparePids     map[int32]pidState
+	appIndex      map[string]int
 	pidBuf        []int32
 	rootProcs     map[int32]psEntry
 	rootProcsAt   time.Time
@@ -208,18 +211,26 @@ func (s *darwinAppSampler) otherUserProcs(now time.Time) map[int32]psEntry {
 	return s.rootProcs
 }
 
-func newAppSampler(ctx context.Context) appSampler {
+func newAppSampler(ctx context.Context, off domain.ResourceMask) appSampler {
+	var net *nettopStream
+	if off&domain.Network == 0 {
+		net = startNettop(ctx)
+	}
 	return &darwinAppSampler{
-		nettop: startNettop(ctx),
+		nettop: net,
+		off:    off,
 		myUID:  os.Getuid(),
 		pids:   make(map[int32]pidState, 512),
 	}
 }
 
 func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.AppResourceFrame {
-	gpu := sampleGPU()
-	p.GPUPct = gpu.pct
-	p.GPUMemUsed = gpu.memUsed
+	var gpu gpuSnapshot
+	if s.off&domain.GPU == 0 {
+		gpu = sampleGPU()
+		p.GPUPct = gpu.pct
+		p.GPUMemUsed = gpu.memUsed
+	}
 
 	if !hasLibproc() {
 		return nil
@@ -230,28 +241,41 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 	validDelta := !s.prevAt.IsZero() && seconds > 0 && seconds <= 6 && intervalMS > 0 && intervalMS <= 6000
 
 	pids := s.listPIDs()
-	netMap := s.nettop.snapshot()
-	rootProcs := s.otherUserProcs(now)
+	var netMap map[int32]netCounter
+	if s.nettop != nil {
+		netMap = s.nettop.snapshot()
+	}
+	var rootProcs map[int32]psEntry
+	if s.off&(domain.CPU|domain.Memory) != domain.CPU|domain.Memory {
+		rootProcs = s.otherUserProcs(now)
+	}
 	scaleNS := machToNS()
 
-	nextPids := make(map[int32]pidState, len(pids))
-	apps := make(map[string]*domain.AppResource, 64)
-
+	nextPids := s.sparePids
+	if nextPids == nil {
+		nextPids = make(map[int32]pidState, len(pids))
+	}
+	clear(nextPids)
+	if s.appIndex == nil {
+		s.appIndex = make(map[string]int, len(pids))
+	}
+	list := make([]domain.AppResource, 0, len(s.appIndex)+16)
+	clear(s.appIndex)
 	getApp := func(id, name string) *domain.AppResource {
-		a := apps[id]
-		if a == nil {
-			a = &domain.AppResource{AppID: id, Name: name, ObservedMS: intervalMS}
-			apps[id] = a
+		if i, ok := s.appIndex[id]; ok {
+			return &list[i]
 		}
-		return a
+		s.appIndex[id] = len(list)
+		list = append(list, domain.AppResource{AppID: id, Name: name, ObservedMS: intervalMS})
+		return &list[len(list)-1]
 	}
 
+	var ru rusageInfoV4
 	// Cached ps, GPU and network snapshots can still contain exited processes.
 	for _, pid := range pids {
 		if pid <= 0 {
 			continue
 		}
-		var ru rusageInfoV4
 		okRu := libproc.pidRusage(pid, rusageInfoV4Flavor, unsafe.Pointer(&ru)) == 0
 		rp, okRoot := rootProcs[pid]
 		g, okGPU := gpu.pids[pid]
@@ -293,22 +317,26 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 			st.diskRead = ru.DiskIOBytesRead
 			st.diskWrite = ru.DiskIOBytesWritten
 
-			app.MemBytes += int64(ru.PhysFootprint)
-			app.DiskReadTotal += int64(ru.DiskIOBytesRead)
-			app.DiskWriteTotal += int64(ru.DiskIOBytesWritten)
+			if s.off&domain.Memory == 0 {
+				app.MemBytes += int64(ru.PhysFootprint)
+			}
+			if s.off&domain.Disk == 0 {
+				app.DiskReadTotal += int64(ru.DiskIOBytesRead)
+				app.DiskWriteTotal += int64(ru.DiskIOBytesWritten)
+			}
 
 			if validDelta && sameProc && prev.hasRusage {
-				if cpuNS >= prev.cpuNS {
+				if s.off&domain.CPU == 0 && cpuNS >= prev.cpuNS {
 					dNS := cpuNS - prev.cpuNS
 					app.CPUPct += 100 * float64(dNS) / (seconds * 1e9)
 					app.CPUMS += int64(dNS / 1e6)
 				}
-				if ru.DiskIOBytesRead >= prev.diskRead {
+				if s.off&domain.Disk == 0 && ru.DiskIOBytesRead >= prev.diskRead {
 					d := int64(ru.DiskIOBytesRead - prev.diskRead)
 					app.DiskReadBytes += d
 					app.DiskReadBPS += float64(d) / seconds
 				}
-				if ru.DiskIOBytesWritten >= prev.diskWrite {
+				if s.off&domain.Disk == 0 && ru.DiskIOBytesWritten >= prev.diskWrite {
 					d := int64(ru.DiskIOBytesWritten - prev.diskWrite)
 					app.DiskWriteBytes += d
 					app.DiskWriteBPS += float64(d) / seconds
@@ -316,9 +344,11 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 			}
 		} else if okRoot {
 			// System/root daemon metrics from setuid /bin/ps.
-			app.MemBytes += rp.rss
-			app.IncludesRSS = true
-			if rp.cpuPct > 0 {
+			if s.off&domain.Memory == 0 {
+				app.MemBytes += rp.rss
+				app.IncludesRSS = true
+			}
+			if s.off&domain.CPU == 0 && rp.cpuPct > 0 {
 				app.CPUPct += rp.cpuPct
 				if validDelta {
 					app.CPUMS += int64(math.Round(rp.cpuPct / 100.0 * float64(intervalMS)))
@@ -359,19 +389,18 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 		nextPids[pid] = st
 	}
 
-	s.pids = nextPids
+	s.pids, s.sparePids = nextPids, s.pids
 	s.prevAt = now
 
-	if len(apps) == 0 {
+	if len(list) == 0 {
 		return nil
 	}
-	list := make([]domain.AppResource, 0, len(apps))
-	for _, a := range apps {
+	for i := range list {
+		a := &list[i]
 		a.MemPeakBytes = a.MemBytes
 		if !validDelta {
 			a.ObservedMS = 0
 		}
-		list = append(list, *a)
 	}
 	if !validDelta {
 		intervalMS = 0

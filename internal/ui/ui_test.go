@@ -406,17 +406,23 @@ func TestSettingsAndHostActions(t *testing.T) {
 	}
 
 	// Verify DBStats loaded asynchronously on Settings mount.
-	waitForText(t, tt, "2 MB")
+	waitForText(t, tt, "2.0 MB")
 
 	// Status bar customization + General controls.
 	if err := tt.Click("状态栏样式:单行极简"); err != nil {
 		t.Fatalf("click compact tray style: %v", err)
+	}
+	if err := tt.Click("显示指标名称"); err != nil || !tt.HasText("21%  50%") {
+		t.Fatalf("hide metric names: %v, got %v", err, tt.Texts())
 	}
 	if err := tt.Click("状态栏指标:网络"); err != nil {
 		t.Fatalf("toggle tray net metric: %v", err)
 	}
 	if err := tt.Click("状态栏样式:双行紧凑"); err != nil {
 		t.Fatalf("switch back to stacked tray style: %v", err)
+	}
+	if !tt.HasText("50%") || tt.HasText("MEM") || !tt.HasText("↓") {
+		t.Fatalf("stacked value-only preview lost after style change: %v", tt.Texts())
 	}
 	if err := tt.Click("外观:深色"); err != nil || gotTheme != ThemeModeDark {
 		t.Fatalf("set dark theme: err=%v got=%q", err, gotTheme)
@@ -455,6 +461,7 @@ func TestSettingsAndHostActions(t *testing.T) {
 	if err := tt.Click("前往授权:input_monitoring"); err != nil || gotPerm != PermInputMonitoring {
 		t.Fatalf("open permission settings: err=%v got=%q", err, gotPerm)
 	}
+	tt.Scroll(ui.Point{X: 600, Y: 850}, 0, 180)
 	if err := tt.Click("在访达中显示"); err != nil || !gotReveal {
 		t.Fatalf("reveal db in finder: err=%v got=%v", err, gotReveal)
 	}
@@ -505,13 +512,8 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 	if len(cols) != 2 || cols[0].Top.Label != "CPU" || cols[0].Bot == nil || cols[0].Bot.Label != "MEM" || cols[1].Top.Label != "↑" {
 		t.Fatalf("unexpected tray columns: %+v", cols)
 	}
-	if runtime.GOOS == "darwin" {
-		pngBytes, w, h, ok := RenderTrayStacked(cols)
-		if !ok || len(pngBytes) < 64 || w < 40 || h != 22 {
-			t.Fatalf("RenderTrayStacked failed: ok=%v len=%d w=%d h=%d", ok, len(pngBytes), w, h)
-		}
-	}
 	cfgPath := filepath.Join(t.TempDir(), "tray.json")
+	cfg.HideLabels = true
 	if err := SaveTrayConfig(cfgPath, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -522,19 +524,41 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 	sig := ui.NewSignalFunc[*domain.Snapshot](snap, nil)
 	opened, quit := false, false
 	var navigated []string
-	tt := ui.NewTester(Flyout(sig, func() { opened = true }, func(p string) { navigated = append(navigated, p) }, func() { quit = true }), 348, 580)
+	tt := ui.NewTester(Flyout(sig, 0, func() { opened = true }, func(p string) { navigated = append(navigated, p) }, func() { quit = true }), 348, 580)
 	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
 
+	// As in the app, initialize the native UI before drawing Core Text tray labels.
+	values := BuildTrayColumns(snap, cfg)
+	if values[0].Top.Label != "" || values[0].Bot.Label != "" || values[1].Top.Label != "↑" || values[1].Bot.Label != "↓" {
+		t.Fatalf("expected hidden names and visible directions: %+v", values)
+	}
+	if preview := FormatTrayPreview(snap, cfg.Visible(domain.Network)); preview != "21% / 50%" {
+		t.Fatalf("unexpected value-only preview %q", preview)
+	}
+	if runtime.GOOS == "darwin" {
+		pngBytes, w, h, ok := RenderTrayStacked(cols)
+		if !ok || len(pngBytes) < 64 || w < 40 || h != 22 {
+			t.Fatalf("RenderTrayStacked failed: ok=%v len=%d w=%d h=%d", ok, len(pngBytes), w, h)
+		}
+		if _, narrow, _, ok := RenderTrayStacked(values); !ok || narrow >= w {
+			t.Fatalf("expected a narrower menu bar image without names: %d vs %d", narrow, w)
+		}
+	}
+
 	if !tt.HasText("Google Chrome") || !tt.HasText("15.2%") || !tt.HasText("21.2%") || !tt.HasText("活跃 · 1 天") {
 		t.Fatalf("expected live metrics and range badge in flyout, got %v", tt.Texts())
+	}
+	if !tt.HasText("电量") || !tt.HasText("82%") || !tt.HasText("已接电源") {
+		t.Fatalf("expected battery level and power source, got %v", tt.Texts())
 	}
 	for _, tc := range []struct {
 		label string
 		want  string
 	}{
 		{"速览:CPU", PageSystem},
+		{"速览:电量", PageSystem},
 		{"速览:应用", PageApps},
 		{"速览:AI", PageAI},
 		{"速览:设置", PageSettings},
@@ -543,7 +567,7 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 			t.Fatalf("click %s: %v", tc.label, err)
 		}
 	}
-	wantNav := []string{PageSystem, PageApps, PageAI, PageSettings}
+	wantNav := []string{PageSystem, PageSystem, PageApps, PageAI, PageSettings}
 	if len(navigated) != len(wantNav) {
 		t.Fatalf("unexpected flyout navigation sequence: got %v want %v", navigated, wantNav)
 	}
@@ -560,6 +584,13 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("524.0K") {
 		t.Fatalf("expected 1-line AI token summary when quotas absent, got %v", tt.Texts())
+	}
+	desktop := sampleSnapshot(nowMS)
+	desktop.Recent[len(desktop.Recent)-1].BatteryPct = nil
+	sig.Set(desktop)
+	tt.Frame()
+	if tt.HasText("电量") {
+		t.Fatalf("unexpected battery row without a battery, got %v", tt.Texts())
 	}
 
 	if err := tt.Click("打开 Shihen"); err != nil || !opened {
@@ -583,12 +614,12 @@ func TestFlyoutLiveRanking(t *testing.T) {
 		{Name: "Compiler", CPUPct: 208.2},
 		{Name: "Worker", CPUPct: 12},
 	}}
-	top := trayMetrics()[0].top(snap.LiveApps, 1)
+	top := trayMetrics(0)[0].top(snap.LiveApps, 1)
 	if len(top) != 1 || top[0].Name != "Compiler" || snap.LiveApps[0].Name != "Idle" {
 		t.Fatalf("unexpected ranking or mutated snapshot: %v", top)
 	}
 	sig := ui.NewSignalFunc[*domain.Snapshot](nil, nil)
-	tt := ui.NewTester(Flyout(sig, nil, nil, nil), 348, 580)
+	tt := ui.NewTester(Flyout(sig, 0, nil, nil, nil), 348, 580)
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
@@ -695,5 +726,89 @@ func TestAISettingsKeepAgentChoices(t *testing.T) {
 	click("Track Qoder usage")
 	if !cfg.Selected("qoder") {
 		t.Fatal(cfg)
+	}
+}
+
+func TestHistoryControls(t *testing.T) {
+	dash := newFakeDashboard()
+	dash.ch <- sampleSnapshot(time.Now().UnixMilli())
+	var config domain.HistorySettings
+	tt := ui.NewTester(RootWithHost(dash, HostActions{SetHistory: func(c domain.HistorySettings) { config = c }}), 1200, 1480)
+	t.Cleanup(tt.Close)
+	tt.SetLocale("zh-Hans")
+	waitForText(t, tt, "Terminal")
+	click := func(s string) {
+		t.Helper()
+		if err := tt.Click(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("设置")
+	click("应用使用时长与切换")
+	click("系统资源历史 · CPU")
+	click("各应用资源占用历史 · 网络")
+	click("快捷键明细")
+	click("汇总间隔 · 1 小时")
+	click("各应用资源占用历史")
+	if !config.AppsOff || !config.ActivityOff || config.SystemOff || config.SystemOmit != domain.CPU || config.AppsOmit != domain.Network || !config.ShortcutsOff || config.AppPeriod() != 60 {
+		t.Fatal(config)
+	}
+	tt.SetLocale("en")
+	click("Per-app resource history")
+	if config.AppsOff || config.AppsOmit != domain.Network {
+		t.Fatal(config)
+	}
+	click("Per-app resource history · Network")
+	if config.AppsOmit != 0 {
+		t.Fatal(config)
+	}
+}
+
+func TestNetworkMonitorControlsSurfaces(t *testing.T) {
+	d := newFakeDashboard()
+	snap := sampleSnapshot(time.Now().UnixMilli())
+	d.ch <- snap
+	var config domain.HistorySettings
+	tt := ui.NewTester(RootWithHost(d, HostActions{SetHistory: func(s domain.HistorySettings) { config = s }}), 1200, 1480)
+	t.Cleanup(tt.Close)
+	tt.SetLocale("zh-Hans")
+	waitForText(t, tt, "Terminal")
+	click := func(s string) {
+		t.Helper()
+		if err := tt.Click(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("系统")
+	click("网络")
+	click("设置")
+	click("各应用资源占用历史 · 网络")
+	click("监控 · 网络")
+	if config.MonitorOff != domain.Network || tt.HasText("状态栏指标:网络") || tt.HasText("系统资源历史 · 网络") {
+		t.Fatal(config, tt.Texts())
+	}
+	click("系统")
+	if tt.HasText("网络") || !tt.HasText("Google Chrome") {
+		t.Fatal(tt.Texts())
+	}
+	click("总览")
+	if tt.HasText("网络") {
+		t.Fatal(tt.Texts())
+	}
+	click("设置")
+	click("监控 · 网络")
+	if config.MonitorOff != 0 || config.AppsOmit != domain.Network || !tt.HasText("状态栏指标:网络") {
+		t.Fatal(config)
+	}
+	cfg := TrayConfig{ShowNet: true, ShowDisk: true}
+	if got := cfg.Visible(domain.Network); got.ShowNet || !got.ShowDisk {
+		t.Fatal(got)
+	}
+	panel := ui.NewTester(Flyout(ui.NewSignalFunc(snap, nil), domain.Network|domain.Power, nil, nil, nil), 348, 580)
+	t.Cleanup(panel.Close)
+	panel.SetLocale("zh-Hans")
+	panel.Frame()
+	if panel.HasText("网络") || panel.HasText("电量") || !panel.HasText("磁盘") {
+		t.Fatal(panel.Texts())
 	}
 }

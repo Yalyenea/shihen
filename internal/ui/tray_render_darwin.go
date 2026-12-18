@@ -41,17 +41,17 @@ var trayCG struct {
 }
 
 const (
-	cfUTF8Encoding       = 0x08000100
-	cgAlphaPremulLast    = 1
-	ctUIFontSystem       = 2
-	ctUIFontEmphasized   = 3
-	trayHeightPt         = 22
-	trayScale            = 2
-	trayLabelFontSizePt  = 8.0
-	trayValueFontSizePt  = 9.5
-	trayPadXPt           = 2.0
-	trayLabelGapPt       = 2.5
-	trayColGapPt         = 6.0
+	cfUTF8Encoding      = 0x08000100
+	cgAlphaPremulLast   = 1
+	ctUIFontSystem      = 2
+	ctUIFontEmphasized  = 3
+	trayHeightPt        = 22
+	trayScale           = 2
+	trayLabelFontSizePt = 8.0
+	trayValueFontSizePt = 9.5
+	trayPadXPt          = 2.0
+	trayLabelGapPt      = 2.5
+	trayColGapPt        = 6.0
 )
 
 func dlOpenFramework(name string) uintptr {
@@ -94,23 +94,23 @@ var hasTrayCG = sync.OnceValue(func() bool {
 		return false
 	}
 	if !bindSyms(cgLib, map[string]any{
-		"CGColorSpaceCreateDeviceRGB":     &trayCG.cgRGBSpace,
-		"CGColorSpaceRelease":             &trayCG.cgSpaceRel,
-		"CGBitmapContextCreate":           &trayCG.cgBmpCreate,
-		"CGContextRelease":                &trayCG.cgCtxRel,
-		"CGContextScaleCTM":               &trayCG.cgScaleCTM,
-		"CGContextSetRGBFillColor":        &trayCG.cgSetRGBFill,
-		"CGContextSetTextPosition":        &trayCG.cgSetTextPos,
-		"CGContextSetShouldSmoothFonts":   &trayCG.cgSmooth,
-		"CGContextSetShouldAntialias":     &trayCG.cgAntialias,
+		"CGColorSpaceCreateDeviceRGB":   &trayCG.cgRGBSpace,
+		"CGColorSpaceRelease":           &trayCG.cgSpaceRel,
+		"CGBitmapContextCreate":         &trayCG.cgBmpCreate,
+		"CGContextRelease":              &trayCG.cgCtxRel,
+		"CGContextScaleCTM":             &trayCG.cgScaleCTM,
+		"CGContextSetRGBFillColor":      &trayCG.cgSetRGBFill,
+		"CGContextSetTextPosition":      &trayCG.cgSetTextPos,
+		"CGContextSetShouldSmoothFonts": &trayCG.cgSmooth,
+		"CGContextSetShouldAntialias":   &trayCG.cgAntialias,
 	}) {
 		return false
 	}
 	if !bindSyms(ctLib, map[string]any{
-		"CTFontCreateUIFontForLanguage":     &trayCG.ctUIFont,
-		"CTLineCreateWithAttributedString":  &trayCG.ctLineCreate,
-		"CTLineGetTypographicBounds":        &trayCG.ctLineBounds,
-		"CTLineDraw":                        &trayCG.ctLineDraw,
+		"CTFontCreateUIFontForLanguage":    &trayCG.ctUIFont,
+		"CTLineCreateWithAttributedString": &trayCG.ctLineCreate,
+		"CTLineGetTypographicBounds":       &trayCG.ctLineBounds,
+		"CTLineDraw":                       &trayCG.ctLineDraw,
 	}) {
 		return false
 	}
@@ -184,6 +184,7 @@ func measureWidth(s string, dict uintptr) float64 {
 }
 
 var (
+	compactPctW = sync.OnceValue(func() float64 { return measureWidth("88%", trayCG.valueDict) })
 	minPctValW  = sync.OnceValue(func() float64 { return measureWidth("888%", trayCG.valueDict) })
 	minRateValW = sync.OnceValue(func() float64 { return measureWidth("8888M", trayCG.valueDict) })
 )
@@ -195,11 +196,10 @@ func RenderTrayStacked(cols []TrayColumn) ([]byte, int, int, bool) {
 	}
 
 	type colLayout struct {
-		topLbl, topVal measuredLine
-		botLbl, botVal measuredLine
-		hasBot         bool
-		lblW, valW     float64
-		width          float64
+		topLbl, topVal  measuredLine
+		botLbl, botVal  measuredLine
+		hasBot          bool
+		width, valRight float64
 	}
 
 	layouts := make([]colLayout, len(cols))
@@ -218,22 +218,25 @@ func RenderTrayStacked(cols []TrayColumn) ([]byte, int, int, bool) {
 		var l colLayout
 		l.topLbl = makeCTLine(col.Top.Label, trayCG.labelDict)
 		l.topVal = makeCTLine(col.Top.Value, trayCG.valueDict)
-		l.lblW = l.topLbl.width
-		l.valW = l.topVal.width
 		if col.Bot != nil {
 			l.hasBot = true
 			l.botLbl = makeCTLine(col.Bot.Label, trayCG.labelDict)
 			l.botVal = makeCTLine(col.Bot.Value, trayCG.valueDict)
-			l.lblW = max(l.lblW, l.botLbl.width)
-			l.valW = max(l.valW, l.botVal.width)
 		}
-		// Keep a stable minimum value width so adjacent menu bar icons don't jitter on digit changes.
-		if col.Top.Label == "↑" || col.Top.Label == "R" {
-			l.valW = max(l.valW, minRateValW())
+		labelW := max(l.topLbl.width, l.botLbl.width)
+		valueW := max(l.topVal.width, l.botVal.width)
+		if labelW == 0 {
+			// Center both rows as a group, keeping the percent signs aligned.
+			l.width = max(valueW, compactPctW())
+			l.valRight = (l.width + valueW) / 2
 		} else {
-			l.valW = max(l.valW, minPctValW())
+			minWidth := minPctValW
+			if col.Top.Label == "↑" || col.Top.Label == "R" {
+				minWidth = minRateValW
+			}
+			l.width = labelW + trayLabelGapPt + max(valueW, minWidth())
+			l.valRight = l.width
 		}
-		l.width = l.lblW + trayLabelGapPt + l.valW
 		layouts[i] = l
 		if i > 0 {
 			totalW += trayColGapPt
@@ -274,9 +277,9 @@ func RenderTrayStacked(cols []TrayColumn) ([]byte, int, int, bool) {
 		trayCG.ctLineDraw(m.line, ctx)
 	}
 
-	x := trayPadXPt
+	x := trayPadXPt + (float64(widthPt)-totalW)/2
 	for _, l := range layouts {
-		valRight := x + l.lblW + trayLabelGapPt + l.valW
+		valRight := x + l.valRight
 		if l.hasBot {
 			drawLine(l.topLbl, x, 12.5, 0.87)
 			drawLine(l.topVal, valRight-l.topVal.width, 12.0, 1.0)
@@ -298,7 +301,10 @@ func RenderTrayStacked(cols []TrayColumn) ([]byte, int, int, bool) {
 	}
 
 	var out bytes.Buffer
-	if err := png.Encode(&out, img); err != nil {
+	// This tiny image goes directly to AppKit. Deflating each refresh
+	// allocates more than the entire uncompressed menu bar bitmap.
+	encoder := png.Encoder{CompressionLevel: png.NoCompression}
+	if err := encoder.Encode(&out, img); err != nil {
 		return nil, 0, 0, false
 	}
 	return out.Bytes(), widthPt, trayHeightPt, true

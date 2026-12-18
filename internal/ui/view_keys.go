@@ -62,7 +62,7 @@ func viewKeys(st *appState) {
 					st.toggleKeyboard(st.keyboard.Peek())
 				})
 				ui.Dynamic(func() {
-					snap := st.snap.Get()
+					snap := st.historyFrame.Get()
 					if snap == nil {
 						return
 					}
@@ -79,7 +79,7 @@ func viewKeys(st *appState) {
 
 			// Wrapped amber notice strip when permission is missing or collector errored.
 			ui.Dynamic(func() {
-				snap := st.snap.Get()
+				snap := st.historyFrame.Get()
 				if snap == nil {
 					return
 				}
@@ -136,7 +136,7 @@ func viewKeys(st *appState) {
 
 		metricRow(func() {
 			kpi(locales.Keystrokes(), func() string {
-				snap := st.snap.Get()
+				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil || (snap.History.Keys.ObservedMS == 0 && snap.History.Keys.Total == 0) {
 					return "—"
 				}
@@ -144,7 +144,7 @@ func viewKeys(st *appState) {
 			}, nil)
 
 			kpi(locales.Speed(), func() string {
-				snap := st.snap.Get()
+				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil || snap.History.Keys.KPM == nil {
 					return "—"
 				}
@@ -152,7 +152,7 @@ func viewKeys(st *appState) {
 			}, nil)
 
 			kpi(locales.TypingSpeed(), func() string {
-				snap := st.snap.Get()
+				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil || snap.History.Keys.KPM == nil {
 					return "—"
 				}
@@ -160,7 +160,7 @@ func viewKeys(st *appState) {
 			}, nil)
 
 			kpi(locales.CorrectionRate(), func() string {
-				snap := st.snap.Get()
+				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil {
 					return "—"
 				}
@@ -181,7 +181,7 @@ func viewKeys(st *appState) {
 					renderHeatmapLegend()
 				})
 				ui.Text(func() string {
-					snap := st.snap.Get()
+					snap := st.historyFrame.Get()
 					if snap == nil || snap.History == nil || len(snap.History.Keys.KeyCodes) == 0 {
 						if snap != nil && !snap.KeyboardEnabled {
 							return locales.EnableHeatmap()
@@ -193,7 +193,7 @@ func viewKeys(st *appState) {
 			})
 			ui.Dynamic(func() {
 				var codes map[int]int64
-				if snap := st.snap.Get(); snap != nil && snap.History != nil {
+				if snap := st.historyFrame.Get(); snap != nil && snap.History != nil {
 					codes = snap.History.Keys.KeyCodes
 				}
 				renderKeyboardHeatmap(codes)
@@ -205,7 +205,7 @@ func viewKeys(st *appState) {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 				sectionHeader(locales.Shortcuts(), func() {
 					ui.Text(func() string {
-						snap := st.snap.Get()
+						snap := st.historyFrame.Get()
 						if snap == nil || snap.History == nil || snap.History.Keys.Total == 0 {
 							return ""
 						}
@@ -215,7 +215,7 @@ func viewKeys(st *appState) {
 					}).Style(stNumMuted)
 				})
 				ui.Dynamic(func() {
-					snap := st.snap.Get()
+					snap := st.historyFrame.Get()
 					if snap == nil || snap.History == nil {
 						ui.Text(locales.WaitingForData()).Style(stSubtle)
 						return
@@ -250,7 +250,7 @@ func viewKeys(st *appState) {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 				sectionHeader(locales.KeyGroups(), func() {
 					ui.Text(func() string {
-						snap := st.snap.Get()
+						snap := st.historyFrame.Get()
 						if snap == nil || snap.History == nil || (snap.History.Keys.ActiveMinutes == 0 && snap.History.Keys.Total == 0) {
 							return ""
 						}
@@ -258,7 +258,7 @@ func viewKeys(st *appState) {
 					}).Style(stNumMuted)
 				})
 				ui.Dynamic(func() {
-					snap := st.snap.Get()
+					snap := st.historyFrame.Get()
 					if snap == nil || snap.History == nil || snap.History.Keys.Total == 0 {
 						if snap != nil && !snap.KeyboardEnabled {
 							ui.Text(locales.EnableGroups()).Style(stSubtle)
@@ -307,7 +307,7 @@ func viewKeys(st *appState) {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 			sectionHeader(locales.TimeDistribution(), func() {
 				ui.Text(func() string {
-					snap := st.snap.Get()
+					snap := st.historyFrame.Get()
 					if snap == nil || snap.History == nil {
 						return ""
 					}
@@ -324,7 +324,7 @@ func viewKeys(st *appState) {
 				}).Style(stNumMuted)
 			})
 			ui.Dynamic(func() {
-				snap := st.snap.Get()
+				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil {
 					bucketBarChart(locales.KeyTrend(), 122, nil, colTeal)
 					return

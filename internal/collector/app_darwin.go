@@ -52,6 +52,9 @@ func (d *desktop) runApp(ctx context.Context, _ []domain.Cursor, emit func(domai
 
 	h := health{}
 	sample := func() error {
+		if d.disabled()&domain.ActivityMonitor != 0 {
+			return nil
+		}
 		if paused.Load() != 0 || !mygo.App.IsReady() {
 			return nil
 		}

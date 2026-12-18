@@ -11,19 +11,21 @@ import (
 )
 
 type resourceMetric struct {
+	kind        domain.ResourceMask
 	label, hint string
 	value       func(domain.AppResource) float64
 	format      func(float64) string
 }
 
-func trayMetrics() []resourceMetric {
-	return []resourceMetric{
-		{"CPU", locales.CoreUsage(), func(a domain.AppResource) float64 { return a.CPUPct }, appPercent},
-		{locales.ShortMemory(), locales.MemoryNow(), func(a domain.AppResource) float64 { return float64(a.MemBytes) }, func(v float64) string { return fmtBytes(int64(v)) }},
-		{"GPU", locales.GpuNow(), func(a domain.AppResource) float64 { return a.GPUPct }, appPercent},
-		{locales.ShortNetwork(), locales.TrafficSum(), func(a domain.AppResource) float64 { return a.NetRxBPS + a.NetTxBPS }, appRate},
-		{locales.Disk(), locales.DiskSum(), func(a domain.AppResource) float64 { return a.DiskReadBPS + a.DiskWriteBPS }, appRate},
+func trayMetrics(off domain.ResourceMask) []resourceMetric {
+	list := []resourceMetric{
+		{domain.CPU, "CPU", locales.CoreUsage(), func(a domain.AppResource) float64 { return a.CPUPct }, appPercent},
+		{domain.Memory, locales.ShortMemory(), locales.MemoryNow(), func(a domain.AppResource) float64 { return float64(a.MemBytes) }, func(v float64) string { return fmtBytes(int64(v)) }},
+		{domain.GPU, "GPU", locales.GpuNow(), func(a domain.AppResource) float64 { return a.GPUPct }, appPercent},
+		{domain.Network, locales.ShortNetwork(), locales.TrafficSum(), func(a domain.AppResource) float64 { return a.NetRxBPS + a.NetTxBPS }, appRate},
+		{domain.Disk, locales.Disk(), locales.DiskSum(), func(a domain.AppResource) float64 { return a.DiskReadBPS + a.DiskWriteBPS }, appRate},
 	}
+	return slices.DeleteFunc(list, func(m resourceMetric) bool { return off&m.kind != 0 })
 }
 
 func appPercent(v float64) string {
@@ -55,7 +57,7 @@ func (m resourceMetric) top(apps []domain.AppResource, limit int) []domain.AppRe
 	return top
 }
 
-func TrayTooltip(appName string, snap *domain.Snapshot) string {
+func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask) string {
 	if snap == nil {
 		return appName
 	}
@@ -63,9 +65,26 @@ func TrayTooltip(appName string, snap *domain.Snapshot) string {
 	b.WriteString(appName)
 	pt := latestSystem(snap)
 	if pt != nil {
-		fmt.Fprintf(&b, locales.TraySummary(), fmtPct(pt.CPUPct), fmtShortPct(ptMemPct(pt)), fmtPct(pt.GPUPct), fmtRateBPS(pt.RxBPS), fmtRateBPS(pt.TxBPS), fmtRateBPS(pt.ReadBPS), fmtRateBPS(pt.WriteBPS))
+		if off&domain.CPU == 0 {
+			fmt.Fprintf(&b, "  ·  CPU %s", fmtPct(pt.CPUPct))
+		}
+		if off&domain.Memory == 0 {
+			fmt.Fprintf(&b, "  ·  %s %s", locales.Memory(), fmtShortPct(ptMemPct(pt)))
+		}
+		if off&domain.GPU == 0 {
+			fmt.Fprintf(&b, "  ·  GPU %s", fmtPct(pt.GPUPct))
+		}
+		if off&domain.Network == 0 {
+			fmt.Fprintf(&b, "\n%s %s   %s %s", locales.Download(), fmtRateBPS(pt.RxBPS), locales.Upload(), fmtRateBPS(pt.TxBPS))
+		}
+		if off&domain.Disk == 0 {
+			fmt.Fprintf(&b, "\n%s %s   %s %s", locales.Read(), fmtRateBPS(pt.ReadBPS), locales.Write(), fmtRateBPS(pt.WriteBPS))
+		}
 	}
-	for _, m := range trayMetrics()[:2] {
+	for _, m := range trayMetrics(off) {
+		if m.kind != domain.CPU && m.kind != domain.Memory {
+			continue
+		}
 		apps := m.top(snap.LiveApps, 3)
 		if len(apps) == 0 {
 			continue

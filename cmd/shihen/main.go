@@ -52,12 +52,14 @@ func main() {
 	var (
 		mu                  sync.Mutex
 		win                 *mygo.Window
+		createMain          func() *mygo.Window
 		tray                *mygo.Tray
 		flyout              *mygo.Window
 		flyoutSnap          *ui.Signal[*domain.Snapshot]
 		eng                 *service.Engine
 		dbPath              string
 		lastTrayKey         string
+		lastTrayTip         string
 		lastSnap            *domain.Snapshot
 		trayCfg             = shihenui.DefaultTrayConfig()
 		trayCfgPath         string
@@ -97,6 +99,9 @@ func main() {
 		if fl != nil {
 			fl.Close()
 		}
+		if w == nil && createMain != nil {
+			w = createMain()
+		}
 		if w != nil {
 			w.Show()
 			w.Focus()
@@ -121,6 +126,7 @@ func main() {
 		fl := flyout
 		tr := tray
 		snap := lastSnap
+		off := prefs.disabled()
 		mu.Unlock()
 		if fl != nil {
 			fl.Close()
@@ -145,7 +151,7 @@ func main() {
 			Focusable:  true,
 			Shadow:     true,
 			Popover:    true,
-			Content:    ui.View(shihenui.Flyout(panelSnap, showMain, navigateMain, mygo.App.Quit)),
+			Content:    ui.View(shihenui.Flyout(panelSnap, off, showMain, navigateMain, mygo.App.Quit)),
 		})
 		mu.Lock()
 		flyout = panel
@@ -190,6 +196,7 @@ func main() {
 		if runtime.GOOS != "darwin" {
 			trayOpts.Icon = trayIcon
 		}
+		var makeMenu func() *mygo.Menu
 		tr, err := mygo.NewTray(trayOpts)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "shihen: tray unavailable: %v\n", err)
@@ -198,12 +205,15 @@ func main() {
 			tray = tr
 			mu.Unlock()
 
-			makeMenu := func() *mygo.Menu {
+			makeMenu = func() *mygo.Menu {
+				mu.Lock()
+				hideSystem := prefs.disabled()&domain.SystemMetrics == domain.SystemMetrics
+				mu.Unlock()
 				return mygo.NewMenu([]*mygo.MenuItem{
 					{Label: locales.OpenWindow(), Click: func(*mygo.MenuItem, *mygo.Window) { showMain() }},
 					{Label: locales.QuickView(), Click: func(*mygo.MenuItem, *mygo.Window) { toggleFlyout() }},
 					mygo.Separator(),
-					{Label: locales.SystemMonitor(), Click: func(*mygo.MenuItem, *mygo.Window) { navigateMain(shihenui.PageSystem) }},
+					{Label: locales.SystemMonitor(), Hidden: hideSystem, Click: func(*mygo.MenuItem, *mygo.Window) { navigateMain(shihenui.PageSystem) }},
 					{Label: locales.MenuSettings(), Click: func(*mygo.MenuItem, *mygo.Window) { navigateMain(shihenui.PageSettings) }},
 					mygo.Separator(),
 					{Label: locales.QuitApp(appName), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
@@ -233,21 +243,27 @@ func main() {
 			if tr == nil || runtime.GOOS != "darwin" {
 				return
 			}
-			tip := shihenui.TrayTooltip(appName, snap)
-			tr.SetToolTip(tip)
-			tr.SetAccessibilityLabel(tip)
+			mu.Lock()
+			off := prefs.disabled()
+			mu.Unlock()
+			cfg = cfg.Visible(off)
+			tip := shihenui.TrayTooltip(appName, snap, off)
 			if snap == nil {
 				// Show the selected metrics with placeholders until the first sample.
 				snap = &domain.Snapshot{}
 			}
 			key := cfg.Style + "|" + shihenui.FormatTrayPreview(snap, cfg)
 			mu.Lock()
-			if key == lastTrayKey {
-				mu.Unlock()
+			tipChanged, iconChanged := tip != lastTrayTip, key != lastTrayKey
+			lastTrayTip, lastTrayKey = tip, key
+			mu.Unlock()
+			if tipChanged {
+				tr.SetToolTip(tip)
+				tr.SetAccessibilityLabel(tip)
+			}
+			if !iconChanged {
 				return
 			}
-			lastTrayKey = key
-			mu.Unlock()
 
 			if cfg.Style == shihenui.TrayStyleIconOnly || !cfg.HasMetrics() {
 				_ = tr.SetIconSize(trayIcon, true, 16, 16)
@@ -320,7 +336,20 @@ func main() {
 			applyTray(snap, cfg)
 		}
 
-		sources := collector.New()
+		refreshMonitors := func() {
+			mu.Lock()
+			snap, cfg, fl := lastSnap, trayCfg, flyout
+			mu.Unlock()
+			if fl != nil {
+				fl.Close()
+			}
+			if runtime.GOOS == "linux" && tr != nil {
+				tr.SetMenu(makeMenu())
+			}
+			applyTray(snap, cfg)
+		}
+		desktop := collector.New(prefs.HistorySettings.MonitorOff)
+		sources := desktop.Sources()
 		var agents []string
 		for _, src := range sources {
 			if agent, ok := strings.CutPrefix(src.ID(), "ai:"); ok {
@@ -328,6 +357,17 @@ func main() {
 			}
 		}
 		host := shihenui.HostActions{
+			HistorySettings: prefs.HistorySettings,
+			SetHistory: func(settings domain.HistorySettings) {
+				updatePrefs(func(p *appPrefs) {
+					p.HistorySettings = settings
+					desktop.SetDisabled(settings.MonitorOff)
+					if eng != nil {
+						eng.SetHistory(settings)
+					}
+				})
+				refreshMonitors()
+			},
 			AIAgents:   agents,
 			AISettings: prefs.AISettings,
 			SetAI: func(settings domain.AISettings) {
@@ -337,6 +377,7 @@ func main() {
 						eng.SetAI(settings)
 					}
 				})
+				refreshMonitors()
 			},
 			ChosenLocale: mygo.App.ChosenLocale,
 			SetLocale:    mygo.App.SetLocale,
@@ -413,40 +454,59 @@ func main() {
 
 		startHidden := (bgFlag || prefs.StartHidden || mygo.App.WasOpenedAtLogin()) && tr != nil
 
-		w := mygo.NewWindow(mygo.WindowOptions{
-			Title:          appName,
-			Width:          960,
-			Height:         680,
-			MinWidth:       560,
-			MinHeight:      540,
-			Hidden:         startHidden,
-			TitleBarStyle:  mygo.TitleBarHiddenInset,
-			TitleBarHeight: 52,
-			StateKey:       "main-v4",
-			Content:        ui.View(shihenui.Boot(dashSig, nil, errSig, trayCfg, nil, onTrayChange, host)),
-		})
-		w.OnClose(func(e *mygo.CloseEvent) {
-			// Closing the window hides it to the menu bar so telemetry keeps running.
-			if !e.Quitting && tray != nil {
-				e.PreventDefault()
-				w.Hide()
-			}
-		})
-		mu.Lock()
-		win = w
-		mu.Unlock()
+		// Keep navigation and preferences, but release the native surface and
+		// its rendering buffers when only the menu bar is in use.
+		view := shihenui.Boot(dashSig, nil, errSig, trayCfg, nil, onTrayChange, host)
+		createMain = func() *mygo.Window {
+			w := mygo.NewWindow(mygo.WindowOptions{
+				Title:          appName,
+				Width:          960,
+				Height:         680,
+				MinWidth:       560,
+				MinHeight:      540,
+				TitleBarStyle:  mygo.TitleBarHiddenInset,
+				TitleBarHeight: 52,
+				StateKey:       "main-v4",
+				Content:        ui.View(view),
+			})
+			w.OnClosed(func() {
+				mu.Lock()
+				win = nil
+				mu.Unlock()
+			})
+			mu.Lock()
+			win = w
+			mu.Unlock()
+			return w
+		}
+		if !startHidden {
+			createMain()
+		}
+
+		updateMain := func(fn func()) {
+			mygo.App.WhenReady(func() {
+				mu.Lock()
+				w := win
+				mu.Unlock()
+				if w == nil {
+					fn()
+					return
+				}
+				w.Update(fn)
+			})
+		}
 
 		// Open SQLite, run migrations, and start collectors off the UI thread.
 		go func() {
 			defer close(bootDone)
 			base, err := mygo.App.Path(mygo.PathUserData)
 			if err != nil {
-				w.Update(func() { errSig.Set(locales.UserDataError()) })
+				updateMain(func() { errSig.Set(locales.UserDataError()) })
 				return
 			}
 			dir := filepath.Join(base, "telemetry")
 			if err := os.MkdirAll(dir, 0o700); err != nil {
-				w.Update(func() { errSig.Set(locales.CreateFolderError()) })
+				updateMain(func() { errSig.Set(locales.CreateFolderError()) })
 				return
 			}
 			localDB := filepath.Join(dir, "shihen.db")
@@ -460,7 +520,7 @@ func main() {
 				if bootCtx.Err() != nil {
 					return
 				}
-				w.Update(func() { errSig.Set(fmt.Sprintf(locales.OpenDatabaseError(), err)) })
+				updateMain(func() { errSig.Set(fmt.Sprintf(locales.OpenDatabaseError(), err)) })
 				return
 			}
 			if bootCtx.Err() != nil {
@@ -470,6 +530,7 @@ func main() {
 
 			engine := service.New(store, sources)
 			// Apply persisted idle & retention settings before Start so initial prune honors user config.
+			engine.SetHistory(p.HistorySettings)
 			engine.SetAI(p.AISettings)
 			engine.SetIdleMinutes(p.effectiveIdleMinutes())
 			engine.SetRetentionDays(p.effectiveRetentionDays())
@@ -478,7 +539,7 @@ func main() {
 				if bootCtx.Err() != nil {
 					return
 				}
-				w.Update(func() { errSig.Set(fmt.Sprintf(locales.StartEngineError(), err)) })
+				updateMain(func() { errSig.Set(fmt.Sprintf(locales.StartEngineError(), err)) })
 				return
 			}
 
@@ -491,7 +552,7 @@ func main() {
 			}
 			// Fan out snapshots independently of the main window so tray & flyout keep updating even when hidden.
 			fanout := newFanoutDashboard(engine, onSnapshot)
-			w.Update(func() {
+			updateMain(func() {
 				dashSig.Set(fanout)
 			})
 		}()
@@ -615,13 +676,18 @@ func guidePermission(ctx context.Context, kind string) {
 }
 
 type appPrefs struct {
-	AISettings      domain.AISettings `json:"ai,omitzero"`
-	Theme           string            `json:"theme,omitempty"`
-	SidebarOpen     bool              `json:"sidebar_open"`
-	StartHidden     bool              `json:"start_hidden"`
-	KeyboardEnabled bool              `json:"keyboard_enabled"`
-	IdleMinutes     int               `json:"idle_minutes,omitempty"`
-	RetentionDays   *int              `json:"retention_days,omitempty"`
+	HistorySettings domain.HistorySettings `json:"history,omitzero"`
+	AISettings      domain.AISettings      `json:"ai,omitzero"`
+	Theme           string                 `json:"theme,omitempty"`
+	SidebarOpen     bool                   `json:"sidebar_open"`
+	StartHidden     bool                   `json:"start_hidden"`
+	KeyboardEnabled bool                   `json:"keyboard_enabled"`
+	IdleMinutes     int                    `json:"idle_minutes,omitempty"`
+	RetentionDays   *int                   `json:"retention_days,omitempty"`
+}
+
+func (p appPrefs) disabled() domain.ResourceMask {
+	return p.HistorySettings.Disabled(p.KeyboardEnabled, !p.AISettings.Disabled)
 }
 
 func (p appPrefs) effectiveTheme() string {

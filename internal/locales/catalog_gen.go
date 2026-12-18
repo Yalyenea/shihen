@@ -2542,6 +2542,18 @@ func (msgs Messages) Metrics() string {
 	return Catalog.Format(msgs.locale, "metrics", nil)
 }
 
+// ShowMetricNames says "显示指标名称"
+// in the language the app shows.
+func ShowMetricNames() string {
+	return Catalog.Say("showMetricNames", nil)
+}
+
+// ShowMetricNames says "显示指标名称"
+// in the language of msgs.
+func (msgs Messages) ShowMetricNames() string {
+	return Catalog.Format(msgs.locale, "showMetricNames", nil)
+}
+
 // MetricLabel says "状态栏指标:{label}"
 // in the language the app shows.
 func MetricLabel(label string) string {
@@ -2888,6 +2900,222 @@ func WaitingCollectors() string {
 // in the language of msgs.
 func (msgs Messages) WaitingCollectors() string {
 	return Catalog.Format(msgs.locale, "waitingCollectors", nil)
+}
+
+// MonitorItems says "监控项目"
+// in the language the app shows.
+func MonitorItems() string {
+	return Catalog.Say("monitorItems", nil)
+}
+
+// MonitorItems says "监控项目"
+// in the language of msgs.
+func (msgs Messages) MonitorItems() string {
+	return Catalog.Format(msgs.locale, "monitorItems", nil)
+}
+
+// MonitorItem says "监控 · {name}"
+// in the language the app shows.
+func MonitorItem(name string) string {
+	return Catalog.Say("monitorItem", map[string]any{"name": name})
+}
+
+// MonitorItem says "监控 · {name}"
+// in the language of msgs.
+func (msgs Messages) MonitorItem(name string) string {
+	return Catalog.Format(msgs.locale, "monitorItem", map[string]any{"name": name})
+}
+
+// MonitorHelp says "关闭后停止采集并隐藏对应内容。重新开启时恢复原来的历史记录和状态栏选项。"
+// in the language the app shows.
+func MonitorHelp() string {
+	return Catalog.Say("monitorHelp", nil)
+}
+
+// MonitorHelp says "关闭后停止采集并隐藏对应内容。重新开启时恢复原来的历史记录和状态栏选项。"
+// in the language of msgs.
+func (msgs Messages) MonitorHelp() string {
+	return Catalog.Format(msgs.locale, "monitorHelp", nil)
+}
+
+// ByApp says "各应用 {metric} 占用"
+// in the language the app shows.
+func ByApp(metric string) string {
+	return Catalog.Say("byApp", map[string]any{"metric": metric})
+}
+
+// ByApp says "各应用 {metric} 占用"
+// in the language of msgs.
+func (msgs Messages) ByApp(metric string) string {
+	return Catalog.Format(msgs.locale, "byApp", map[string]any{"metric": metric})
+}
+
+// NoMonitors says "在设置中开启监控项目"
+// in the language the app shows.
+func NoMonitors() string {
+	return Catalog.Say("noMonitors", nil)
+}
+
+// NoMonitors says "在设置中开启监控项目"
+// in the language of msgs.
+func (msgs Messages) NoMonitors() string {
+	return Catalog.Format(msgs.locale, "noMonitors", nil)
+}
+
+// RecordHistory says "历史记录"
+// in the language the app shows.
+func RecordHistory() string {
+	return Catalog.Say("recordHistory", nil)
+}
+
+// RecordHistory says "历史记录"
+// in the language of msgs.
+func (msgs Messages) RecordHistory() string {
+	return Catalog.Format(msgs.locale, "recordHistory", nil)
+}
+
+// HistoryHelp says "关闭后不再新增对应记录，已有历史和实时监控不受影响。"
+// in the language the app shows.
+func HistoryHelp() string {
+	return Catalog.Say("historyHelp", nil)
+}
+
+// HistoryHelp says "关闭后不再新增对应记录，已有历史和实时监控不受影响。"
+// in the language of msgs.
+func (msgs Messages) HistoryHelp() string {
+	return Catalog.Format(msgs.locale, "historyHelp", nil)
+}
+
+// RecordActivity says "应用使用时长与切换"
+// in the language the app shows.
+func RecordActivity() string {
+	return Catalog.Say("recordActivity", nil)
+}
+
+// RecordActivity says "应用使用时长与切换"
+// in the language of msgs.
+func (msgs Messages) RecordActivity() string {
+	return Catalog.Format(msgs.locale, "recordActivity", nil)
+}
+
+// RecordSystem says "系统资源历史"
+// in the language the app shows.
+func RecordSystem() string {
+	return Catalog.Say("recordSystem", nil)
+}
+
+// RecordSystem says "系统资源历史"
+// in the language of msgs.
+func (msgs Messages) RecordSystem() string {
+	return Catalog.Format(msgs.locale, "recordSystem", nil)
+}
+
+// RecordApps says "各应用资源占用历史"
+// in the language the app shows.
+func RecordApps() string {
+	return Catalog.Say("recordApps", nil)
+}
+
+// RecordApps says "各应用资源占用历史"
+// in the language of msgs.
+func (msgs Messages) RecordApps() string {
+	return Catalog.Format(msgs.locale, "recordApps", nil)
+}
+
+// RecordShortcuts says "快捷键明细"
+// in the language the app shows.
+func RecordShortcuts() string {
+	return Catalog.Say("recordShortcuts", nil)
+}
+
+// RecordShortcuts says "快捷键明细"
+// in the language of msgs.
+func (msgs Messages) RecordShortcuts() string {
+	return Catalog.Format(msgs.locale, "recordShortcuts", nil)
+}
+
+// ThermalState says "散热状态"
+// in the language the app shows.
+func ThermalState() string {
+	return Catalog.Say("thermalState", nil)
+}
+
+// ThermalState says "散热状态"
+// in the language of msgs.
+func (msgs Messages) ThermalState() string {
+	return Catalog.Format(msgs.locale, "thermalState", nil)
+}
+
+// HistoryMetric says "{group} · {metric}"
+// in the language the app shows.
+func HistoryMetric(group string, metric string) string {
+	return Catalog.Say("historyMetric", map[string]any{"group": group, "metric": metric})
+}
+
+// HistoryMetric says "{group} · {metric}"
+// in the language of msgs.
+func (msgs Messages) HistoryMetric(group string, metric string) string {
+	return Catalog.Format(msgs.locale, "historyMetric", map[string]any{"group": group, "metric": metric})
+}
+
+// AppPeriod says "按应用汇总间隔"
+// in the language the app shows.
+func AppPeriod() string {
+	return Catalog.Say("appPeriod", nil)
+}
+
+// AppPeriod says "按应用汇总间隔"
+// in the language of msgs.
+func (msgs Messages) AppPeriod() string {
+	return Catalog.Format(msgs.locale, "appPeriod", nil)
+}
+
+// PeriodLabel says "汇总间隔 · {period}"
+// in the language the app shows.
+func PeriodLabel(period string) string {
+	return Catalog.Say("periodLabel", map[string]any{"period": period})
+}
+
+// PeriodLabel says "汇总间隔 · {period}"
+// in the language of msgs.
+func (msgs Messages) PeriodLabel(period string) string {
+	return Catalog.Format(msgs.locale, "periodLabel", map[string]any{"period": period})
+}
+
+// OneMinute says "1 分钟"
+// in the language the app shows.
+func OneMinute() string {
+	return Catalog.Say("oneMinute", nil)
+}
+
+// OneMinute says "1 分钟"
+// in the language of msgs.
+func (msgs Messages) OneMinute() string {
+	return Catalog.Format(msgs.locale, "oneMinute", nil)
+}
+
+// OneHour says "1 小时"
+// in the language the app shows.
+func OneHour() string {
+	return Catalog.Say("oneHour", nil)
+}
+
+// OneHour says "1 小时"
+// in the language of msgs.
+func (msgs Messages) OneHour() string {
+	return Catalog.Format(msgs.locale, "oneHour", nil)
+}
+
+// DatabaseSize says "主库 {data} · 临时日志 {journal}"
+// in the language the app shows.
+func DatabaseSize(data string, journal string) string {
+	return Catalog.Say("databaseSize", map[string]any{"data": data, "journal": journal})
+}
+
+// DatabaseSize says "主库 {data} · 临时日志 {journal}"
+// in the language of msgs.
+func (msgs Messages) DatabaseSize(data string, journal string) string {
+	return Catalog.Format(msgs.locale, "databaseSize", map[string]any{"data": data, "journal": journal})
 }
 
 // Storage says "数据与存储"

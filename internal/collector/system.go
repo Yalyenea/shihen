@@ -61,40 +61,51 @@ func cpuBreakdown(p, n *cpu.TimesStat) (totalPct, userPct, sysPct *float64) {
 	return new(100 * active / total), new(100 * user / total), new(100 * sys / total)
 }
 
-func (prev *baseline) sample() domain.SystemPoint {
+func (prev *baseline) sample(off domain.ResourceMask) domain.SystemPoint {
 	now := time.Now()
-	p := domain.SystemPoint{AtMS: now.UnixMilli(), CPUCores: runtime.NumCPU()}
+	p := domain.SystemPoint{AtMS: now.UnixMilli()}
 	next := baseline{at: now}
 	seconds := now.Sub(prev.at).Seconds()
 	if now.UnixMilli()-prev.at.UnixMilli() > 6000 {
 		seconds = 0
 	}
-	if t, err := cpu.Times(false); err == nil && len(t) > 0 {
-		next.cpu = &t[0]
-		if seconds > 0 && seconds <= 6 {
-			p.CPUPct, p.CPUUserPct, p.CPUSysPct = cpuBreakdown(prev.cpu, next.cpu)
-		}
-	}
-	if a, err := load.Avg(); err == nil {
-		p.Load1 = &a.Load1
-	}
-	memoryStats(&p)
-	if m, err := mem.SwapMemory(); err == nil {
-		p.SwapTotal, p.SwapUsed = new(int64(m.Total)), new(int64(m.Used))
-	}
-	diskSpace(&p)
-	if drives, err := disk.IOCounters(); err == nil {
-		next.disk = make(counters)
-		for id, d := range drives {
-			if wholeDisk(id) {
-				next.disk[id] = [2]uint64{d.ReadBytes, d.WriteBytes}
+	if off&domain.CPU == 0 {
+		p.CPUCores = runtime.NumCPU()
+		if t, err := cpu.Times(false); err == nil && len(t) > 0 {
+			next.cpu = &t[0]
+			if seconds > 0 && seconds <= 6 {
+				p.CPUPct, p.CPUUserPct, p.CPUSysPct = cpuBreakdown(prev.cpu, next.cpu)
 			}
 		}
+		if a, err := load.Avg(); err == nil {
+			p.Load1 = &a.Load1
+		}
 	}
-	next.net = network()
-	p.ReadBPS, p.WriteBPS = rates(prev.disk, next.disk, seconds)
-	p.RxBPS, p.TxBPS = rates(prev.net, next.net, seconds)
-	power(&p)
+	if off&domain.Memory == 0 {
+		memoryStats(&p)
+		if m, err := mem.SwapMemory(); err == nil {
+			p.SwapTotal, p.SwapUsed = new(int64(m.Total)), new(int64(m.Used))
+		}
+	}
+	if off&domain.Disk == 0 {
+		diskSpace(&p)
+		if drives, err := disk.IOCounters(); err == nil {
+			next.disk = make(counters)
+			for id, d := range drives {
+				if wholeDisk(id) {
+					next.disk[id] = [2]uint64{d.ReadBytes, d.WriteBytes}
+				}
+			}
+		}
+		p.ReadBPS, p.WriteBPS = rates(prev.disk, next.disk, seconds)
+	}
+	if off&domain.Network == 0 {
+		next.net = network()
+		p.RxBPS, p.TxBPS = rates(prev.net, next.net, seconds)
+	}
+	if (domain.Thermal|domain.Power)&^off != 0 {
+		power(&p, off)
+	}
 	*prev = next
 	return p
 }
@@ -110,29 +121,64 @@ type appSampler interface {
 	sample(now time.Time, p *domain.SystemPoint) *domain.AppResourceFrame
 }
 
-func runSystem(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
-	var prev baseline
-	apps := newAppSampler(ctx)
+func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
 	h := health{}
-	return poll(ctx, 2*time.Second, func() error {
-		p := prev.sample()
-		var frame *domain.AppResourceFrame
-		if apps != nil {
-			frame = apps.sample(time.UnixMilli(p.AtMS), &p)
+	var prev baseline
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	var apps appSampler
+	var stop context.CancelFunc
+	defer func() {
+		if stop != nil {
+			stop()
 		}
-		state := domain.Active
-		if prev.cpu == nil || p.MemTotal == nil || p.DiskTotal == nil {
-			state = domain.Error
+	}()
+	var last domain.ResourceMask
+	for ctx.Err() == nil {
+		off := d.disabled() & domain.SystemMetrics
+		// The sampler owns nettop. Cancel it even when all metrics are off.
+		if stop != nil && last&domain.AppMetrics != off&domain.AppMetrics {
+			stop()
+			apps, stop = nil, nil
 		}
-		if err := h.report(emit, status("sys_metrics", "system", state)); err != nil {
-			return err
+		if stop == nil && off&domain.AppMetrics != domain.AppMetrics {
+			var child context.Context
+			child, stop = context.WithCancel(ctx)
+			apps = newAppSampler(child, off)
 		}
-		if err := emit(domain.Event{System: &p}); err != nil {
-			return err
+		last = off
+		if off != domain.SystemMetrics {
+			p := prev.sample(off)
+			var frame *domain.AppResourceFrame
+			if apps != nil {
+				frame = apps.sample(time.UnixMilli(p.AtMS), &p)
+			}
+			state := domain.Active
+			if (off&domain.CPU == 0 && prev.cpu == nil) || (off&domain.Memory == 0 && p.MemTotal == nil) || (off&domain.Disk == 0 && p.DiskTotal == nil) {
+				state = domain.Error
+			}
+			if err := h.report(emit, status("sys_metrics", "system", state)); err != nil {
+				return err
+			}
+			if err := emit(domain.Event{System: &p}); err != nil {
+				return err
+			}
+			if frame != nil {
+				if err := emit(domain.Event{AppResources: frame}); err != nil {
+					return err
+				}
+			}
+		} else {
+			prev = baseline{}
+			tick.Stop()
 		}
-		if frame != nil {
-			return emit(domain.Event{AppResources: frame})
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-d.changed:
+			tick.Reset(2 * time.Second)
+		case <-tick.C:
 		}
-		return nil
-	})
+	}
+	return nil
 }

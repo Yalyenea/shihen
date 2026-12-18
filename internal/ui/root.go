@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"slices"
+
 	"shihen/internal/domain"
 	"shihen/internal/locales"
 
@@ -77,6 +79,21 @@ func RootWithHost(dash domain.Dashboard, host HostActions) func() {
 
 func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, onSnapshot func(*domain.Snapshot), host HostActions) {
 	st := &appState{windowState: state, dash: dash, host: host}
+	// History is cloned for each live frame. Subscribe tables to the query
+	// revision so that chart layouts aren't rebuilt on every clock tick.
+	st.historyFrame = ui.NewMemoFunc(st.snap.Get, func(a, b *domain.Snapshot) bool {
+		if a == nil || b == nil {
+			return a == b
+		}
+		if a.HistoryRevision != b.HistoryRevision || (a.History == nil) != (b.History == nil) ||
+			a.KeyboardEnabled != b.KeyboardEnabled || !slices.Equal(a.Status, b.Status) {
+			return false
+		}
+		if a.Current == nil || b.Current == nil {
+			return a.Current == b.Current
+		}
+		return a.Current.AppID == b.Current.AppID
+	})
 	st.startBridge(c, onSnapshot)
 
 	if st.host.NavSignal != nil {
@@ -88,6 +105,12 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 		})
 	}
 
+	ui.Effect(func() {
+		if !pageEnabled(st.page.Get(), st.disabled()) {
+			st.page.Set(PageSettings)
+		}
+	})
+
 	ui.Shortcut(ui.Cmd, ui.Key1, func() { st.page.Set(PageOverview) })
 	ui.Shortcut(ui.Cmd, ui.Key2, func() { st.page.Set(PageSystem) })
 	ui.Shortcut(ui.Cmd, ui.Key3, func() { st.page.Set(PageApps) })
@@ -98,11 +121,11 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 	ui.Shortcut(ui.Cmd, ui.KeyB, func() { st.toggleSidebar() })
 
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		renderTopBar(st)
+		ui.DynamicOn(st.disabled, func(off domain.ResourceMask) { renderTopBar(st, off) })
 
 		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 			ui.Show(st.sidebarOpen, func() {
-				renderSidebar(st)
+				ui.DynamicOn(st.disabled, func(off domain.ResourceMask) { renderSidebar(st, off) })
 			})
 			renderMainCanvas(st)
 		})
@@ -112,7 +135,7 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 // renderTopBar keeps the sidebar toggle beside traffic lights (never persistently highlighted),
 // centers the top-bar navigation tabs geometrically across the full window width,
 // and surfaces a quiet 6px health dot on the right only when a collector needs attention.
-func renderTopBar(st *appState) {
+func renderTopBar(st *appState, off domain.ResourceMask) {
 	bar := ui.Current().TitleBar()
 	narrow := narrowWindow()
 
@@ -147,7 +170,7 @@ func renderTopBar(st *appState) {
 		ui.Box().Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Show(func() bool { return !st.sidebarOpen.Get() }, func() {
 				ui.Row().Style(s.Gap(10), s.When(narrow, s.Gap(2)), s.Align(s.Center)).Children(func() {
-					for _, item := range navItems() {
+					for _, item := range navItems(off) {
 						id := item.ID
 						ui.Text(item.Label).Style(
 							stTopTab, s.When(narrow, s.Padding(6, 6), s.FontSize(13)),
@@ -163,7 +186,7 @@ func renderTopBar(st *appState) {
 		// Right track: balances the left track and shows a subtle 6px health dot if any collector needs attention.
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 18, 0, 0), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 			ui.Dynamic(func() {
-				issue := firstHealthIssue(st.snap.Get())
+				issue := firstHealthIssue(st.historyFrame.Get())
 				if issue == nil {
 					return
 				}
@@ -210,7 +233,7 @@ func sidebarWidth(width float32) float32 {
 	return 196
 }
 
-func renderSidebar(st *appState) {
+func renderSidebar(st *appState, off domain.ResourceMask) {
 	size := ui.Current().Size()
 	ui.Column().Style(
 		s.Dynamic(func() s.Attr { return s.Width(sidebarWidth(size.Get().Width)) }),
@@ -220,7 +243,7 @@ func renderSidebar(st *appState) {
 		s.When(narrowWindow(), s.Padding(12, 4, 24, 12)),
 		s.Gap(4),
 	).Children(func() {
-		for _, item := range navItems() {
+		for _, item := range navItems(off) {
 			id := item.ID
 			ui.Row().Style(
 				stSideRow,
@@ -253,7 +276,7 @@ func renderMainCanvas(st *appState) {
 				})).Children(func() {
 					switch p {
 					case PageSystem:
-						viewSystem(st)
+						ui.DynamicOn(st.disabled, func(off domain.ResourceMask) { viewSystem(st, off) })
 					case PageApps:
 						viewApps(st)
 					case PageKeys:
@@ -263,7 +286,7 @@ func renderMainCanvas(st *appState) {
 					case PageSettings:
 						viewSettings(st)
 					default:
-						viewOverview(st)
+						ui.DynamicOn(st.disabled, func(off domain.ResourceMask) { viewOverview(st, off) })
 					}
 				})
 			})

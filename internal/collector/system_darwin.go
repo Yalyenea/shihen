@@ -249,7 +249,7 @@ func thermalStateName(state int64) string {
 	}
 }
 
-func processState(p *domain.SystemPoint) {
+func processState(p *domain.SystemPoint, off domain.ResourceMask) {
 	if !hasProcessInfo() {
 		return
 	}
@@ -259,10 +259,14 @@ func processState(p *domain.SystemPoint) {
 	if info == 0 {
 		return
 	}
-	if name := thermalStateName(objc.Send[int64](info, procInfo.selThermal)); name != "" {
-		p.Thermal = new(name)
+	if off&domain.Thermal == 0 {
+		if name := thermalStateName(objc.Send[int64](info, procInfo.selThermal)); name != "" {
+			p.Thermal = new(name)
+		}
 	}
-	p.LowPower = new(objc.Send[bool](info, procInfo.selLowPower))
+	if off&domain.Power == 0 {
+		p.LowPower = new(objc.Send[bool](info, procInfo.selLowPower))
+	}
 }
 
 func batteryMinutes(v float64) *int {
@@ -276,9 +280,9 @@ func batteryMinutes(v float64) *int {
 	return new(mins)
 }
 
-func power(p *domain.SystemPoint) {
-	processState(p)
-	if !hasPower() {
+func power(p *domain.SystemPoint, off domain.ResourceMask) {
+	processState(p, off)
+	if off&domain.Power != 0 || !hasPower() {
 		return
 	}
 	info := iops.info()

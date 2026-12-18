@@ -124,11 +124,11 @@ func sampleGPU() gpuSnapshot {
 	defer iogpu.objectRelease(iter)
 
 	var (
-		hasPct    bool
-		maxPct    float64
-		hasMem    bool
-		totalMem  int64
-		pids      = make(map[int32]gpuPID)
+		hasPct   bool
+		maxPct   float64
+		hasMem   bool
+		totalMem int64
+		pids     = make(map[int32]gpuPID)
 	)
 
 	for {
@@ -153,6 +153,7 @@ func sampleGPU() gpuSnapshot {
 				}
 			}
 
+			var creatorBuf [4096]byte
 			var childIter uint32
 			if iogpu.getChildIterator(entry, ioServicePlane, &childIter) != 0 {
 				return
@@ -170,7 +171,7 @@ func sampleGPU() gpuSnapshot {
 					if creatorVal == 0 {
 						return
 					}
-					creator := text(creatorVal)
+					creator := readText(creatorVal, creatorBuf[:])
 					cf.release(creatorVal)
 					pid, name, ok := parseCreator(creator)
 					if !ok {
