@@ -4,6 +4,10 @@
   "version": "0.1.0",
   "main": "./cmd/shihen",
   "out": ".tmp/dist",
+  "icon": "assets/icons/Shihen.png",
+  "macos": {
+    "icon": "assets/icons/AppIcon.icon"
+  },
   "i18n": {
     "dir": "internal/locales",
     "source": "zh-Hans"

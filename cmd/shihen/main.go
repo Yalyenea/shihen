@@ -1,16 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"log"
-	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -32,6 +28,9 @@ import (
 	"github.com/egoist/mygo/plugins/permissionflow"
 	"github.com/egoist/mygo/ui"
 )
+
+//go:embed tray.png
+var trayIcon []byte
 
 func main() {
 	if !mygo.App.IsPackaged() {
@@ -184,14 +183,12 @@ func main() {
 		}
 		applyThemeSource(prefs.effectiveTheme())
 		appName := mygo.App.Name()
-		baseIcon := trayIconPNG()
 
-		tr, err := mygo.NewTray(mygo.TrayOptions{
-			Icon:            baseIcon,
-			IconIsTemplate:  runtime.GOOS == "darwin",
-			MonospacedTitle: true,
-			ToolTip:         appName,
-		})
+		trayOpts := mygo.TrayOptions{MonospacedTitle: true, ToolTip: appName}
+		if runtime.GOOS != "darwin" {
+			trayOpts.Icon = trayIcon
+		}
+		tr, err := mygo.NewTray(trayOpts)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "shihen: tray unavailable: %v\n", err)
 		} else {
@@ -237,10 +234,11 @@ func main() {
 			tip := shihenui.TrayTooltip(appName, snap)
 			tr.SetToolTip(tip)
 			tr.SetAccessibilityLabel(tip)
-			key := cfg.Style + "|" + shihenui.FormatTrayPreview(snap, cfg)
 			if snap == nil {
-				key = "init|" + cfg.Style
+				// Show the selected metrics with placeholders until the first sample.
+				snap = &domain.Snapshot{}
 			}
+			key := cfg.Style + "|" + shihenui.FormatTrayPreview(snap, cfg)
 			mu.Lock()
 			if key == lastTrayKey {
 				mu.Unlock()
@@ -249,8 +247,8 @@ func main() {
 			lastTrayKey = key
 			mu.Unlock()
 
-			if cfg.Style == shihenui.TrayStyleIconOnly || !cfg.HasMetrics() || snap == nil {
-				_ = tr.SetIconSize(baseIcon, true, 16, 16)
+			if cfg.Style == shihenui.TrayStyleIconOnly || !cfg.HasMetrics() {
+				_ = tr.SetIconSize(trayIcon, true, 16, 16)
 				tr.SetTitle("")
 				return
 			}
@@ -262,16 +260,18 @@ func main() {
 					return
 				}
 			}
-			// Compact single-line text mode: omit the circle icon so the menu bar stays tight.
+			// Compact single-line text mode: omit the icon so the menu bar stays tight.
 			title := shihenui.FormatTrayTitleWithConfig(snap, cfg)
 			if title == "" {
-				_ = tr.SetIconSize(baseIcon, true, 16, 16)
+				_ = tr.SetIconSize(trayIcon, true, 16, 16)
 				tr.SetTitle("")
 				return
 			}
 			_ = tr.SetIconSize(nil, true, 16, 16)
 			tr.SetTitle(title)
 		}
+
+		applyTray(nil, trayCfg)
 
 		onSnapshot := func(snap *domain.Snapshot) {
 			mu.Lock()
@@ -599,58 +599,6 @@ func guidePermission(ctx context.Context, kind string) {
 	if _, err := permissionflow.Guide(ctx, p, permissionflow.GuideOptions{}); err != nil && ctx.Err() == nil {
 		log.Printf("guide %s: %v", p, err)
 	}
-}
-
-// trayIconPNG draws a crisp 32x32 (@2x) geometric ring-and-dot mark.
-// Uses pure black template alpha on macOS so AppKit adapts automatically to menu bar appearance.
-func trayIconPNG() []byte {
-	const size = 32
-	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	base := color.NRGBA{R: 94, G: 82, B: 140, A: 255}
-	if runtime.GOOS == "darwin" {
-		base = color.NRGBA{R: 0, G: 0, B: 0, A: 255}
-	}
-	cx, cy := 15.5, 15.5
-	for y := range size {
-		for x := range size {
-			d := math.Hypot(float64(x)-cx, float64(y)-cy)
-			var cov float64
-			// Outer crisp ring (radius 9.5..12.2) with smooth 1px antialiasing.
-			if d >= 8.5 && d <= 13.2 {
-				inner := clamp01(d - 9.2)
-				outer := clamp01(12.2 - d)
-				cov = math.Min(inner, outer)
-			}
-			// Centered pulse dot (radius 3.4).
-			if d <= 4.4 {
-				dot := clamp01(3.6 - d)
-				if dot > cov {
-					cov = dot
-				}
-			}
-			if cov > 0 {
-				img.SetNRGBA(x, y, color.NRGBA{
-					R: base.R,
-					G: base.G,
-					B: base.B,
-					A: uint8(math.Round(cov * 255)),
-				})
-			}
-		}
-	}
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return buf.Bytes()
-}
-
-func clamp01(v float64) float64 {
-	if v < 0 {
-		return 0
-	}
-	if v > 1 {
-		return 1
-	}
-	return v
 }
 
 type appPrefs struct {
