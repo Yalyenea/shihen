@@ -106,6 +106,7 @@ type History struct {
 
 // Snapshot is an immutable frame pushed from the service engine to the UI.
 type Snapshot struct {
+	HistoryRevision uint64 // advances only on a new history query, independently of live samples
 	AsOfMS          int64
 	LastCommitMS    int64
 	Selected        Range

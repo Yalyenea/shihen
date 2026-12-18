@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/plugins/sqlite"
 	"shihen/internal/domain"
 )
 
@@ -29,7 +31,7 @@ func TestFileMigration(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "usage.db")
 	db := openTest(t, path)
-	for q, want := range map[string]any{"PRAGMA user_version": int64(3), "PRAGMA journal_mode": "wal", "PRAGMA foreign_keys": int64(1)} {
+	for q, want := range map[string]any{"PRAGMA user_version": int64(4), "PRAGMA journal_mode": "wal", "PRAGMA foreign_keys": int64(1)} {
 		rows, err := db.db.Query(ctx, q)
 		if err != nil || rows.Values[0][0] != want {
 			t.Fatalf("%s: %v, %v", q, rows, err)
@@ -39,7 +41,7 @@ func TestFileMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	db = openTest(t, path)
-	if _, err := db.db.Execute(ctx, "PRAGMA user_version=4"); err != nil {
+	if _, err := db.db.Execute(ctx, "PRAGMA user_version=5"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -325,5 +327,50 @@ func TestStatsClearExportAndAggregates(t *testing.T) {
 	}
 	if cs, err := s.LoadCursors(ctx, "ai:codex"); err != nil || len(cs) != 0 {
 		t.Fatalf("ai_cursor not cleared: %v %v", cs, err)
+	}
+}
+
+func TestV3MigrationPreservesUsage(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sqlite.Open(ctx, path, sqlite.OpenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, sql := range []string{schemaV1, schemaV2, schemaV3} {
+		if err := execMigration(ctx, db, sql, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := strings.Repeat("ab", 32)
+	if _, err := db.Execute(ctx, `INSERT INTO ai_usage(source,event_id,at_ms,agent,model,account,provider,input_tokens,session_hash) VALUES('ai:test',?,100,'test','m','a','p',123,'s')`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Execute(ctx, `INSERT INTO app_sys_metrics VALUES(0,'editor','Editor',1,1000,500,0,100,100,0,0,0,0)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s := openTest(t, path)
+	win := domain.Window{FromMS: 0, ToMS: 60000, Location: time.UTC}
+	h, err := s.Read(ctx, win)
+	if err != nil || len(h.AI) != 1 || *h.AI[0].InputTokens != 123 || len(h.SysApps) != 1 || h.SysApps[0].MemBytes != 100 {
+		t.Fatal(err, h)
+	}
+	b := domain.Batch{AppResources: []domain.AppResourceMinute{{AppID: "editor", Name: "Editor", Samples: 1, ObservedMS: 1000, Omitted: domain.CPU | domain.Memory, GPUMS: 350}}, AI: domain.AIPage{Usage: []domain.Usage{{AIGroup: h.AI[0].AIGroup, EventID: id, AtMS: 100, SessionHash: new("s"), InputTokens: new(int64(456))}}}}
+	if err := s.Write(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	h, err = s.Read(ctx, win)
+	if err != nil || *h.AI[0].InputTokens != 456 || h.Hours[0].AI.Events != 1 || h.SysApps[0].MemBytes != 100 || h.SysApps[0].CPUPct != 50 || h.SysApps[0].GPUPct != 17.5 {
+		t.Fatal(err, h)
+	}
+	if err := s.Prune(ctx, 60000); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.db.Query(ctx, "SELECT (SELECT count(*) FROM ai_series)+(SELECT count(*) FROM resource_apps)")
+	if err != nil || rows.Values[0][0].(int64) != 0 {
+		t.Fatal("orphaned metadata", rows, err)
 	}
 }

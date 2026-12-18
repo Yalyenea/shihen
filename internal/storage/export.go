@@ -21,6 +21,9 @@ func (s *store) Stats(ctx context.Context) (domain.DBStats, error) {
 		for _, suffix := range []string{"", "-wal", "-shm"} {
 			if info, err := os.Stat(s.path + suffix); err == nil {
 				st.SizeBytes += info.Size()
+				if suffix != "" {
+					st.JournalBytes += info.Size()
+				}
 			}
 		}
 	}
@@ -73,16 +76,16 @@ func (s *store) Clear(ctx context.Context, scope string) error {
 		// key_shortcut, key_code_stats, key_combo_stats cascade via PRAGMA foreign_keys=ON.
 		queries = []string{"DELETE FROM key_stats"}
 	case "system":
-		queries = []string{"DELETE FROM sys_metrics", "DELETE FROM app_sys_metrics"}
+		queries = []string{"DELETE FROM sys_metrics", "DELETE FROM app_sys_metrics", "DELETE FROM resource_apps"}
 	case "ai":
-		queries = []string{"DELETE FROM ai_usage", "DELETE FROM ai_quota", "DELETE FROM ai_cursor"}
+		queries = []string{"DELETE FROM ai_usage", "DELETE FROM ai_series", "DELETE FROM ai_quota", "DELETE FROM ai_cursor"}
 	case "all":
 		queries = []string{
 			"DELETE FROM app_usage",
 			"DELETE FROM key_stats",
 			"DELETE FROM sys_metrics",
-			"DELETE FROM app_sys_metrics",
-			"DELETE FROM ai_usage",
+			"DELETE FROM app_sys_metrics", "DELETE FROM resource_apps",
+			"DELETE FROM ai_usage", "DELETE FROM ai_series",
 			"DELETE FROM ai_quota",
 			"DELETE FROM ai_cursor",
 		}
@@ -96,13 +99,8 @@ func (s *store) Clear(ctx context.Context, scope string) error {
 	if _, err := s.db.Transaction(ctx, stmts); err != nil {
 		return fmt.Errorf("clear %s: %w", scope, err)
 	}
-	if _, err := s.db.Execute(ctx, "VACUUM"); err != nil {
-		return fmt.Errorf("vacuum after clear %s: %w", scope, err)
-	}
 	if s.file {
-		if _, err := s.db.Query(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
-			return fmt.Errorf("checkpoint after clear %s: %w", scope, err)
-		}
+		return compact(ctx, s.db)
 	}
 	return nil
 }
@@ -162,9 +160,14 @@ func (s *store) Export(ctx context.Context, w domain.Window, format, path string
 		}
 	}
 	for _, a := range h.SysApps {
-		if err := writeRow("sys_app", "", a.Name, a.AppID,
-			strconv.FormatInt(a.CPUMS, 10), strconv.FormatInt(a.GPUMS, 10),
-			strconv.FormatInt(a.MemBytes, 10), strconv.FormatInt(a.NetRxBytes+a.NetTxBytes, 10)); err != nil {
+		metric := func(kind domain.ResourceMask, v int64) string {
+			if a.Omitted&kind != 0 {
+				return ""
+			}
+			return strconv.FormatInt(v, 10)
+		}
+		if err := writeRow("sys_app", "", a.Name, a.AppID, metric(domain.CPU, a.CPUMS), metric(domain.GPU, a.GPUMS),
+			metric(domain.Memory, a.MemBytes), metric(domain.Network, a.NetRxBytes+a.NetTxBytes)); err != nil {
 			_ = f.Close()
 			_ = os.Remove(tmp)
 			return err

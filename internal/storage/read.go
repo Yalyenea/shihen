@@ -223,7 +223,7 @@ func (s *store) readHours(ctx context.Context, hours []domain.Bucket) error {
 		}
 		rows, err = s.db.Query(ctx, sql+`SELECT i,agent,coalesce(sum(input_tokens),0),coalesce(sum(cached_tokens),0),
    coalesce(sum(output_tokens),0),coalesce(sum(requests),0),coalesce(sum(cost_usd_micros),0),count(*)
-   FROM slots JOIN ai_usage ON at_ms>=lo AND at_ms<hi GROUP BY i,agent`, args...)
+   FROM slots JOIN ai_usage ON at_ms>=lo AND at_ms<hi JOIN ai_series ON series=ai_series.id GROUP BY i,agent`, args...)
 		if err != nil {
 			return err
 		}
@@ -383,12 +383,12 @@ func (a intAcc) avg() *int64 {
 }
 
 type daySystemAcc struct {
-	has                                                     bool
-	atMS                                                    int64
-	cpu, gpu, load1, readBPS, writeBPS, rxBPS, txBPS, batt  floatAcc
-	gpuMem, memUsed, memTotal, swapUsed, swapTotal, dU, dT  intAcc
-	charging, onAC                                          *bool
-	thermal                                                 *string
+	has                                                    bool
+	atMS                                                   int64
+	cpu, gpu, load1, readBPS, writeBPS, rxBPS, txBPS, batt floatAcc
+	gpuMem, memUsed, memTotal, swapUsed, swapTotal, dU, dT intAcc
+	charging, onAC                                         *bool
+	thermal                                                *string
 }
 
 func (a *daySystemAcc) add(p *domain.SystemPoint) {
@@ -447,7 +447,7 @@ func (s *store) readAI(ctx context.Context, h *domain.History) error {
   nullif(count(DISTINCT nullif(session_hash,'')),0),count(*) FILTER(WHERE cost_kind='estimated'),
   count(*), count(input_tokens),count(output_tokens),count(cached_tokens),count(requests),
   count(cost_usd_micros),count(nullif(session_hash,''))
-  FROM ai_usage WHERE at_ms>=? AND at_ms<? GROUP BY 1,2,3,4,5 ORDER BY 1,2,3,4,5`, h.Window.FromMS, h.Window.ToMS)
+  FROM ai_usage JOIN ai_series ON series=ai_series.id WHERE at_ms>=? AND at_ms<? GROUP BY 1,2,3,4,5 ORDER BY 1,2,3,4,5`, h.Window.FromMS, h.Window.ToMS)
 	if err != nil {
 		return err
 	}
@@ -483,10 +483,12 @@ func (s *store) readAI(ctx context.Context, h *domain.History) error {
 }
 
 func (s *store) readSysApps(ctx context.Context, h *domain.History) error {
-	rows, err := s.db.Query(ctx, `SELECT app_id, max(app_name), sum(samples), sum(observed_ms),
+	rows, err := s.db.Query(ctx, `SELECT app_id, max(app_name), coalesce(sum(samples) FILTER(WHERE mem_bytes_sum IS NOT NULL),0), sum(observed_ms),
   sum(cpu_ms), sum(gpu_ms), sum(mem_bytes_sum), max(mem_bytes_max),
-  sum(disk_read_bytes), sum(disk_write_bytes), sum(net_rx_bytes), sum(net_tx_bytes)
-  FROM app_sys_metrics WHERE minute_ms>=? AND minute_ms<? GROUP BY app_id`, h.Window.FromMS, h.Window.ToMS)
+  sum(disk_read_bytes), sum(disk_write_bytes), sum(net_rx_bytes), sum(net_tx_bytes),
+  coalesce(sum(observed_ms) FILTER(WHERE cpu_ms IS NOT NULL),0),
+  coalesce(sum(observed_ms) FILTER(WHERE gpu_ms IS NOT NULL),0)
+  FROM app_sys_metrics JOIN resource_apps ON app_key=resource_apps.id WHERE minute_ms>=? AND minute_ms<? GROUP BY app_id`, h.Window.FromMS, h.Window.ToMS)
 	if err != nil {
 		return err
 	}
@@ -494,13 +496,23 @@ func (s *store) readSysApps(ctx context.Context, h *domain.History) error {
 	for _, r := range rows.Values {
 		samples := r[2].(int64)
 		obsMS := r[3].(int64)
-		cpuMS := r[4].(int64)
-		gpuMS := r[5].(int64)
-		memSum := r[6].(int64)
+		var omitted domain.ResourceMask
+		metric := func(kind domain.ResourceMask, col int) int64 {
+			if r[col] == nil {
+				omitted |= kind
+				return 0
+			}
+			return r[col].(int64)
+		}
+		cpuMS := metric(domain.CPU, 4)
+		gpuMS := metric(domain.GPU, 5)
+		memSum := metric(domain.Memory, 6)
 		var cpuPct, gpuPct float64
-		if obsMS > 0 {
-			cpuPct = 100 * float64(cpuMS) / float64(obsMS)
-			gpuPct = 100 * float64(gpuMS) / float64(obsMS)
+		if cpuObserved := r[12].(int64); cpuObserved > 0 {
+			cpuPct = 100 * float64(cpuMS) / float64(cpuObserved)
+		}
+		if gpuObserved := r[13].(int64); gpuObserved > 0 {
+			gpuPct = 100 * float64(gpuMS) / float64(gpuObserved)
 		}
 		var memAvg int64
 		if samples > 0 {
@@ -514,12 +526,13 @@ func (s *store) readSysApps(ctx context.Context, h *domain.History) error {
 			GPUPct:         gpuPct,
 			GPUMS:          gpuMS,
 			MemBytes:       memAvg,
-			MemPeakBytes:   r[7].(int64),
-			DiskReadBytes:  r[8].(int64),
-			DiskWriteBytes: r[9].(int64),
-			NetRxBytes:     r[10].(int64),
-			NetTxBytes:     r[11].(int64),
+			MemPeakBytes:   metric(domain.Memory, 7),
+			DiskReadBytes:  metric(domain.Disk, 8),
+			DiskWriteBytes: metric(domain.Disk, 9),
+			NetRxBytes:     metric(domain.Network, 10),
+			NetTxBytes:     metric(domain.Network, 11),
 			ObservedMS:     obsMS,
+			Omitted:        omitted,
 		})
 	}
 	h.SysApps = out

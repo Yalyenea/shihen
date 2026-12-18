@@ -98,19 +98,21 @@ type SystemPoint struct {
 
 // DBStats summarizes on-disk size, row counts, and time bounds of the SQLite store.
 type DBStats struct {
-	Path       string
-	SizeBytes  int64
-	AppRows    int64
-	KeyRows    int64
-	SystemRows int64
-	AppSysRows int64
-	AIRows     int64
-	OldestMS   int64
-	NewestMS   int64
+	Path         string
+	SizeBytes    int64
+	JournalBytes int64
+	AppRows      int64
+	KeyRows      int64
+	SystemRows   int64
+	AppSysRows   int64
+	AIRows       int64
+	OldestMS     int64
+	NewestMS     int64
 }
 
 // AppResource holds live or historically aggregated resource usage for one application.
 type AppResource struct {
+	Omitted        ResourceMask `json:",omitempty"` // historical metrics without samples in the selected window
 	AppID          string
 	Name           string
 	Procs          int
@@ -143,8 +145,9 @@ type AppResourceFrame struct {
 	Apps       []AppResource
 }
 
-// AppResourceMinute is an incremental per-minute per-app aggregate persisted in SQLite.
+// AppResourceMinute is an incremental per-app aggregate keyed by its starting minute.
 type AppResourceMinute struct {
+	Omitted        ResourceMask
 	MinuteMS       int64
 	AppID          string
 	Name           string

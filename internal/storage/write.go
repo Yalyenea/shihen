@@ -102,10 +102,19 @@ func writeSystem(tx *sqlite.Tx, p domain.SystemPoint) error {
 }
 
 func writeAppResource(tx *sqlite.Tx, r domain.AppResourceMinute) error {
-	_, err := tx.Execute(`INSERT INTO app_sys_metrics(minute_ms,app_id,app_name,samples,observed_ms,cpu_ms,gpu_ms,
+	if _, err := tx.Execute("INSERT INTO resource_apps(app_id,app_name) VALUES(?,?) ON CONFLICT DO NOTHING", r.AppID, r.Name); err != nil {
+		return err
+	}
+	metric := func(kind domain.ResourceMask, v int64) any {
+		if r.Omitted&kind != 0 {
+			return nil
+		}
+		return v
+	}
+	_, err := tx.Execute(`INSERT INTO app_sys_metrics(minute_ms,app_key,omitted,samples,observed_ms,cpu_ms,gpu_ms,
  mem_bytes_sum,mem_bytes_max,disk_read_bytes,disk_write_bytes,net_rx_bytes,net_tx_bytes)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(minute_ms,app_id) DO UPDATE SET
- app_name=excluded.app_name,
+ VALUES(?,(SELECT id FROM resource_apps WHERE app_id=? AND app_name=?),?,?,?,?,?,?,?,?,?,?,?)
+ ON CONFLICT(minute_ms,app_key,omitted) DO UPDATE SET
  samples=samples+excluded.samples,
  observed_ms=observed_ms+excluded.observed_ms,
  cpu_ms=cpu_ms+excluded.cpu_ms,
@@ -116,16 +125,25 @@ func writeAppResource(tx *sqlite.Tx, r domain.AppResourceMinute) error {
  disk_write_bytes=disk_write_bytes+excluded.disk_write_bytes,
  net_rx_bytes=net_rx_bytes+excluded.net_rx_bytes,
  net_tx_bytes=net_tx_bytes+excluded.net_tx_bytes`,
-		r.MinuteMS, r.AppID, r.Name, r.Samples, r.ObservedMS, r.CPUMS, r.GPUMS,
-		r.MemBytesSum, r.MemBytesMax, r.DiskReadBytes, r.DiskWriteBytes, r.NetRxBytes, r.NetTxBytes)
+		r.MinuteMS, r.AppID, r.Name, int64(r.Omitted), r.Samples, r.ObservedMS,
+		metric(domain.CPU, r.CPUMS), metric(domain.GPU, r.GPUMS),
+		metric(domain.Memory, r.MemBytesSum), metric(domain.Memory, r.MemBytesMax),
+		metric(domain.Disk, r.DiskReadBytes), metric(domain.Disk, r.DiskWriteBytes),
+		metric(domain.Network, r.NetRxBytes), metric(domain.Network, r.NetTxBytes))
 	return err
 }
 
 func writeAI(tx *sqlite.Tx, page domain.AIPage) error {
 	for _, u := range page.Usage {
-		_, err := tx.Execute(`INSERT OR REPLACE INTO ai_usage(source,event_id,at_ms,provider,account,agent,model,
-  session_hash,input_tokens,output_tokens,cached_tokens,requests,cost_usd_micros,cost_kind)
-  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, u.Source, u.EventID, u.AtMS, u.Provider, u.Account, u.Agent, u.Model,
+		if _, err := tx.Execute(`INSERT INTO ai_series(provider,account,agent,model,session_hash)
+ VALUES(?,?,?,?,coalesce(?,'')) ON CONFLICT DO NOTHING`, u.Provider, u.Account, u.Agent, u.Model, value(u.SessionHash)); err != nil {
+			return err
+		}
+		_, err := tx.Execute(`INSERT OR REPLACE INTO ai_usage(source,event_id,at_ms,series,
+ input_tokens,output_tokens,cached_tokens,requests,cost_usd_micros,cost_kind)
+ VALUES(?1,CASE WHEN length(?2)=64 AND lower(hex(unhex(?2)))=?2 THEN unhex(?2) ELSE ?2 END,?3,
+ (SELECT id FROM ai_series WHERE provider=?4 AND account=?5 AND agent=?6 AND model=?7 AND session_hash=coalesce(?8,'')),
+ ?9,?10,?11,?12,?13,?14)`, u.Source, u.EventID, u.AtMS, u.Provider, u.Account, u.Agent, u.Model,
 			value(u.SessionHash), value(u.InputTokens), value(u.OutputTokens), value(u.CachedTokens), value(u.Requests), value(u.CostUSDMicros), value(u.CostKind))
 		if err != nil {
 			return err

@@ -251,6 +251,7 @@ func TestContinuityAndRecent(t *testing.T) {
 	if len(a.Recent) != 120 || a.Recent[0].AtMS != 10000 || len(a.batch.System) != 3 {
 		t.Fatal("bad recent buffer or downsampling")
 	}
+	a.recording.AppMinutes = 1
 	a.ingest("sys_metrics", domain.Event{AppResources: &domain.AppResourceFrame{
 		AtMS: 62000, IntervalMS: 2000,
 		Apps: []domain.AppResource{
@@ -444,4 +445,42 @@ func TestAICollectionSwitches(t *testing.T) {
 			t.Fatal(runs, db)
 		}
 	})
+}
+
+func TestRecordingKeepsLiveData(t *testing.T) {
+	var a aggregate
+	now := time.Date(2026, 12, 19, 9, 1, 0, 0, time.Local)
+	point := domain.SystemPoint{AtMS: now.UnixMilli(), CPUPct: new(23.0), Load1: new(1.0), MemUsed: new(int64(345)), RxBPS: new(45.0)}
+	frame := domain.AppResourceFrame{AtMS: point.AtMS, IntervalMS: 1000, Apps: []domain.AppResource{{AppID: "app", Name: "Editor", CPUMS: 100, GPUMS: 50, MemBytes: 128 << 20, DiskReadBytes: 52, NetRxBytes: 130}}}
+	emit := func() {
+		a.ingest("app_usage", domain.Event{Foreground: &domain.Foreground{ObservedAt: now, AppID: "app"}})
+		a.ingest("sys_metrics", domain.Event{System: &point})
+		a.ingest("sys_metrics", domain.Event{AppResources: &frame})
+	}
+	a.recording = domain.HistorySettings{SystemOff: true, AppsOff: true, ActivityOff: true}
+	emit()
+	now = now.Add(time.Second)
+	emit()
+	if a.pending() || a.Current == nil || len(a.Recent) != 2 || len(a.LiveApps) != 1 {
+		t.Fatal("live/history isolation", a.batch)
+	}
+	a.recording = domain.HistorySettings{SystemOmit: domain.CPU | domain.Network, AppsOmit: domain.Memory | domain.Disk | domain.GPU, KeyCodesOff: true, ShortcutsOff: true}
+	emit()
+	frame.AtMS += 60000
+	emit()
+	if len(a.batch.AppResources) != 1 || len(a.batch.System) != 1 {
+		t.Fatal(a.batch)
+	}
+	p, r := a.batch.System[0], a.batch.AppResources[0]
+	if p.CPUPct != nil || p.Load1 != nil || p.RxBPS != nil || p.MemUsed == nil || a.Recent[2].CPUPct == nil {
+		t.Fatal(p)
+	}
+	if r.MemBytesSum != 0 || r.MemBytesMax != 0 || r.GPUMS != 0 || r.DiskReadBytes != 0 || r.NetRxBytes != 260 || r.CPUMS != 200 || a.LiveApps[0].MemBytes == 0 {
+		t.Fatal(r)
+	}
+	a.ingest("key_stats", domain.Event{Keys: &domain.KeyMinute{ObservedMS: 1, Counts: domain.KeyCounts{Alpha: 2}, KeyCodes: map[int]int64{1: 2}, Combos: map[string]int64{"⌘C": 1}, Chords: [6]int64{1}}})
+	k := a.batch.Keys[0]
+	if k.Counts.Alpha != 2 || len(k.KeyCodes)+len(k.Combos) != 0 || k.Chords[0] != 0 {
+		t.Fatal(k)
+	}
 }

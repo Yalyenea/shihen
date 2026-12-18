@@ -50,6 +50,12 @@ func (s *store) Prune(ctx context.Context, beforeMS int64) error {
 	} {
 		batch = append(batch, sqlite.Statement{SQL: q, Args: []any{beforeMS}})
 	}
+	for _, q := range []string{
+		"DELETE FROM resource_apps WHERE id NOT IN (SELECT app_key FROM app_sys_metrics)",
+		"DELETE FROM ai_series WHERE id NOT IN (SELECT series FROM ai_usage)",
+	} {
+		batch = append(batch, sqlite.Statement{SQL: q})
+	}
 	_, err := s.db.Transaction(ctx, batch)
 	return err
 }

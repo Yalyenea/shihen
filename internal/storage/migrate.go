@@ -18,6 +18,9 @@ var schemaV2 string
 //go:embed migrations/003.sql
 var schemaV3 string
 
+//go:embed migrations/004.sql
+var schemaV4 string
+
 func execMigration(ctx context.Context, db *sqlite.DB, sqlText string, version int) error {
 	var stmts []sqlite.Statement
 	for q := range strings.SplitSeq(sqlText, ";") {
@@ -44,30 +47,38 @@ func initialize(ctx context.Context, db *sqlite.DB, file bool) error {
 		if len(rows.Values) != 1 || rows.Values[0][0] != "wal" {
 			return fmt.Errorf("SQLite did not enable WAL: %v", rows.Values)
 		}
+		// Checkpoint after roughly 256 KiB at the default page size. Limit
+		// space retained by the WAL after bulk imports and schema changes.
+		for _, q := range []string{"PRAGMA wal_autocheckpoint=64", "PRAGMA journal_size_limit=262144"} {
+			if _, err := db.Query(ctx, q); err != nil {
+				return err
+			}
+		}
 	}
 	rows, err := db.Query(ctx, "PRAGMA user_version")
 	if err != nil {
 		return err
 	}
-	switch v := rows.Values[0][0].(int64); v {
-	case 3:
-		return nil
-	case 2:
-		return execMigration(ctx, db, schemaV3, 3)
-	case 1:
-		if err := execMigration(ctx, db, schemaV2, 2); err != nil {
-			return err
-		}
-		return execMigration(ctx, db, schemaV3, 3)
-	case 0:
-		if err := execMigration(ctx, db, schemaV1, 1); err != nil {
-			return err
-		}
-		if err := execMigration(ctx, db, schemaV2, 2); err != nil {
-			return err
-		}
-		return execMigration(ctx, db, schemaV3, 3)
-	default:
+	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4}
+	v := int(rows.Values[0][0].(int64))
+	if v < 0 || v > len(migrations) {
 		return fmt.Errorf("unsupported SQLite user_version %d", v)
 	}
+	for i := v; i < len(migrations); i++ {
+		if err := execMigration(ctx, db, migrations[i], i+1); err != nil {
+			return err
+		}
+	}
+	if file && v > 0 && v < 4 {
+		return compact(ctx, db)
+	}
+	return nil
+}
+
+func compact(ctx context.Context, db *sqlite.DB) error {
+	if _, err := db.Execute(ctx, "VACUUM"); err != nil {
+		return fmt.Errorf("compact database: %w", err)
+	}
+	_, err := db.Query(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
+	return err
 }

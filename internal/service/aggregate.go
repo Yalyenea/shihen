@@ -18,10 +18,11 @@ const (
 // Only the engine loop mutates this state. A session keeps its ID across flushes.
 type aggregate struct {
 	domain.Snapshot
-	batch   domain.Batch
-	session domain.Session
-	last    time.Time
-	cutoff  int64
+	recording domain.HistorySettings
+	batch     domain.Batch
+	session   domain.Session
+	last      time.Time
+	cutoff    int64
 }
 
 func (a *aggregate) ingest(source string, ev domain.Event) {
@@ -35,9 +36,19 @@ func (a *aggregate) ingest(source string, ev domain.Event) {
 			a.session = domain.Session{}
 		}
 	case ev.Foreground != nil:
+		if a.recording.MonitorOff&domain.ActivityMonitor != 0 {
+			return
+		}
 		a.foreground(*ev.Foreground)
 	case ev.Keys != nil:
 		k := *ev.Keys
+		if a.recording.KeyCodesOff {
+			k.KeyCodes = nil
+		}
+		if a.recording.ShortcutsOff {
+			k.Chords = [6]int64{}
+			k.Combos = nil
+		}
 		for i := range a.batch.Keys {
 			old := &a.batch.Keys[i]
 			if old.MinuteMS == k.MinuteMS {
@@ -72,6 +83,11 @@ func (a *aggregate) ingest(source string, ev domain.Event) {
 		p := *ev.System
 		a.Recent = append(a.Recent, p)
 		a.trimRecent(p.AtMS)
+		cfg := a.recording
+		if cfg.SystemOff || cfg.SystemOmit&domain.SystemMetrics == domain.SystemMetrics {
+			return
+		}
+		p = recordedPoint(p, cfg.SystemOmit)
 		points := a.batch.System
 		if n := len(points); n > 0 && points[n-1].AtMS/60000 == p.AtMS/60000 {
 			if points[n-1].AtMS <= p.AtMS {
@@ -99,6 +115,32 @@ func (a *aggregate) ingest(source string, ev domain.Event) {
 			a.batch.AI.Cursors = append(a.batch.AI.Cursors, c)
 		}
 	}
+}
+
+func recordedPoint(p domain.SystemPoint, omit domain.ResourceMask) domain.SystemPoint {
+	if omit&domain.CPU != 0 {
+		p.CPUPct, p.CPUUserPct, p.CPUSysPct, p.Load1, p.CPUCores = nil, nil, nil, nil, 0
+	}
+	if omit&domain.GPU != 0 {
+		p.GPUPct, p.GPUMemUsed = nil, nil
+	}
+	if omit&domain.Memory != 0 {
+		p.MemUsed, p.MemTotal, p.MemApp, p.MemWired, p.MemCompressed, p.MemCached, p.MemPressure = nil, nil, nil, nil, nil, nil, nil
+		p.SwapUsed, p.SwapTotal = nil, nil
+	}
+	if omit&domain.Disk != 0 {
+		p.DiskUsed, p.DiskTotal, p.ReadBPS, p.WriteBPS = nil, nil, nil, nil
+	}
+	if omit&domain.Network != 0 {
+		p.RxBPS, p.TxBPS = nil, nil
+	}
+	if omit&domain.Power != 0 {
+		p.BatteryPct, p.BatteryMin, p.Charging, p.OnAC, p.LowPower = nil, nil, nil, nil, nil
+	}
+	if omit&domain.Thermal != 0 {
+		p.Thermal = nil
+	}
+	return p
 }
 
 func (a *aggregate) trimRecent(now int64) {
@@ -146,6 +188,9 @@ func (a *aggregate) foreground(f domain.Foreground) {
 	case f.IdleMS == nil:
 		kind = "unfiltered"
 	}
+	if a.recording.ActivityOff {
+		return
+	}
 	prev := a.session
 	same := prev.AppID != nil && *prev.AppID == f.AppID
 	if prev.Kind == kind && (kind == "idle" || same) {
@@ -184,14 +229,32 @@ func (a *aggregate) extend(at time.Time) {
 
 func (a *aggregate) appResources(f domain.AppResourceFrame) {
 	a.LiveApps = slices.Clone(f.Apps)
-	if f.IntervalMS <= 0 || len(f.Apps) == 0 {
+	omit := a.recording.AppsOmit & domain.AppMetrics
+	if a.recording.AppsOff || omit == domain.AppMetrics || f.IntervalMS <= 0 || len(f.Apps) == 0 {
 		return
 	}
-	minuteMS := time.UnixMilli(f.AtMS).Truncate(time.Minute).UnixMilli()
+	// Align to local time so an hourly bucket never crosses local midnight.
+	at := time.UnixMilli(f.AtMS)
+	minuteMS := at.Truncate(time.Minute).Add(-time.Duration(at.Minute()%a.recording.AppPeriod()) * time.Minute).UnixMilli()
 	const minPersistMem = 16 << 20
 	for _, app := range f.Apps {
 		if app.AppID == "" {
 			continue
+		}
+		if omit&domain.CPU != 0 {
+			app.CPUMS = 0
+		}
+		if omit&domain.GPU != 0 {
+			app.GPUMS = 0
+		}
+		if omit&domain.Memory != 0 {
+			app.MemBytes = 0
+		}
+		if omit&domain.Network != 0 {
+			app.NetRxBytes, app.NetTxBytes = 0, 0
+		}
+		if omit&domain.Disk != 0 {
+			app.DiskReadBytes, app.DiskWriteBytes = 0, 0
 		}
 		if app.CPUMS == 0 && app.GPUMS == 0 &&
 			app.DiskReadBytes == 0 && app.DiskWriteBytes == 0 &&
@@ -202,7 +265,7 @@ func (a *aggregate) appResources(f domain.AppResourceFrame) {
 		merged := false
 		for i := range a.batch.AppResources {
 			old := &a.batch.AppResources[i]
-			if old.MinuteMS == minuteMS && old.AppID == app.AppID {
+			if old.MinuteMS == minuteMS && old.AppID == app.AppID && old.Omitted == omit {
 				old.Name = app.Name
 				old.Samples++
 				old.ObservedMS += f.IntervalMS
@@ -220,6 +283,7 @@ func (a *aggregate) appResources(f domain.AppResourceFrame) {
 		}
 		if !merged {
 			a.batch.AppResources = append(a.batch.AppResources, domain.AppResourceMinute{
+				Omitted:        omit,
 				MinuteMS:       minuteMS,
 				AppID:          app.AppID,
 				Name:           app.Name,

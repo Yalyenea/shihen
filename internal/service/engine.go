@@ -30,17 +30,18 @@ type Engine struct {
 	ops     chan func(*runner)
 	done    chan struct{}
 
-	mu            sync.Mutex
-	cancel, abort context.CancelFunc
-	started       bool
-	err           error
-	selected      domain.Range
-	customFromMS  int64
-	customToMS    int64
-	keyboard      bool
-	aiSettings    domain.AISettings
-	idleMinutes   int
-	retentionDays int
+	mu              sync.Mutex
+	cancel, abort   context.CancelFunc
+	started         bool
+	err             error
+	selected        domain.Range
+	customFromMS    int64
+	customToMS      int64
+	keyboard        bool
+	aiSettings      domain.AISettings
+	historySettings domain.HistorySettings
+	idleMinutes     int
+	retentionDays   int
 }
 
 func New(store domain.Store, sources []domain.Collector) *Engine {
@@ -92,6 +93,13 @@ func (e *Engine) SelectCustom(fromMS, toMS int64) {
 func (e *Engine) SetKeyboard(enabled bool) {
 	e.mu.Lock()
 	e.keyboard = enabled
+	e.mu.Unlock()
+	e.notify()
+}
+
+func (e *Engine) SetHistory(settings domain.HistorySettings) {
+	e.mu.Lock()
+	e.historySettings = settings
 	e.mu.Unlock()
 	e.notify()
 }
@@ -393,7 +401,23 @@ func (r *runner) controls(ctx context.Context) {
 	selected, cFrom, cTo, keys := r.selected, r.customFromMS, r.customToMS, r.keyboard
 	idleMin, retDays := r.idleMinutes, r.retentionDays
 	r.ai = r.aiSettings
+	history := r.historySettings
+	history.ActivityOff = history.ActivityOff || history.MonitorOff&domain.ActivityMonitor != 0
+	history.AppsOmit |= history.MonitorOff & domain.AppMetrics
+	history.SystemOmit |= history.MonitorOff & domain.SystemMetrics
 	r.mu.Unlock()
+	if history.ActivityOff && !r.recording.ActivityOff {
+		r.extend(time.Now())
+		r.session = domain.Session{}
+	}
+	if history.MonitorOff&domain.ActivityMonitor != 0 {
+		r.Current = nil
+	}
+	if history.MonitorOff&domain.SystemMetrics == domain.SystemMetrics {
+		r.Recent = nil
+		r.LiveApps = nil
+	}
+	r.recording = history
 	r.IdleMinutes = idleMin
 	if retDays != r.RetentionDays {
 		prev := r.RetentionDays
@@ -653,6 +677,7 @@ func (r *runner) read(ctx context.Context) error {
 		return fmt.Errorf("read dashboard: %w", err)
 	}
 	r.History = &h
+	r.HistoryRevision++
 	r.dirty = false
 	return nil
 }
