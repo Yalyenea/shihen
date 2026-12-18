@@ -1,0 +1,510 @@
+package ui
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"sync/atomic"
+	"time"
+
+	"shihen/internal/domain"
+	"shihen/internal/locales"
+
+	"github.com/egoist/mygo/ui"
+)
+
+const (
+	PageSystem   = "system"
+	PageOverview = "overview"
+	PageApps     = "apps"
+	PageKeys     = "keys"
+	PageAI       = "ai"
+	PageSettings = "settings"
+)
+
+const (
+	SysTabCompute = "compute"
+	SysTabMem     = "mem"
+	SysTabDisk    = "disk"
+	SysTabNet     = "net"
+)
+
+const (
+	SysModeLive    = "live"
+	SysModeHistory = "history"
+)
+
+const (
+	ThemeModeSystem = "system"
+	ThemeModeLight  = "light"
+	ThemeModeDark   = "dark"
+)
+
+const PermInputMonitoring = "input_monitoring"
+
+type navItem struct {
+	ID       string
+	Label    string
+	Shortcut string
+	Icon     *ui.SVG
+}
+
+func navItems() []navItem {
+	return []navItem{
+		{ID: PageOverview, Label: locales.Overview(), Shortcut: "⌘1", Icon: icoOverview},
+		{ID: PageSystem, Label: locales.System(), Shortcut: "⌘2", Icon: icoSystem},
+		{ID: PageApps, Label: locales.Apps(), Shortcut: "⌘3", Icon: icoApps},
+		{ID: PageKeys, Label: locales.Keyboard(), Shortcut: "⌘4", Icon: icoKeys},
+		{ID: PageAI, Label: "AI", Shortcut: "⌘5", Icon: icoAI},
+		{ID: PageSettings, Label: locales.Settings(), Shortcut: "⌘6", Icon: icoSettings},
+	}
+}
+
+// HostActions connects the pure UI package to OS/host actions owned by cmd/shihen.
+// Zero values are valid for headless tests via Root(dash).
+type HostActions struct {
+	ChosenLocale       func() string
+	SetLocale          func(string)
+	Theme              string
+	SetTheme           func(string)
+	AutostartSupported bool
+	Autostart          bool
+	SetAutostart       func(bool) error
+	StartHidden        bool
+	SetStartHidden     func(bool)
+	SidebarOpen        bool
+	SetSidebarOpen     func(bool)
+	RequestPermission  func(kind string)
+	OpenPermission     func(kind string)
+	ShowDBInFolder     func()
+	ExportData         func(format string, win domain.Window) (string, error)
+	NavSignal          *ui.Signal[string]
+}
+
+// appState owns reactive UI signals for a mounted window.
+type appState struct {
+	*windowState
+	dash  domain.Dashboard
+	host  HostActions
+	ctx   *ui.Context
+	alive atomic.Bool
+}
+
+// MyGo rebuilds the native view on a locale change. Keep window preferences,
+// navigation and the latest snapshot outside that view's subscription lifetime.
+type windowState struct {
+	snap           *ui.Signal[*domain.Snapshot]
+	page           *ui.Signal[string]
+	sysTab         *ui.Signal[string]
+	sysMode        *ui.Signal[string]
+	aiAgent        *ui.Signal[string]
+	aiChartMode    *ui.Signal[string]
+	trayCfg        *ui.Signal[TrayConfig]
+	onTrayChange   func(TrayConfig)
+	sidebarOpen    *ui.Signal[bool]
+	selectedRange  *ui.Signal[domain.Range]
+	customFromMS   *ui.Signal[int64]
+	customToMS     *ui.Signal[int64]
+	keyboard       *ui.Signal[bool]
+	theme          *ui.Signal[string]
+	autostart      *ui.Signal[bool]
+	startHidden    *ui.Signal[bool]
+	idleMinutes    *ui.Signal[int]
+	retentionDays  *ui.Signal[int]
+	dbStats        *ui.Signal[*domain.DBStats]
+	settingsNotice *ui.Signal[string]
+}
+
+func normalizeThemeMode(mode string) string {
+	switch mode {
+	case ThemeModeLight, ThemeModeDark, ThemeModeSystem:
+		return mode
+	default:
+		return ThemeModeSystem
+	}
+}
+
+func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayConfig, onTrayChange func(TrayConfig), host HostActions) *windowState {
+	snap := sharedSnap
+	if snap == nil {
+		snap = ui.NewSignalFunc[*domain.Snapshot](nil, nil)
+	}
+	return &windowState{
+		snap:           snap,
+		page:           ui.NewSignal(PageOverview),
+		sysTab:         ui.NewSignal(SysTabCompute),
+		sysMode:        ui.NewSignal(SysModeLive),
+		aiAgent:        ui.NewSignal("all"),
+		aiChartMode:    ui.NewSignal("tokens"),
+		trayCfg:        ui.NewSignal(initialTray.normalized()),
+		onTrayChange:   onTrayChange,
+		sidebarOpen:    ui.NewSignal(host.SidebarOpen),
+		selectedRange:  ui.NewSignal(domain.Today),
+		customFromMS:   ui.NewSignal(int64(0)),
+		customToMS:     ui.NewSignal(int64(0)),
+		keyboard:       ui.NewSignal(false),
+		theme:          ui.NewSignal(normalizeThemeMode(host.Theme)),
+		autostart:      ui.NewSignal(host.Autostart),
+		startHidden:    ui.NewSignal(host.StartHidden),
+		idleMinutes:    ui.NewSignal(5),
+		retentionDays:  ui.NewSignal(365),
+		dbStats:        ui.NewSignalFunc[*domain.DBStats](nil, nil),
+		settingsNotice: ui.NewSignal(""),
+	}
+}
+
+func (st *appState) post(fn func()) {
+	if !st.alive.Load() {
+		return
+	}
+	if st.ctx != nil {
+		st.ctx.Post(func() {
+			if st.alive.Load() {
+				fn()
+			}
+		})
+	}
+}
+
+func (st *appState) updateTray(fn func(*TrayConfig)) {
+	next := st.trayCfg.Peek()
+	fn(&next)
+	next = next.normalized()
+	st.trayCfg.Set(next)
+	if st.onTrayChange != nil {
+		st.onTrayChange(next)
+	}
+}
+
+func (st *appState) selectPreset(r domain.Range) {
+	st.selectedRange.Set(r)
+	st.customFromMS.Set(0)
+	st.customToMS.Set(0)
+	if st.dash != nil {
+		st.dash.Select(r)
+	}
+}
+
+func (st *appState) selectCustom(fromMS, toMS int64) {
+	if toMS <= fromMS {
+		return
+	}
+	st.selectedRange.Set(domain.Custom)
+	st.customFromMS.Set(fromMS)
+	st.customToMS.Set(toMS)
+	if st.dash != nil {
+		st.dash.SelectCustom(fromMS, toMS)
+	}
+}
+
+func (st *appState) rangeLabel() string {
+	return formatRangeLabel(st.selectedRange.Get(), st.customFromMS.Get(), st.customToMS.Get())
+}
+
+func formatRangeLabel(r domain.Range, from, to int64) string {
+	switch r {
+	case domain.Today:
+		return locales.DayOne()
+	case domain.Days3:
+		return locales.DaysThree()
+	case domain.Days7:
+		return locales.WeekOne()
+	case domain.Days14:
+		return locales.WeeksTwo()
+	case domain.Days30:
+		return locales.DaysThirty()
+	case domain.Days90:
+		return locales.DaysNinety()
+	case domain.Custom:
+		if from > 0 && to > from {
+			s := time.UnixMilli(from).Local()
+			// End bound is exclusive midnight of next day, so subtract 1ms for display date.
+			e := time.UnixMilli(to - 1).Local()
+			if s.Format("2006-01-02") == e.Format("2006-01-02") {
+				return s.Format("01/02")
+			}
+			return fmt.Sprintf("%s – %s", s.Format("01/02"), e.Format("01/02"))
+		}
+		return locales.Custom()
+	default:
+		if r <= 0 {
+			return locales.DayOne()
+		}
+		return fmt.Sprintf(locales.Days(), int(r))
+	}
+}
+
+func (st *appState) setSidebarOpen(on bool) {
+	st.sidebarOpen.Set(on)
+	if st.host.SetSidebarOpen != nil {
+		st.host.SetSidebarOpen(on)
+	}
+}
+
+func (st *appState) toggleSidebar() {
+	st.setSidebarOpen(!st.sidebarOpen.Peek())
+}
+
+func (st *appState) toggleKeyboard(on bool) {
+	st.keyboard.Set(on)
+	if st.dash != nil {
+		st.dash.SetKeyboard(on)
+	}
+	if on && st.host.RequestPermission != nil {
+		st.host.RequestPermission(PermInputMonitoring)
+	}
+}
+
+func (st *appState) setTheme(mode string) {
+	mode = normalizeThemeMode(mode)
+	st.theme.Set(mode)
+	if st.host.SetTheme != nil {
+		st.host.SetTheme(mode)
+	}
+}
+
+func (st *appState) setAutostart(on bool) {
+	st.autostart.Set(on)
+	if st.host.SetAutostart == nil {
+		return
+	}
+	if err := st.host.SetAutostart(on); err != nil {
+		st.autostart.Set(!on)
+		st.settingsNotice.Set(fmt.Sprintf(locales.LoginError(), err))
+		return
+	}
+	st.settingsNotice.Set("")
+}
+
+func (st *appState) setStartHidden(on bool) {
+	st.startHidden.Set(on)
+	if st.host.SetStartHidden != nil {
+		st.host.SetStartHidden(on)
+	}
+}
+
+func (st *appState) setIdleMinutes(mins int) {
+	st.idleMinutes.Set(mins)
+	if st.dash != nil {
+		st.dash.SetIdleMinutes(mins)
+	}
+}
+
+func (st *appState) setRetentionDays(days int) {
+	st.retentionDays.Set(days)
+	if st.dash != nil {
+		st.dash.SetRetentionDays(days)
+	}
+}
+
+func (st *appState) openPermission(kind string) {
+	if st.host.OpenPermission != nil {
+		st.host.OpenPermission(kind)
+	}
+}
+
+func (st *appState) showDBInFolder() {
+	if st.host.ShowDBInFolder != nil {
+		st.host.ShowDBInFolder()
+	}
+}
+
+func (st *appState) currentWindow() domain.Window {
+	if snap := st.snap.Peek(); snap != nil && snap.History != nil && snap.History.Window.ToMS > snap.History.Window.FromMS {
+		return snap.History.Window
+	}
+	now := time.Now()
+	r := st.selectedRange.Peek()
+	if r == domain.Custom {
+		from := st.customFromMS.Peek()
+		to := st.customToMS.Peek()
+		if to > from {
+			return domain.Window{Range: domain.Custom, FromMS: from, ToMS: to, Location: now.Location()}
+		}
+	}
+	if r <= 0 {
+		r = domain.Today
+	}
+	from := localDayStart(now).AddDate(0, 0, 1-int(r)).UnixMilli()
+	return domain.Window{Range: r, FromMS: from, ToMS: now.UnixMilli(), Location: now.Location()}
+}
+
+func (st *appState) refreshDBStats() {
+	if st.dash == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		stats, err := st.dash.Stats(ctx)
+		if err != nil {
+			return
+		}
+		cp := stats
+		st.post(func() {
+			st.dbStats.Set(&cp)
+		})
+	}()
+}
+
+func (st *appState) clearData(scope string) {
+	if st.dash == nil {
+		return
+	}
+	st.settingsNotice.Set(locales.Clearing())
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := st.dash.Clear(ctx, scope)
+		st.post(func() {
+			if err != nil {
+				st.settingsNotice.Set(fmt.Sprintf(locales.ClearError(), err))
+				return
+			}
+			st.settingsNotice.Set(locales.Cleared())
+			st.refreshDBStats()
+		})
+	}()
+}
+
+func (st *appState) exportData(format string) {
+	if st.host.ExportData == nil {
+		return
+	}
+	win := st.currentWindow()
+	go func() {
+		path, err := st.host.ExportData(format, win)
+		st.post(func() {
+			if err != nil {
+				st.settingsNotice.Set(fmt.Sprintf(locales.ExportError(), err))
+				return
+			}
+			if path == "" {
+				return
+			}
+			st.settingsNotice.Set(locales.Exported(filepath.Base(path)))
+		})
+	}()
+}
+
+// startBridge marshals Dashboard snapshots onto the UI thread via c.Post,
+// coalescing bursts so at most one Post closure is queued at a time.
+func (st *appState) startBridge(c *ui.Context, onSnapshot func(*domain.Snapshot)) {
+	st.alive.Store(true)
+	st.ctx = c
+	done := make(chan struct{})
+
+	ui.OnCleanup(func() {
+		st.alive.Store(false)
+		close(done)
+	})
+
+	if st.dash == nil {
+		return
+	}
+	updates := st.dash.Updates()
+	if updates == nil {
+		return
+	}
+
+	var (
+		pending atomic.Bool
+		latest  atomic.Pointer[domain.Snapshot]
+	)
+
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case snap, ok := <-updates:
+				if !ok {
+					return
+				}
+				latest.Store(snap)
+				if pending.CompareAndSwap(false, true) {
+					c.Post(func() {
+						pending.Store(false)
+						if !st.alive.Load() {
+							return
+						}
+						cur := latest.Load()
+						if cur == nil {
+							return
+						}
+						want := st.selectedRange.Peek()
+						if cur.Selected != 0 && cur.Selected != want {
+							return
+						}
+						if want == domain.Custom && (cur.CustomFromMS != st.customFromMS.Peek() || cur.CustomToMS != st.customToMS.Peek()) {
+							return
+						}
+						st.snap.Set(cur)
+						st.keyboard.Set(cur.KeyboardEnabled)
+						if cur.IdleMinutes > 0 {
+							st.idleMinutes.Set(cur.IdleMinutes)
+							st.retentionDays.Set(cur.RetentionDays)
+						}
+						if onSnapshot != nil {
+							onSnapshot(cur)
+						}
+					})
+				}
+			}
+		}
+	}()
+}
+
+func latestSystem(snap *domain.Snapshot) *domain.SystemPoint {
+	if snap == nil || len(snap.Recent) == 0 {
+		return nil
+	}
+	pt := snap.Recent[len(snap.Recent)-1]
+	return &pt
+}
+
+func firstHealthIssue(snap *domain.Snapshot) *domain.Status {
+	if snap == nil {
+		return nil
+	}
+	for i := range snap.Status {
+		cs := snap.Status[i]
+		if cs.State == domain.NeedsPermission || cs.State == domain.Error {
+			return &cs
+		}
+	}
+	return nil
+}
+
+func permissionKindForStatus(cs domain.Status) string {
+	switch {
+	case cs.Source == "key_stats" || cs.Capability == "keyboard":
+		return PermInputMonitoring
+	default:
+		return ""
+	}
+}
+
+func permissionName(p domain.Permission) string {
+	switch p {
+	case domain.InputMonitoring:
+		return locales.InputMonitoring()
+	case domain.KeyboardDevice:
+		return locales.KeyboardAccess()
+	case domain.DesktopSession:
+		return locales.DesktopAccess()
+	case domain.SessionFolder:
+		return locales.SessionRead()
+	}
+	return string(p)
+}
+
+func keyboardPermissionAction(p domain.Permission) string {
+	switch p {
+	case domain.InputMonitoring:
+		return locales.InputGuide()
+	case domain.KeyboardDevice:
+		return locales.KeyboardGuide()
+	}
+	return ""
+}

@@ -1,0 +1,17 @@
+# Build outputs
+/shihen
+*.exe
+*.test
+*.out
+
+# Local temp & scratch
+.tmp/
+.mygo/
+
+# Local databases
+*.db
+*.db-wal
+*.db-shm
+
+# OS
+.DS_Store

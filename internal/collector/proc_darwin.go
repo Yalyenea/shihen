@@ -1,0 +1,442 @@
+//go:build darwin && !ios
+
+package collector
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+	"shihen/internal/domain"
+)
+
+// rusageInfoV4 mirrors struct rusage_info_v4 in macOS <sys/resource.h>.
+type rusageInfoV4 struct {
+	UUID                      [16]byte
+	UserTime                  uint64
+	SystemTime                uint64
+	PkgIdleWkups              uint64
+	InterruptWkups            uint64
+	Pageins                   uint64
+	WiredSize                 uint64
+	ResidentSize              uint64
+	PhysFootprint             uint64
+	ProcStartAbstime          uint64
+	ProcExitAbstime           uint64
+	ChildUserTime             uint64
+	ChildSystemTime           uint64
+	ChildPkgIdleWkups         uint64
+	ChildInterruptWkups       uint64
+	ChildPageins              uint64
+	ChildElapsedAbstime       uint64
+	DiskIOBytesRead           uint64
+	DiskIOBytesWritten        uint64
+	CPUTimeQosDefault         uint64
+	CPUTimeQosMaintenance     uint64
+	CPUTimeQosBackground      uint64
+	CPUTimeQosUtility         uint64
+	CPUTimeQosLegacy          uint64
+	CPUTimeQosUserInitiated   uint64
+	CPUTimeQosUserInteractive uint64
+	BilledSystemTime          uint64
+	ServicedSystemTime        uint64
+	LogicalWrites             uint64
+	LifetimeMaxPhysFootprint  uint64
+	Instructions              uint64
+	Cycles                    uint64
+	BilledEnergy              uint64
+	ServicedEnergy            uint64
+	IntervalMaxPhysFootprint  uint64
+	RunnableTime              uint64
+}
+
+type machTimebaseInfo struct {
+	Numer uint32
+	Denom uint32
+}
+
+const (
+	rusageInfoV4Flavor = 4
+	procPidPathMaxSize = 4096
+)
+
+var libproc struct {
+	listAllPids  func(*int32, int32) int32
+	pidRusage    func(int32, int32, unsafe.Pointer) int32
+	pidPath      func(int32, *byte, uint32) int32
+	procName     func(int32, *byte, uint32) int32
+	timebaseInfo func(*machTimebaseInfo) int32
+}
+
+var hasLibproc = sync.OnceValue(func() bool {
+	return bind(purego.RTLD_DEFAULT, map[string]any{
+		"proc_listallpids":   &libproc.listAllPids,
+		"proc_pid_rusage":    &libproc.pidRusage,
+		"proc_pidpath":       &libproc.pidPath,
+		"proc_name":          &libproc.procName,
+		"mach_timebase_info": &libproc.timebaseInfo,
+	})
+})
+
+var machToNS = sync.OnceValue(func() float64 {
+	if !hasLibproc() {
+		return 1
+	}
+	var tb machTimebaseInfo
+	if libproc.timebaseInfo(&tb) != 0 || tb.Denom == 0 {
+		return 1
+	}
+	return float64(tb.Numer) / float64(tb.Denom)
+})
+
+type psEntry struct {
+	cpuPct float64
+	rss    int64
+	comm   string
+}
+
+// sampleOtherUserProcs uses Apple's setuid /bin/ps (~18ms) to cover root/system processes
+// (such as WindowServer, mds_stores, coreaudiod) where proc_pid_rusage returns EPERM.
+func sampleOtherUserProcs(myUID int) map[int32]psEntry {
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/bin/ps", "-Aceo", "pid=,uid=,pcpu=,rss=,comm=").Output()
+	if err != nil {
+		return nil
+	}
+	res := make(map[int32]psEntry, 64)
+	scanner := bufio.NewScanner(bytes.NewReader(out))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		pid, uid, pcpu, rssKB, comm, ok := parsePSLine(line)
+		if !ok || uid == myUID || pid <= 0 {
+			continue
+		}
+		if pcpu <= 0 && rssKB <= 0 {
+			continue
+		}
+		res[pid] = psEntry{
+			cpuPct: pcpu,
+			rss:    rssKB * 1024,
+			comm:   comm,
+		}
+	}
+	return res
+}
+
+func parsePSLine(line string) (pid int32, uid int, pcpu float64, rssKB int64, comm string, ok bool) {
+	// Format: "<pid> <uid> <pcpu> <rss> <comm (may contain spaces)>"
+	fields := make([]string, 0, 4)
+	rest := line
+	for range 4 {
+		rest = strings.TrimLeft(rest, " \t")
+		if rest == "" {
+			return 0, 0, 0, 0, "", false
+		}
+		sp := strings.IndexAny(rest, " \t")
+		if sp < 0 {
+			return 0, 0, 0, 0, "", false
+		}
+		fields = append(fields, rest[:sp])
+		rest = rest[sp:]
+	}
+	comm = strings.TrimSpace(rest)
+	if comm == "" {
+		return 0, 0, 0, 0, "", false
+	}
+	p, err1 := strconv.ParseInt(fields[0], 10, 32)
+	u, err2 := strconv.Atoi(fields[1])
+	c, err3 := strconv.ParseFloat(fields[2], 64)
+	r, err4 := strconv.ParseInt(fields[3], 10, 64)
+	if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
+		return 0, 0, 0, 0, "", false
+	}
+	return int32(p), u, c, r, comm, true
+}
+
+type pidState struct {
+	startAbstime uint64
+	appID        string
+	appName      string
+	hasRusage    bool
+	cpuNS        uint64
+	diskRead     uint64
+	diskWrite    uint64
+	hasGPU       bool
+	gpuNS        uint64
+	hasNet       bool
+	netRx        uint64
+	netTx        uint64
+}
+
+const rootProcsCacheTTL = 6 * time.Second
+
+type darwinAppSampler struct {
+	nettop        *nettopStream
+	myUID         int
+	prevAt        time.Time
+	pids          map[int32]pidState
+	pidBuf        []int32
+	rootProcs     map[int32]psEntry
+	rootProcsAt   time.Time
+	fetchRootProc func(int) map[int32]psEntry
+}
+
+func (s *darwinAppSampler) otherUserProcs(now time.Time) map[int32]psEntry {
+	if !s.rootProcsAt.IsZero() && !now.Before(s.rootProcsAt) && now.Sub(s.rootProcsAt) < rootProcsCacheTTL {
+		return s.rootProcs
+	}
+	fetch := s.fetchRootProc
+	if fetch == nil {
+		fetch = sampleOtherUserProcs
+	}
+	s.rootProcs = fetch(s.myUID)
+	s.rootProcsAt = now
+	return s.rootProcs
+}
+
+func newAppSampler(ctx context.Context) appSampler {
+	return &darwinAppSampler{
+		nettop: startNettop(ctx),
+		myUID:  os.Getuid(),
+		pids:   make(map[int32]pidState, 512),
+	}
+}
+
+func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.AppResourceFrame {
+	gpu := sampleGPU()
+	p.GPUPct = gpu.pct
+	p.GPUMemUsed = gpu.memUsed
+
+	if !hasLibproc() {
+		return nil
+	}
+
+	seconds := now.Sub(s.prevAt).Seconds()
+	intervalMS := now.UnixMilli() - s.prevAt.UnixMilli()
+	validDelta := !s.prevAt.IsZero() && seconds > 0 && seconds <= 6 && intervalMS > 0 && intervalMS <= 6000
+
+	pids := s.listPIDs()
+	netMap := s.nettop.snapshot()
+	rootProcs := s.otherUserProcs(now)
+	scaleNS := machToNS()
+
+	nextPids := make(map[int32]pidState, len(pids))
+	apps := make(map[string]*domain.AppResource, 64)
+
+	getApp := func(id, name string) *domain.AppResource {
+		a := apps[id]
+		if a == nil {
+			a = &domain.AppResource{AppID: id, Name: name, ObservedMS: intervalMS}
+			apps[id] = a
+		}
+		return a
+	}
+
+	// Cached ps, GPU and network snapshots can still contain exited processes.
+	for _, pid := range pids {
+		if pid <= 0 {
+			continue
+		}
+		var ru rusageInfoV4
+		okRu := libproc.pidRusage(pid, rusageInfoV4Flavor, unsafe.Pointer(&ru)) == 0
+		rp, okRoot := rootProcs[pid]
+		g, okGPU := gpu.pids[pid]
+		n, okNet := netMap[pid]
+		if !okRu && !okRoot && !okGPU && !okNet {
+			continue
+		}
+
+		prev, hadPrev := s.pids[pid]
+		sameProc := hadPrev && prev.hasRusage == okRu && (!okRu || prev.startAbstime == ru.ProcStartAbstime)
+
+		var appID, appName string
+		if sameProc && prev.appID != "" {
+			appID, appName = prev.appID, prev.appName
+		} else {
+			name := rp.comm
+			if name == "" {
+				if g.name != "" {
+					name = g.name
+				} else {
+					name = n.name
+				}
+			}
+			appID, appName = resolveAppIdentity(pid, name)
+		}
+		if appID == "" {
+			continue
+		}
+
+		st := pidState{appID: appID, appName: appName}
+		app := getApp(appID, appName)
+		app.Procs++
+
+		if okRu {
+			cpuNS := uint64(float64(ru.UserTime+ru.SystemTime) * scaleNS)
+			st.startAbstime = ru.ProcStartAbstime
+			st.hasRusage = true
+			st.cpuNS = cpuNS
+			st.diskRead = ru.DiskIOBytesRead
+			st.diskWrite = ru.DiskIOBytesWritten
+
+			app.MemBytes += int64(ru.PhysFootprint)
+			app.DiskReadTotal += int64(ru.DiskIOBytesRead)
+			app.DiskWriteTotal += int64(ru.DiskIOBytesWritten)
+
+			if validDelta && sameProc && prev.hasRusage {
+				if cpuNS >= prev.cpuNS {
+					dNS := cpuNS - prev.cpuNS
+					app.CPUPct += 100 * float64(dNS) / (seconds * 1e9)
+					app.CPUMS += int64(dNS / 1e6)
+				}
+				if ru.DiskIOBytesRead >= prev.diskRead {
+					d := int64(ru.DiskIOBytesRead - prev.diskRead)
+					app.DiskReadBytes += d
+					app.DiskReadBPS += float64(d) / seconds
+				}
+				if ru.DiskIOBytesWritten >= prev.diskWrite {
+					d := int64(ru.DiskIOBytesWritten - prev.diskWrite)
+					app.DiskWriteBytes += d
+					app.DiskWriteBPS += float64(d) / seconds
+				}
+			}
+		} else if okRoot {
+			// System/root daemon metrics from setuid /bin/ps.
+			app.MemBytes += rp.rss
+			app.IncludesRSS = true
+			if rp.cpuPct > 0 {
+				app.CPUPct += rp.cpuPct
+				if validDelta {
+					app.CPUMS += int64(math.Round(rp.cpuPct / 100.0 * float64(intervalMS)))
+				}
+			}
+		}
+
+		if okGPU {
+			st.hasGPU = true
+			st.gpuNS = g.ns
+			if validDelta && sameProc && prev.hasGPU && g.ns >= prev.gpuNS {
+				dNS := g.ns - prev.gpuNS
+				app.GPUPct += 100 * float64(dNS) / (seconds * 1e9)
+				app.GPUMS += int64(dNS / 1e6)
+			}
+		}
+
+		if okNet {
+			st.hasNet = true
+			st.netRx = n.rx
+			st.netTx = n.tx
+			app.NetRxTotal += int64(n.rx)
+			app.NetTxTotal += int64(n.tx)
+			if validDelta && sameProc && prev.hasNet {
+				if n.rx >= prev.netRx {
+					d := int64(n.rx - prev.netRx)
+					app.NetRxBytes += d
+					app.NetRxBPS += float64(d) / seconds
+				}
+				if n.tx >= prev.netTx {
+					d := int64(n.tx - prev.netTx)
+					app.NetTxBytes += d
+					app.NetTxBPS += float64(d) / seconds
+				}
+			}
+		}
+
+		nextPids[pid] = st
+	}
+
+	s.pids = nextPids
+	s.prevAt = now
+
+	if len(apps) == 0 {
+		return nil
+	}
+	list := make([]domain.AppResource, 0, len(apps))
+	for _, a := range apps {
+		a.MemPeakBytes = a.MemBytes
+		if !validDelta {
+			a.ObservedMS = 0
+		}
+		list = append(list, *a)
+	}
+	if !validDelta {
+		intervalMS = 0
+	}
+	return &domain.AppResourceFrame{
+		AtMS:       now.UnixMilli(),
+		IntervalMS: intervalMS,
+		Apps:       list,
+	}
+}
+
+func (s *darwinAppSampler) listPIDs() []int32 {
+	// proc_listallpids takes a byte capacity but returns a PID count.
+	// A full buffer may be truncated, so grow it and repeat the enumeration.
+	if len(s.pidBuf) == 0 {
+		s.pidBuf = make([]int32, 1024)
+	}
+	for {
+		n := int(libproc.listAllPids(&s.pidBuf[0], int32(len(s.pidBuf)*4)))
+		if n <= 0 {
+			return nil
+		}
+		if n < len(s.pidBuf) {
+			return s.pidBuf[:n]
+		}
+		s.pidBuf = make([]int32, 2*n)
+	}
+}
+
+func resolveAppIdentity(pid int32, fallback string) (string, string) {
+	var pathBuf [procPidPathMaxSize]byte
+	if n := libproc.pidPath(pid, &pathBuf[0], uint32(len(pathBuf))); n > 0 {
+		return appIdentityFromPath(string(pathBuf[:n]), fallback)
+	}
+	var nameBuf [256]byte
+	if n := libproc.procName(pid, &nameBuf[0], uint32(len(nameBuf))); n > 0 {
+		name := strings.TrimSpace(string(nameBuf[:n]))
+		if name != "" {
+			return "proc:" + name, name
+		}
+	}
+	name := strings.TrimSpace(fallback)
+	if name == "" {
+		return "", ""
+	}
+	return "proc:" + name, name
+}
+
+// appIdentityFromPath groups nested helper bundles (e.g. Chrome/Electron Helpers)
+// under their outermost .app bundle so metrics roll up cleanly by application.
+func appIdentityFromPath(path, fallback string) (string, string) {
+	if idx := strings.Index(path, ".app/"); idx > 0 {
+		bundlePath := path[:idx+4]
+		name := strings.TrimSuffix(filepath.Base(bundlePath), ".app")
+		if name != "" {
+			return "app:" + bundlePath, name
+		}
+	}
+	base := filepath.Base(path)
+	if base != "" && base != "." && base != "/" {
+		return "proc:" + base, base
+	}
+	name := strings.TrimSpace(fallback)
+	if name == "" {
+		return "", ""
+	}
+	return "proc:" + name, name
+}

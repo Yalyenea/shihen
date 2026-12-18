@@ -1,0 +1,305 @@
+//go:build darwin && !ios
+
+package ui
+
+import (
+	"bytes"
+	"image"
+	"image/png"
+	"math"
+	"sync"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+)
+
+var trayCG struct {
+	cfRelease     func(uintptr)
+	cfStrCreate   func(uintptr, string, uint32) uintptr
+	cfDictCreate  func(uintptr, *uintptr, *uintptr, int64, uintptr, uintptr) uintptr
+	cfAttrCreate  func(uintptr, uintptr, uintptr) uintptr
+	cfKeyCB       uintptr
+	cfValCB       uintptr
+	cfBoolTrue    uintptr
+	cgRGBSpace    func() uintptr
+	cgSpaceRel    func(uintptr)
+	cgBmpCreate   func(unsafe.Pointer, uintptr, uintptr, uintptr, uintptr, uintptr, uint32) uintptr
+	cgCtxRel      func(uintptr)
+	cgScaleCTM    func(uintptr, float64, float64)
+	cgSetRGBFill  func(uintptr, float64, float64, float64, float64)
+	cgSetTextPos  func(uintptr, float64, float64)
+	cgSmooth      func(uintptr, bool)
+	cgAntialias   func(uintptr, bool)
+	ctUIFont      func(uint32, float64, uintptr) uintptr
+	ctLineCreate  func(uintptr) uintptr
+	ctLineBounds  func(uintptr, *float64, *float64, *float64) float64
+	ctLineDraw    func(uintptr, uintptr)
+	ctFontAttrKey uintptr
+	ctCtxColorKey uintptr
+	labelDict     uintptr
+	valueDict     uintptr
+}
+
+const (
+	cfUTF8Encoding       = 0x08000100
+	cgAlphaPremulLast    = 1
+	ctUIFontSystem       = 2
+	ctUIFontEmphasized   = 3
+	trayHeightPt         = 22
+	trayScale            = 2
+	trayLabelFontSizePt  = 8.0
+	trayValueFontSizePt  = 9.5
+	trayPadXPt           = 2.0
+	trayLabelGapPt       = 2.5
+	trayColGapPt         = 6.0
+)
+
+func dlOpenFramework(name string) uintptr {
+	lib, _ := purego.Dlopen("/System/Library/Frameworks/"+name+".framework/"+name, purego.RTLD_LAZY|purego.RTLD_LOCAL)
+	return lib
+}
+
+func bindSyms(lib uintptr, fns map[string]any) bool {
+	if lib == 0 {
+		return false
+	}
+	for name, fn := range fns {
+		addr, err := purego.Dlsym(lib, name)
+		if err != nil {
+			return false
+		}
+		purego.RegisterFunc(fn, addr)
+	}
+	return true
+}
+
+func dlsymPtrVal(lib uintptr, name string) (uintptr, bool) {
+	addr, err := purego.Dlsym(lib, name)
+	if err != nil || addr == 0 {
+		return 0, false
+	}
+	return *(*uintptr)(unsafe.Pointer(addr)), true
+}
+
+var hasTrayCG = sync.OnceValue(func() bool {
+	cfLib := dlOpenFramework("CoreFoundation")
+	cgLib := dlOpenFramework("CoreGraphics")
+	ctLib := dlOpenFramework("CoreText")
+	if !bindSyms(cfLib, map[string]any{
+		"CFRelease":                 &trayCG.cfRelease,
+		"CFStringCreateWithCString": &trayCG.cfStrCreate,
+		"CFDictionaryCreate":        &trayCG.cfDictCreate,
+		"CFAttributedStringCreate":  &trayCG.cfAttrCreate,
+	}) {
+		return false
+	}
+	if !bindSyms(cgLib, map[string]any{
+		"CGColorSpaceCreateDeviceRGB":     &trayCG.cgRGBSpace,
+		"CGColorSpaceRelease":             &trayCG.cgSpaceRel,
+		"CGBitmapContextCreate":           &trayCG.cgBmpCreate,
+		"CGContextRelease":                &trayCG.cgCtxRel,
+		"CGContextScaleCTM":               &trayCG.cgScaleCTM,
+		"CGContextSetRGBFillColor":        &trayCG.cgSetRGBFill,
+		"CGContextSetTextPosition":        &trayCG.cgSetTextPos,
+		"CGContextSetShouldSmoothFonts":   &trayCG.cgSmooth,
+		"CGContextSetShouldAntialias":     &trayCG.cgAntialias,
+	}) {
+		return false
+	}
+	if !bindSyms(ctLib, map[string]any{
+		"CTFontCreateUIFontForLanguage":     &trayCG.ctUIFont,
+		"CTLineCreateWithAttributedString":  &trayCG.ctLineCreate,
+		"CTLineGetTypographicBounds":        &trayCG.ctLineBounds,
+		"CTLineDraw":                        &trayCG.ctLineDraw,
+	}) {
+		return false
+	}
+
+	var err error
+	if trayCG.cfKeyCB, err = purego.Dlsym(cfLib, "kCFTypeDictionaryKeyCallBacks"); err != nil {
+		return false
+	}
+	if trayCG.cfValCB, err = purego.Dlsym(cfLib, "kCFTypeDictionaryValueCallBacks"); err != nil {
+		return false
+	}
+	var ok bool
+	if trayCG.cfBoolTrue, ok = dlsymPtrVal(cfLib, "kCFBooleanTrue"); !ok {
+		return false
+	}
+	if trayCG.ctFontAttrKey, ok = dlsymPtrVal(ctLib, "kCTFontAttributeName"); !ok {
+		return false
+	}
+	if trayCG.ctCtxColorKey, ok = dlsymPtrVal(ctLib, "kCTForegroundColorFromContextAttributeName"); !ok {
+		return false
+	}
+
+	makeDict := func(uiType uint32, size float64) uintptr {
+		font := trayCG.ctUIFont(uiType, size, 0)
+		if font == 0 {
+			return 0
+		}
+		defer trayCG.cfRelease(font)
+		keys := [2]uintptr{trayCG.ctFontAttrKey, trayCG.ctCtxColorKey}
+		vals := [2]uintptr{font, trayCG.cfBoolTrue}
+		return trayCG.cfDictCreate(0, &keys[0], &vals[0], 2, trayCG.cfKeyCB, trayCG.cfValCB)
+	}
+	trayCG.labelDict = makeDict(ctUIFontSystem, trayLabelFontSizePt)
+	trayCG.valueDict = makeDict(ctUIFontEmphasized, trayValueFontSizePt)
+	return trayCG.labelDict != 0 && trayCG.valueDict != 0
+})
+
+type measuredLine struct {
+	line  uintptr
+	width float64
+}
+
+func makeCTLine(s string, dict uintptr) measuredLine {
+	if s == "" {
+		return measuredLine{}
+	}
+	cs := trayCG.cfStrCreate(0, s, cfUTF8Encoding)
+	if cs == 0 {
+		return measuredLine{}
+	}
+	defer trayCG.cfRelease(cs)
+	as := trayCG.cfAttrCreate(0, cs, dict)
+	if as == 0 {
+		return measuredLine{}
+	}
+	defer trayCG.cfRelease(as)
+	line := trayCG.ctLineCreate(as)
+	if line == 0 {
+		return measuredLine{}
+	}
+	w := trayCG.ctLineBounds(line, nil, nil, nil)
+	return measuredLine{line: line, width: w}
+}
+
+func measureWidth(s string, dict uintptr) float64 {
+	m := makeCTLine(s, dict)
+	if m.line != 0 {
+		trayCG.cfRelease(m.line)
+	}
+	return m.width
+}
+
+var (
+	minPctValW  = sync.OnceValue(func() float64 { return measureWidth("888%", trayCG.valueDict) })
+	minRateValW = sync.OnceValue(func() float64 { return measureWidth("8888M", trayCG.valueDict) })
+)
+
+// RenderTrayStacked draws a Retina @2x macOS template PNG for stacked 2-row menu bar columns.
+func RenderTrayStacked(cols []TrayColumn) ([]byte, int, int, bool) {
+	if len(cols) == 0 || !hasTrayCG() {
+		return nil, 0, 0, false
+	}
+
+	type colLayout struct {
+		topLbl, topVal measuredLine
+		botLbl, botVal measuredLine
+		hasBot         bool
+		lblW, valW     float64
+		width          float64
+	}
+
+	layouts := make([]colLayout, len(cols))
+	defer func() {
+		for _, l := range layouts {
+			for _, m := range []measuredLine{l.topLbl, l.topVal, l.botLbl, l.botVal} {
+				if m.line != 0 {
+					trayCG.cfRelease(m.line)
+				}
+			}
+		}
+	}()
+
+	totalW := trayPadXPt * 2
+	for i, col := range cols {
+		var l colLayout
+		l.topLbl = makeCTLine(col.Top.Label, trayCG.labelDict)
+		l.topVal = makeCTLine(col.Top.Value, trayCG.valueDict)
+		l.lblW = l.topLbl.width
+		l.valW = l.topVal.width
+		if col.Bot != nil {
+			l.hasBot = true
+			l.botLbl = makeCTLine(col.Bot.Label, trayCG.labelDict)
+			l.botVal = makeCTLine(col.Bot.Value, trayCG.valueDict)
+			l.lblW = max(l.lblW, l.botLbl.width)
+			l.valW = max(l.valW, l.botVal.width)
+		}
+		// Keep a stable minimum value width so adjacent menu bar icons don't jitter on digit changes.
+		if col.Top.Label == "↑" || col.Top.Label == "R" {
+			l.valW = max(l.valW, minRateValW())
+		} else {
+			l.valW = max(l.valW, minPctValW())
+		}
+		l.width = l.lblW + trayLabelGapPt + l.valW
+		layouts[i] = l
+		if i > 0 {
+			totalW += trayColGapPt
+		}
+		totalW += l.width
+	}
+
+	widthPt := int(math.Ceil(totalW))
+	if widthPt < 16 {
+		widthPt = 16
+	}
+	pxW := widthPt * trayScale
+	pxH := trayHeightPt * trayScale
+	buf := make([]byte, pxW*pxH*4)
+
+	space := trayCG.cgRGBSpace()
+	if space == 0 {
+		return nil, 0, 0, false
+	}
+	defer trayCG.cgSpaceRel(space)
+
+	ctx := trayCG.cgBmpCreate(unsafe.Pointer(&buf[0]), uintptr(pxW), uintptr(pxH), 8, uintptr(pxW*4), space, cgAlphaPremulLast)
+	if ctx == 0 {
+		return nil, 0, 0, false
+	}
+	defer trayCG.cgCtxRel(ctx)
+
+	trayCG.cgAntialias(ctx, true)
+	trayCG.cgSmooth(ctx, false)
+	trayCG.cgScaleCTM(ctx, trayScale, trayScale)
+
+	drawLine := func(m measuredLine, x, y, alpha float64) {
+		if m.line == 0 {
+			return
+		}
+		trayCG.cgSetRGBFill(ctx, 0, 0, 0, alpha)
+		trayCG.cgSetTextPos(ctx, x, y)
+		trayCG.ctLineDraw(m.line, ctx)
+	}
+
+	x := trayPadXPt
+	for _, l := range layouts {
+		valRight := x + l.lblW + trayLabelGapPt + l.valW
+		if l.hasBot {
+			drawLine(l.topLbl, x, 12.5, 0.87)
+			drawLine(l.topVal, valRight-l.topVal.width, 12.0, 1.0)
+			drawLine(l.botLbl, x, 2.5, 0.87)
+			drawLine(l.botVal, valRight-l.botVal.width, 2.0, 1.0)
+		} else {
+			drawLine(l.topLbl, x, 8.0, 0.87)
+			drawLine(l.topVal, valRight-l.topVal.width, 7.4, 1.0)
+		}
+		x += l.width + trayColGapPt
+	}
+
+	// CGBitmapContext maps top of canvas (y=height) to row 0 in memory, matching top-down image.NRGBA.
+	// Since R=G=B=0 for template images, premultiplied RGBA matches NRGBA byte-for-byte.
+	img := &image.NRGBA{
+		Pix:    buf,
+		Stride: pxW * 4,
+		Rect:   image.Rect(0, 0, pxW, pxH),
+	}
+
+	var out bytes.Buffer
+	if err := png.Encode(&out, img); err != nil {
+		return nil, 0, 0, false
+	}
+	return out.Bytes(), widthPt, trayHeightPt, true
+}

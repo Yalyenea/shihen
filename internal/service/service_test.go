@@ -1,0 +1,386 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"shihen/internal/domain"
+)
+
+type testStore struct {
+	writes  []domain.Batch
+	prunes  []int64
+	clears  []string
+	exports []string
+	closed  int
+	fail    error
+}
+
+func (s *testStore) LoadCursors(_ context.Context, source string) ([]domain.Cursor, error) {
+	return []domain.Cursor{{Source: source, Position: 7}}, nil
+}
+func (s *testStore) Prune(_ context.Context, beforeMS int64) error {
+	s.prunes = append(s.prunes, beforeMS)
+	return nil
+}
+func (s *testStore) Stats(_ context.Context) (domain.DBStats, error) {
+	return domain.DBStats{Path: "/tmp/test.db", SizeBytes: 4096, AppRows: int64(len(s.writes))}, nil
+}
+func (s *testStore) Clear(_ context.Context, scope string) error {
+	s.clears = append(s.clears, scope)
+	return nil
+}
+func (s *testStore) Export(_ context.Context, _ domain.Window, format, path string) error {
+	s.exports = append(s.exports, format+":"+path)
+	return nil
+}
+func (s *testStore) Close() error { s.closed++; return nil }
+func (s *testStore) Read(_ context.Context, w domain.Window) (domain.History, error) {
+	return domain.History{Window: w, AI: []domain.AITotal{{Requests: new(int64(len(s.writes)))}}}, nil
+}
+func (s *testStore) Write(ctx context.Context, b domain.Batch) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.writes = append(s.writes, b)
+	return s.fail
+}
+
+type testSource struct {
+	id  string
+	run func(context.Context, []domain.Cursor, func(domain.Event) error) error
+}
+
+func (c testSource) ID() string { return c.id }
+func (c testSource) Run(ctx context.Context, cs []domain.Cursor, emit func(domain.Event) error) error {
+	return c.run(ctx, cs, emit)
+}
+
+func latest(t *testing.T, e *Engine) *domain.Snapshot {
+	t.Helper()
+	synctest.Wait()
+	select {
+	case s := <-e.Updates():
+		if s != nil {
+			return s
+		}
+	default:
+	}
+	t.Fatal("expected a snapshot")
+	return nil
+}
+
+func TestDashboard(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := new(testStore)
+		source := testSource{"app_usage", func(ctx context.Context, cs []domain.Cursor, emit func(domain.Event) error) error {
+			if len(cs) != 1 || cs[0].Position != 7 || cs[0].Source != "app_usage" {
+				t.Error("cursor not restored")
+			}
+			emit(domain.Event{Status: &domain.Status{Capability: "foreground", State: domain.Active}})
+			emit(domain.Event{Foreground: &domain.Foreground{ObservedAt: time.Now(), AppID: "A", IdleMS: new(int64(0))}})
+			emit(domain.Event{System: &domain.SystemPoint{AtMS: time.Now().UnixMilli(), Load1: new(2.0)}})
+			<-ctx.Done()
+			return nil
+		}}
+		e := New(db, []domain.Collector{source})
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		first := latest(t, e)
+		if cap(e.Updates()) != 1 || first.History == nil || first.Selected != domain.Today || first.LastCommitMS != 0 {
+			t.Fatalf("initial: %+v", first)
+		}
+		time.Sleep(time.Second)
+		s := latest(t, e)
+		if s.LastCommitMS == 0 || *s.History.AI[0].Requests != 1 || s.Current.AppID != "A" || s.Status[0].Source != "app_usage" {
+			t.Fatalf("first commit: %+v", s)
+		}
+		*s.History.AI[0].Requests = 22
+		*s.Recent[0].Load1 = 9
+		s.Current.AppID = "altered"
+		s.Status[0].Source = "altered"
+		time.Sleep(time.Second)
+		next := latest(t, e)
+		if next.Current.AppID != "A" || *next.Recent[0].Load1 != 2 || *next.History.AI[0].Requests != 1 || next.Status[0].Source != "app_usage" {
+			t.Fatal("snapshots alias engine memory")
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		e.Select(domain.Days7)
+		e.Select(domain.Days30)
+		if f := latest(t, e); f.Selected != domain.Days30 || f.History.Window.Range != domain.Days30 {
+			t.Fatalf("wrong range: %+v", f)
+		}
+		for range 2 {
+			if err := e.Shutdown(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if db.closed != 1 || len(db.writes) != 2 || len(db.writes[1].Sessions) != 1 {
+			t.Fatalf("shutdown: %+v", db)
+		}
+		sess := db.writes[1].Sessions[0]
+		if len(db.writes[0].Sessions) != 1 || db.writes[0].Sessions[0].SessionID != sess.SessionID || db.writes[0].Sessions[0].EndMS-sess.StartMS != 1000 {
+			t.Fatal("first live session did not persist across flushes")
+		}
+		if sess.EndMS-sess.StartMS != 3000 || sess.Kind != "active" {
+			t.Fatalf("open session: %+v", sess)
+		}
+		if _, ok := <-e.Updates(); ok {
+			t.Fatal("stream still open")
+		}
+	})
+}
+
+func TestKeyboardToggleAndDrain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := new(testStore)
+		starts := 0
+		running := false
+		keys := testSource{"key_stats", func(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
+			if running {
+				t.Error("overlapping keyboard collectors")
+			}
+			starts++
+			running = true
+			defer func() { running = false }()
+			emit(domain.Event{Status: &domain.Status{Capability: "keyboard", State: domain.NeedsPermission}})
+			<-ctx.Done()
+			return emit(domain.Event{Keys: &domain.KeyMinute{ObservedMS: 100, Counts: domain.KeyCounts{Shortcut: 1}, Chords: [6]int64{1}}})
+		}}
+		e := New(db, []domain.Collector{keys})
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if latest(t, e).KeyboardEnabled || starts != 0 {
+			t.Fatal("keyboard enabled by default")
+		}
+		e.SetKeyboard(true)
+		synctest.Wait()
+		time.Sleep(time.Second)
+		if f := latest(t, e); !f.KeyboardEnabled || f.Status[0].State != domain.NeedsPermission {
+			t.Fatalf("missing badge: %+v", f)
+		}
+		e.SetKeyboard(false)
+		if latest(t, e).KeyboardEnabled || running {
+			t.Fatal("keyboard still running")
+		}
+		e.SetKeyboard(true)
+		synctest.Wait()
+		if err := e.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if starts != 2 || running || len(db.writes) != 1 || len(db.writes[0].Keys) != 1 {
+			t.Fatalf("starts=%d writes=%+v", starts, db.writes)
+		}
+		if k := db.writes[0].Keys[0]; k.Chords[0] != 2 || k.ObservedMS != 200 || k.Counts.Total() != 2 {
+			t.Fatalf("lost final counters: %+v", k)
+		}
+	})
+}
+
+func TestAIFlushSchedule(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := new(testStore)
+		ai := testSource{"ai:test", func(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
+			page := domain.AIPage{Usage: make([]domain.Usage, 256), Cursors: []domain.Cursor{{Position: 8}}, Quotas: []domain.Quota{{Scope: "weekly"}}}
+			for i := range page.Usage {
+				page.Usage[i].AtMS = time.Now().UnixMilli()
+			}
+			emit(domain.Event{AI: &page})
+			emit(domain.Event{AI: &domain.AIPage{Usage: page.Usage[:1]}})
+			<-ctx.Done()
+			return nil
+		}}
+		e := New(db, []domain.Collector{ai})
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		s := latest(t, e)
+		if *s.History.AI[0].Requests != 1 {
+			t.Fatal("missing early refresh")
+		}
+		time.Sleep(14 * time.Second)
+		if latest(t, e).LastCommitMS != s.LastCommitMS {
+			t.Fatal("wrote before deadline")
+		}
+		time.Sleep(time.Second)
+		if *latest(t, e).History.AI[0].Requests != 2 {
+			t.Fatal("no periodic commit")
+		}
+		if err := e.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if len(db.writes) != 2 || len(db.writes[1].AI.Usage) != 1 {
+			t.Fatal("unexpected flush size")
+		}
+		p := db.writes[0].AI
+		if len(p.Usage) != 256 || p.Usage[0].Source != "ai:test" || p.Cursors[0].Source != "ai:test" || p.Quotas[0].Source != "ai:test" {
+			t.Fatal("incomplete page")
+		}
+	})
+}
+
+func TestContinuityAndRecent(t *testing.T) {
+	var a aggregate
+	start := time.Now()
+	sample := func(sec int, id string, idle *int64) {
+		a.foreground(domain.Foreground{ObservedAt: start.Add(time.Duration(sec) * time.Second), AppID: id, IdleMS: idle})
+	}
+	active := new(int64(0))
+	sample(0, "A", active)
+	sample(1, "A", active)
+	sample(2, "B", active)
+	sample(3, "B", new(int64(300000)))
+	sample(4, "B", active)
+	sample(5, "B", active)
+	sample(15, "C", nil)
+	sample(16, "", nil)
+	ss := a.batch.Sessions
+	if len(ss) != 5 || ss[0].EndMS-ss[0].StartMS != 2000 || !ss[1].Switched || ss[2].Kind != "idle" || ss[2].AppID != nil || ss[3].Switched || ss[3].EndMS-ss[3].StartMS != 1000 || ss[4].Kind != "unfiltered" || ss[4].Switched || a.Current != nil {
+		t.Fatalf("segments: %+v", ss)
+	}
+	for i := range 130 {
+		a.ingest("sys_metrics", domain.Event{System: &domain.SystemPoint{AtMS: int64(i) * 1000}})
+	}
+	if len(a.Recent) != 120 || a.Recent[0].AtMS != 10000 || len(a.batch.System) != 3 {
+		t.Fatal("bad recent buffer or downsampling")
+	}
+	a.ingest("sys_metrics", domain.Event{AppResources: &domain.AppResourceFrame{
+		AtMS: 62000, IntervalMS: 2000,
+		Apps: []domain.AppResource{
+			{AppID: "app:A", Name: "A", CPUMS: 200, GPUMS: 50, MemBytes: 100 << 20, DiskReadBytes: 512, NetRxBytes: 1024},
+			{AppID: "proc:tiny", Name: "tiny", MemBytes: 1 << 20},
+		},
+	}})
+	a.ingest("sys_metrics", domain.Event{AppResources: &domain.AppResourceFrame{
+		AtMS: 64000, IntervalMS: 2000,
+		Apps: []domain.AppResource{
+			{AppID: "app:A", Name: "A", CPUMS: 300, GPUMS: 70, MemBytes: 140 << 20, DiskWriteBytes: 256, NetTxBytes: 2048},
+		},
+	}})
+	if len(a.LiveApps) != 1 || len(a.batch.AppResources) != 1 {
+		t.Fatalf("app resource aggregation: live=%+v batch=%+v", a.LiveApps, a.batch.AppResources)
+	}
+	r := a.batch.AppResources[0]
+	if r.MinuteMS != 60000 || r.Samples != 2 || r.ObservedMS != 4000 || r.CPUMS != 500 || r.GPUMS != 120 || r.MemBytesMax != 140<<20 || r.DiskReadBytes != 512 || r.DiskWriteBytes != 256 || r.NetRxBytes != 1024 || r.NetTxBytes != 2048 {
+		t.Fatalf("unexpected merged minute: %+v", r)
+	}
+}
+
+func TestWriteFailureVisible(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := &testStore{fail: errors.New("disk full")}
+		src := testSource{"sys_metrics", func(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
+			return emit(domain.Event{System: &domain.SystemPoint{AtMS: time.Now().UnixMilli()}})
+		}}
+		e := New(db, []domain.Collector{src})
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		f := latest(t, e)
+		if f.Status[0].State != domain.Error || f.LastCommitMS != 0 {
+			t.Fatalf("failed commit: %+v", f)
+		}
+		if err := e.Shutdown(t.Context()); !errors.Is(err, db.fail) || len(db.writes) != 1 || db.closed != 1 {
+			t.Fatalf("shutdown: %v %+v", err, db)
+		}
+	})
+}
+
+type blockedStore struct{ testStore }
+
+func (s *blockedStore) Write(ctx context.Context, _ domain.Batch) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestShutdownDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := new(blockedStore)
+		src := testSource{"sys_metrics", func(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
+			<-ctx.Done()
+			return emit(domain.Event{System: &domain.SystemPoint{AtMS: time.Now().UnixMilli()}})
+		}}
+		e := New(db, []domain.Collector{src})
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if err := e.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("shutdown: %v", err)
+		}
+		synctest.Wait()
+		if db.closed != 1 {
+			t.Fatalf("closed %d times", db.closed)
+		}
+	})
+}
+
+func TestRetentionIdleOpsAndCollectorRestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := new(testStore)
+		var runs atomic.Int32
+		flaky := testSource{"sys_metrics", func(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
+			n := runs.Add(1)
+			if n == 1 {
+				return errors.New("boom")
+			}
+			_ = emit(domain.Event{Status: &domain.Status{Capability: "system", State: domain.Active}})
+			<-ctx.Done()
+			return nil
+		}}
+		e := New(db, []domain.Collector{flaky})
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		initSnap := latest(t, e)
+		if initSnap.IdleMinutes != 5 || initSnap.RetentionDays != 365 || len(db.prunes) != 1 {
+			t.Fatalf("defaults: idle=%d ret=%d prunes=%d", initSnap.IdleMinutes, initSnap.RetentionDays, len(db.prunes))
+		}
+
+		// Clamp idle and reduce retention triggers immediate prune.
+		e.SetIdleMinutes(120)
+		e.SetRetentionDays(30)
+		snap := latest(t, e)
+		if snap.IdleMinutes != 60 || snap.RetentionDays != 30 || len(db.prunes) != 2 {
+			t.Fatalf("updated prefs: idle=%d ret=%d prunes=%d", snap.IdleMinutes, snap.RetentionDays, len(db.prunes))
+		}
+
+		// RetentionDays=0 keeps forever (no prune).
+		e.SetRetentionDays(0)
+		snap = latest(t, e)
+		if snap.RetentionDays != 0 || len(db.prunes) != 2 {
+			t.Fatalf("keep forever: ret=%d prunes=%d", snap.RetentionDays, len(db.prunes))
+		}
+
+		// Stats, Export, Clear route cleanly through engine.
+		st, err := e.Stats(t.Context())
+		if err != nil || st.SizeBytes != 4096 {
+			t.Fatalf("stats: %+v %v", st, err)
+		}
+		if err := e.Export(t.Context(), domain.Window{}, "json", "/tmp/x.json"); err != nil || len(db.exports) != 1 {
+			t.Fatalf("export: %v %v", err, db.exports)
+		}
+		if err := e.Clear(t.Context(), "all"); err != nil || len(db.clears) != 1 || db.clears[0] != "all" {
+			t.Fatalf("clear: %v %v", err, db.clears)
+		}
+
+		// Failed collector restarts after 5s backoff and clears error status on recovery.
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if runs.Load() != 2 {
+			t.Fatalf("expected collector restart after 5s backoff, runs=%d", runs.Load())
+		}
+		if err := e.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	})
+}

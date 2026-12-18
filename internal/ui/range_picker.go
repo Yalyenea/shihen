@@ -1,0 +1,329 @@
+package ui
+
+import (
+	"math"
+	"time"
+
+	"shihen/internal/domain"
+	"shihen/internal/locales"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+type rangePreset struct {
+	Range domain.Range
+	Label string
+}
+
+func rangePresets() []rangePreset {
+	return []rangePreset{
+		{Range: domain.Today, Label: locales.DayOne()},
+		{Range: domain.Days3, Label: locales.DaysThree()},
+		{Range: domain.Days7, Label: locales.WeekOne()},
+		{Range: domain.Days14, Label: locales.WeeksTwo()},
+		{Range: domain.Days30, Label: locales.DaysThirty()},
+		{Range: domain.Days90, Label: locales.DaysNinety()},
+	}
+}
+
+var icoChevronDown = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.25L8 9.75l3.5-3.5"/></svg>`))
+
+func localDayStart(t time.Time) time.Time {
+	lt := t.Local()
+	return time.Date(lt.Year(), lt.Month(), lt.Day(), 0, 0, 0, 0, time.Local)
+}
+
+func daySpanCount(start, end time.Time) int {
+	return max(int(math.Round(end.Sub(start).Hours()/24)), 1)
+}
+
+func presetForDays(days int) (domain.Range, bool) {
+	for _, p := range rangePresets() {
+		if int(p.Range) == days {
+			return p.Range, true
+		}
+	}
+	return 0, false
+}
+
+func yesterdayBounds(now time.Time) (int64, int64) {
+	today := localDayStart(now)
+	return today.AddDate(0, 0, -1).UnixMilli(), today.UnixMilli()
+}
+
+func thisMonthBounds(now time.Time) (int64, int64) {
+	today := localDayStart(now)
+	monthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.Local)
+	return monthStart.UnixMilli(), today.AddDate(0, 0, 1).UnixMilli()
+}
+
+func isCustomBounds(st *appState, fromMS, toMS int64) bool {
+	return st.selectedRange.Get() == domain.Custom &&
+		st.customFromMS.Get() == fromMS &&
+		st.customToMS.Get() == toMS
+}
+
+func canStepForward(st *appState) bool {
+	if st.selectedRange.Get() != domain.Custom {
+		return false
+	}
+	to := st.customToMS.Get()
+	if to <= 0 {
+		return false
+	}
+	tomorrow := localDayStart(time.Now()).AddDate(0, 0, 1).UnixMilli()
+	return to < tomorrow
+}
+
+func stepRange(st *appState, dir int) {
+	now := time.Now()
+	today := localDayStart(now)
+	tomorrow := today.AddDate(0, 0, 1)
+
+	var start, end time.Time
+	var days int
+	if st.selectedRange.Peek() == domain.Custom {
+		fromMS := st.customFromMS.Peek()
+		toMS := st.customToMS.Peek()
+		if fromMS > 0 && toMS > fromMS {
+			start = localDayStart(time.UnixMilli(fromMS))
+			end = localDayStart(time.UnixMilli(toMS-1)).AddDate(0, 0, 1)
+			days = daySpanCount(start, end)
+		}
+	}
+	if days == 0 {
+		r := int(st.selectedRange.Peek())
+		if r <= 0 {
+			r = 1
+		}
+		days = r
+		end = tomorrow
+		start = today.AddDate(0, 0, 1-days)
+	}
+
+	if dir < 0 {
+		newEnd := start
+		newStart := start.AddDate(0, 0, -days)
+		st.selectCustom(newStart.UnixMilli(), newEnd.UnixMilli())
+		return
+	}
+
+	if !end.Before(tomorrow) {
+		return
+	}
+	newStart := end
+	newEnd := end.AddDate(0, 0, days)
+	if !newEnd.Before(tomorrow) {
+		if preset, ok := presetForDays(days); ok {
+			st.selectPreset(preset)
+			return
+		}
+		newEnd = tomorrow
+		newStart = tomorrow.AddDate(0, 0, -days)
+	}
+	st.selectCustom(newStart.UnixMilli(), newEnd.UnixMilli())
+}
+
+// rangePicker renders compact ‹/› period-stepping controls beside a borderless dropdown trigger
+// with quick presets (including 昨天 and 本月) and a custom date-range calendar popover.
+func rangePicker(st *appState) {
+	open := ui.NewSignal(false)
+	customMode := ui.NewSignal(false)
+	calRange := ui.NewSignal(ui.DateRange{})
+
+	var trigger ui.Element
+	ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+		ui.Box().Style(
+			s.Width(24),
+			s.Height(26),
+			s.Radius(7),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.TextColor(colMuted),
+			s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(colHover), s.TextColor(colInk)),
+		).Label(locales.PreviousPeriod()).Tooltip(locales.PreviousPeriod()).OnClick(func() {
+			open.Set(false)
+			stepRange(st, -1)
+		}).Children(func() {
+			ui.Text("‹").Style(s.FontSize(14), s.FontWeight(s.Medium), s.NoWrap(true))
+		})
+
+		trigger = ui.Row().Style(
+			s.Padding(5, 10),
+			s.Radius(8),
+			s.Gap(5),
+			s.Align(s.Center),
+			s.TextColor(colMuted),
+			s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(colHover), s.TextColor(colInk)),
+			s.When(open, s.Background(colActiveBg), s.TextColor(colInk)),
+		).Label(locales.DateRange()).OnClick(func() {
+			next := !open.Peek()
+			if next {
+				customMode.Set(false)
+			}
+			open.Set(next)
+		}).Children(func() {
+			ui.Text(st.rangeLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.NoWrap(true))
+			ui.Icon(icoChevronDown).Style(s.Width(13), s.Height(13))
+		})
+
+		ui.Box().Style(
+			s.Width(24),
+			s.Height(26),
+			s.Radius(7),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Dynamic(func() s.Attr {
+				if canStepForward(st) {
+					return s.Of(
+						s.TextColor(colMuted),
+						s.Cursor(s.CursorPointer),
+						s.Hover(s.Background(colHover), s.TextColor(colInk)),
+					)
+				}
+				return s.TextColor(colBarIdle)
+			}),
+		).Label(locales.NextPeriod()).Tooltip(locales.NextPeriod()).OnClick(func() {
+			open.Set(false)
+			stepRange(st, 1)
+		}).Children(func() {
+			ui.Text("›").Style(s.FontSize(14), s.FontWeight(s.Medium), s.NoWrap(true))
+		})
+	})
+
+	ui.Popover(trigger, open, func(panel ui.Element) {
+		panel.Style(
+			s.Background(colCanvas),
+			s.BorderWidth(0),
+			s.Radius(12),
+			s.Padding(6),
+			s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.14)}),
+		)
+
+		ui.Show(customMode, func() {
+			// Custom date range calendar view.
+			ui.Column().Style(s.Padding(6), s.Gap(10)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(locales.Back()).Style(
+						s.FontSize(12),
+						s.FontWeight(s.Medium),
+						s.TextColor(colMuted),
+						s.Padding(3, 6),
+						s.Radius(6),
+						s.Cursor(s.CursorPointer),
+						s.Hover(s.Background(colHover), s.TextColor(colInk)),
+					).OnClick(func() { customMode.Set(false) })
+					ui.Spacer()
+					ui.Text(locales.CustomPeriod()).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(colInk))
+					ui.Spacer()
+				})
+
+				ui.RangeCalendar(calRange).OnChoose(func(dr ui.DateRange) {
+					if dr.IsZero() {
+						return
+					}
+					loc := time.Local
+					start := time.Date(dr.Start.Year(), dr.Start.Month(), dr.Start.Day(), 0, 0, 0, 0, loc)
+					end := time.Date(dr.End.Year(), dr.End.Month(), dr.End.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1)
+					st.selectCustom(start.UnixMilli(), end.UnixMilli())
+					open.Set(false)
+					customMode.Set(false)
+				}).Label(locales.CustomRange())
+			})
+		}, func() {
+			menuRow := func(label string, active func() bool, onClick func()) {
+				ui.Row().Style(
+					s.Width(s.Fill),
+					s.Padding(7, 10),
+					s.Radius(8),
+					s.Align(s.Center),
+					s.TextColor(colMuted),
+					s.Cursor(s.CursorPointer),
+					s.Hover(s.Background(colHover), s.TextColor(colInk)),
+					s.When(active, s.Background(colActiveBg), s.TextColor(colInk), s.FontWeight(s.Semibold)),
+				).Label(label).OnClick(onClick).Children(func() {
+					ui.Text(label).Style(s.FontSize(12), s.NoWrap(true), s.Grow(1))
+				})
+			}
+
+			// Preset dropdown menu.
+			ui.Column().Style(s.Width(144), s.Gap(2)).Children(func() {
+				menuRow(locales.DayOne(), func() bool { return st.selectedRange.Get() == domain.Today }, func() {
+					st.selectPreset(domain.Today)
+					open.Set(false)
+				})
+				menuRow(locales.Yesterday(), func() bool {
+					f, t := yesterdayBounds(time.Now())
+					return isCustomBounds(st, f, t)
+				}, func() {
+					f, t := yesterdayBounds(time.Now())
+					st.selectCustom(f, t)
+					open.Set(false)
+				})
+				for _, p := range rangePresets()[1:4] {
+					pr := p
+					menuRow(pr.Label, func() bool { return st.selectedRange.Get() == pr.Range }, func() {
+						st.selectPreset(pr.Range)
+						open.Set(false)
+					})
+				}
+				menuRow(locales.ThisMonth(), func() bool {
+					f, t := thisMonthBounds(time.Now())
+					return isCustomBounds(st, f, t)
+				}, func() {
+					f, t := thisMonthBounds(time.Now())
+					st.selectCustom(f, t)
+					open.Set(false)
+				})
+				for _, p := range rangePresets()[4:] {
+					pr := p
+					menuRow(pr.Label, func() bool { return st.selectedRange.Get() == pr.Range }, func() {
+						st.selectPreset(pr.Range)
+						open.Set(false)
+					})
+				}
+
+				ui.Row().Style(
+					s.Width(s.Fill),
+					s.Padding(7, 10),
+					s.Radius(8),
+					s.Align(s.Center),
+					s.TextColor(colMuted),
+					s.Cursor(s.CursorPointer),
+					s.Hover(s.Background(colHover), s.TextColor(colInk)),
+					s.When(func() bool {
+						if st.selectedRange.Get() != domain.Custom {
+							return false
+						}
+						now := time.Now()
+						yf, yt := yesterdayBounds(now)
+						mf, mt := thisMonthBounds(now)
+						return !isCustomBounds(st, yf, yt) && !isCustomBounds(st, mf, mt)
+					}, s.Background(colActiveBg), s.TextColor(colInk), s.FontWeight(s.Semibold)),
+				).Label(locales.MoreRanges()).OnClick(func() {
+					now := time.Now()
+					if st.selectedRange.Peek() == domain.Custom {
+						fromMS := st.customFromMS.Peek()
+						toMS := st.customToMS.Peek()
+						if fromMS > 0 && toMS > fromMS {
+							calRange.Set(ui.DateRange{
+								Start: time.UnixMilli(fromMS).Local(),
+								End:   time.UnixMilli(toMS - 1).Local(),
+							})
+						}
+					}
+					if calRange.Peek().IsZero() {
+						calRange.Set(ui.DateRange{Start: now.AddDate(0, 0, -6), End: now})
+					}
+					customMode.Set(true)
+				}).Children(func() {
+					ui.Text(locales.More()).Style(s.FontSize(12), s.NoWrap(true), s.Grow(1))
+					ui.Text("›").Style(s.FontSize(13), s.TextColor(colSubtle))
+				})
+			})
+		})
+	}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 6})
+}

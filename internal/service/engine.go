@@ -1,0 +1,595 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"shihen/internal/domain"
+)
+
+const (
+	flushInterval        = 15 * time.Second
+	defaultIdleMinutes   = 5
+	defaultRetentionDays = 365
+)
+
+var restartBackoffs = [...]time.Duration{5 * time.Second, 15 * time.Second, 30 * time.Second}
+
+var _ domain.Dashboard = (*Engine)(nil)
+
+type Engine struct {
+	store   domain.Store
+	sources []domain.Collector
+	updates chan *domain.Snapshot
+	changed chan struct{}
+	ops     chan func(*runner)
+	done    chan struct{}
+
+	mu            sync.Mutex
+	cancel, abort context.CancelFunc
+	started       bool
+	err           error
+	selected      domain.Range
+	customFromMS  int64
+	customToMS    int64
+	keyboard      bool
+	idleMinutes   int
+	retentionDays int
+}
+
+func New(store domain.Store, sources []domain.Collector) *Engine {
+	return &Engine{
+		store: store, sources: slices.Clone(sources),
+		updates:       make(chan *domain.Snapshot, 1),
+		changed:       make(chan struct{}, 1),
+		ops:           make(chan func(*runner)),
+		done:          make(chan struct{}),
+		selected:      domain.Today,
+		idleMinutes:   defaultIdleMinutes,
+		retentionDays: defaultRetentionDays,
+	}
+}
+
+func (e *Engine) Updates() <-chan *domain.Snapshot { return e.updates }
+
+func (e *Engine) notify() {
+	select {
+	case e.changed <- struct{}{}:
+	default:
+	}
+}
+
+func (e *Engine) Select(r domain.Range) {
+	if r <= 0 {
+		r = domain.Today
+	}
+	e.mu.Lock()
+	e.selected = r
+	e.customFromMS = 0
+	e.customToMS = 0
+	e.mu.Unlock()
+	e.notify()
+}
+
+func (e *Engine) SelectCustom(fromMS, toMS int64) {
+	if toMS <= fromMS {
+		return
+	}
+	e.mu.Lock()
+	e.selected = domain.Custom
+	e.customFromMS = fromMS
+	e.customToMS = toMS
+	e.mu.Unlock()
+	e.notify()
+}
+
+func (e *Engine) SetKeyboard(enabled bool) {
+	e.mu.Lock()
+	e.keyboard = enabled
+	e.mu.Unlock()
+	e.notify()
+}
+
+func (e *Engine) SetIdleMinutes(minutes int) {
+	if minutes < 1 {
+		minutes = 1
+	} else if minutes > 60 {
+		minutes = 60
+	}
+	e.mu.Lock()
+	e.idleMinutes = minutes
+	e.mu.Unlock()
+	e.notify()
+}
+
+func (e *Engine) SetRetentionDays(days int) {
+	if days <= 0 {
+		days = 0
+	} else if days < 7 {
+		days = 7
+	} else if days > 3650 {
+		days = 3650
+	}
+	e.mu.Lock()
+	e.retentionDays = days
+	e.mu.Unlock()
+	e.notify()
+}
+
+func (e *Engine) runOp(ctx context.Context, fn func(*runner)) error {
+	done := make(chan struct{})
+	wrapped := func(r *runner) {
+		defer close(done)
+		fn(r)
+	}
+	select {
+	case e.ops <- wrapped:
+	case <-e.done:
+		return errors.New("engine closed")
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-done:
+		return nil
+	case <-e.done:
+		return errors.New("engine closed")
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (e *Engine) Stats(ctx context.Context) (domain.DBStats, error) {
+	var (
+		st  domain.DBStats
+		err error
+	)
+	if opErr := e.runOp(ctx, func(r *runner) {
+		st, err = r.store.Stats(ctx)
+	}); opErr != nil {
+		return domain.DBStats{}, opErr
+	}
+	return st, err
+}
+
+func (e *Engine) Clear(ctx context.Context, scope string) error {
+	var err error
+	if opErr := e.runOp(ctx, func(r *runner) {
+		if clearErr := r.store.Clear(ctx, scope); clearErr != nil {
+			err = clearErr
+			return
+		}
+		r.clearMemory(scope)
+		r.refresh(ctx)
+		r.publish()
+	}); opErr != nil {
+		return opErr
+	}
+	return err
+}
+
+func (e *Engine) Export(ctx context.Context, w domain.Window, format, path string) error {
+	var err error
+	if opErr := e.runOp(ctx, func(r *runner) {
+		if w.ToMS <= w.FromMS {
+			w = window(time.Now(), r.Selected, r.CustomFromMS, r.CustomToMS)
+		} else if w.Location == nil {
+			w.Location = time.Local
+		}
+		err = r.store.Export(ctx, w, format, path)
+	}); opErr != nil {
+		return opErr
+	}
+	return err
+}
+
+func (e *Engine) Start(parent context.Context) error {
+	e.mu.Lock()
+	if e.started {
+		e.mu.Unlock()
+		return errors.New("engine already started or closed")
+	}
+	e.started = true
+	ctx, cancel := context.WithCancel(parent)
+	// An in-flight commit and final emissions must survive producer cancellation.
+	ioCtx, abort := context.WithCancel(context.WithoutCancel(parent))
+	e.cancel, e.abort = cancel, abort
+	e.mu.Unlock()
+
+	r := &runner{Engine: e, events: make(chan message, 128), ioCtx: ioCtx}
+	if err := r.initialize(ctx); err != nil {
+		e.finish(err)
+		return e.err
+	}
+	go func() { e.finish(r.run(ctx)) }()
+	return nil
+}
+
+func (e *Engine) finish(err error) {
+	if e.cancel != nil {
+		e.cancel()
+		e.abort()
+	}
+	e.err = errors.Join(err, e.store.Close())
+	e.mu.Lock()
+	close(e.updates)
+	close(e.done)
+	e.mu.Unlock()
+}
+
+func (e *Engine) Shutdown(ctx context.Context) error {
+	e.mu.Lock()
+	select {
+	case <-e.done:
+		e.mu.Unlock()
+		return e.err
+	default:
+	}
+	if !e.started {
+		e.started = true
+		go e.finish(nil)
+	}
+	if e.cancel != nil {
+		e.cancel()
+	}
+	e.mu.Unlock()
+	select {
+	case <-e.done:
+		return e.err
+	case <-ctx.Done():
+		if e.abort != nil {
+			e.abort()
+		}
+		return ctx.Err()
+	}
+}
+
+type message struct {
+	source           string
+	event            domain.Event
+	exited, canceled bool
+	err              error
+}
+
+type runner struct {
+	*Engine
+	aggregate
+	ioCtx      context.Context
+	events     chan message
+	active     int
+	keys       domain.Collector
+	stopKeys   context.CancelFunc
+	byID       map[string]domain.Collector
+	resume     map[string][]domain.Cursor
+	restarts   map[string]int
+	retryAt    map[string]time.Time
+	dayStartMS int64
+	dirty      bool
+}
+
+func cutoffFor(now time.Time, retentionDays int) int64 {
+	if retentionDays <= 0 {
+		return 0
+	}
+	return dayStart(now).AddDate(0, 0, -(retentionDays - 1)).UnixMilli()
+}
+
+func (r *runner) initialize(ctx context.Context) error {
+	r.mu.Lock()
+	r.IdleMinutes = r.idleMinutes
+	r.RetentionDays = r.retentionDays
+	r.mu.Unlock()
+
+	now := time.Now()
+	r.dayStartMS = dayStart(now).UnixMilli()
+	r.cutoff = cutoffFor(now, r.RetentionDays)
+	if r.cutoff > 0 {
+		if err := r.store.Prune(ctx, r.cutoff); err != nil {
+			return fmt.Errorf("prune: %w", err)
+		}
+	}
+	r.Selected = domain.Today
+	if err := r.read(ctx); err != nil {
+		return err
+	}
+	r.publish()
+	r.byID = make(map[string]domain.Collector, len(r.sources))
+	r.resume = make(map[string][]domain.Cursor, len(r.sources))
+	r.restarts = make(map[string]int)
+	r.retryAt = make(map[string]time.Time)
+	for _, c := range r.sources {
+		id := c.ID()
+		if _, ok := r.resume[id]; ok {
+			return fmt.Errorf("duplicate collector ID %q", id)
+		}
+		cursors, err := r.store.LoadCursors(ctx, id)
+		if err != nil {
+			return err
+		}
+		r.byID[id] = c
+		r.resume[id] = cursors
+		if id == "key_stats" {
+			r.keys = c
+		}
+	}
+	return ctx.Err()
+}
+
+func (r *runner) launch(ctx context.Context, c domain.Collector) {
+	id := c.ID()
+	r.active++
+	send := func(m message) error {
+		select {
+		case r.events <- m:
+			return nil
+		case <-r.ioCtx.Done():
+			return r.ioCtx.Err()
+		}
+	}
+	go func() {
+		err := c.Run(ctx, r.resume[id], func(ev domain.Event) error { return send(message{source: id, event: ev}) })
+		// Completion follows all of this producer's events, including its final delta.
+		_ = send(message{source: id, exited: true, canceled: ctx.Err() != nil, err: err})
+	}()
+}
+
+func (r *runner) controls(ctx context.Context) {
+	r.mu.Lock()
+	selected, cFrom, cTo, keys := r.selected, r.customFromMS, r.customToMS, r.keyboard
+	idleMin, retDays := r.idleMinutes, r.retentionDays
+	r.mu.Unlock()
+	r.IdleMinutes = idleMin
+	if retDays != r.RetentionDays {
+		prev := r.RetentionDays
+		r.RetentionDays = retDays
+		r.cutoff = cutoffFor(time.Now(), retDays)
+		if retDays > 0 && (prev == 0 || retDays < prev) {
+			if err := r.store.Prune(ctx, r.cutoff); err != nil {
+				r.report(domain.Status{Source: "storage", Capability: "prune", State: domain.Error, Detail: "prune_failed"})
+			}
+			r.refresh(ctx)
+		}
+	}
+	if keys != r.KeyboardEnabled {
+		r.KeyboardEnabled = keys
+		r.clearKeyboardStatus()
+		if !keys {
+			delete(r.retryAt, "key_stats")
+			delete(r.restarts, "key_stats")
+			if r.stopKeys != nil {
+				r.stopKeys()
+			}
+		}
+	}
+	if keys && r.stopKeys == nil {
+		if r.keys == nil {
+			r.report(domain.Status{Source: "key_stats", Capability: "keyboard", State: domain.Unsupported})
+		} else {
+			child, cancel := context.WithCancel(ctx)
+			r.stopKeys = cancel
+			r.launch(child, r.keys)
+		}
+	}
+	if selected != r.Selected || cFrom != r.CustomFromMS || cTo != r.CustomToMS {
+		r.Selected = selected
+		r.CustomFromMS = cFrom
+		r.CustomToMS = cTo
+		r.History = nil
+		r.refresh(ctx)
+	}
+}
+
+func (r *runner) clearMemory(scope string) {
+	clearApps := func() {
+		r.batch.Sessions = nil
+		r.session = domain.Session{}
+		r.Current = nil
+	}
+	clearSys := func() {
+		r.batch.System = nil
+		r.batch.AppResources = nil
+		r.Recent = nil
+		r.LiveApps = nil
+	}
+	switch scope {
+	case "apps":
+		clearApps()
+	case "keys":
+		r.batch.Keys = nil
+	case "system":
+		clearSys()
+	case "ai":
+		r.batch.AI = domain.AIPage{}
+	case "all":
+		clearApps()
+		r.batch.Keys = nil
+		clearSys()
+		r.batch.AI = domain.AIPage{}
+		r.LastCommitMS = 0
+	}
+}
+
+func (r *runner) accept(m message) {
+	if m.exited {
+		r.active--
+		if m.source == "key_stats" {
+			if r.stopKeys != nil {
+				r.stopKeys()
+				r.stopKeys = nil
+			}
+			if m.canceled && r.KeyboardEnabled {
+				r.notify()
+			}
+		}
+		if m.err != nil && !m.canceled {
+			r.report(domain.Status{Source: m.source, Capability: "collector", State: domain.Error, Detail: "collector_failed"})
+			if m.source != "key_stats" || r.KeyboardEnabled {
+				attempt := r.restarts[m.source]
+				delay := restartBackoffs[min(attempt, len(restartBackoffs)-1)]
+				r.restarts[m.source] = attempt + 1
+				r.retryAt[m.source] = time.Now().Add(delay)
+			}
+		}
+		return
+	}
+	if m.source == "key_stats" && !r.KeyboardEnabled && m.event.Status != nil {
+		return
+	}
+	if m.event.Status == nil || m.event.Status.State == domain.Active {
+		delete(r.restarts, m.source)
+		r.clearCollectorError(m.source)
+	}
+	r.ingest(m.source, m.event)
+}
+
+func (r *runner) run(ctx context.Context) error {
+	for _, c := range r.sources {
+		if c.ID() != "key_stats" {
+			r.launch(ctx, c)
+		}
+	}
+	r.controls(ctx)
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	next := time.Now().Add(flushInterval)
+	for {
+		periodic := false
+		push := false
+		select {
+		case <-ctx.Done():
+			return r.drain()
+		case op := <-r.ops:
+			op(r)
+		case <-r.changed:
+			r.controls(ctx)
+			push = true
+		case m := <-r.events:
+			r.accept(m)
+		case now := <-tick.C:
+			push = true
+			if r.LastCommitMS == 0 && now.After(r.last) {
+				// Include the first still-open session before the next app poll.
+				r.extend(now)
+			}
+			for id, at := range r.retryAt {
+				if now.Before(at) {
+					continue
+				}
+				delete(r.retryAt, id)
+				if id == "key_stats" {
+					if r.KeyboardEnabled && r.stopKeys == nil && r.keys != nil {
+						child, cancel := context.WithCancel(ctx)
+						r.stopKeys = cancel
+						r.launch(child, r.keys)
+					}
+					continue
+				}
+				if c := r.byID[id]; c != nil {
+					if cursors, err := r.store.LoadCursors(ctx, id); err == nil {
+						r.resume[id] = cursors
+					}
+					r.launch(ctx, c)
+				}
+			}
+			todayMS := dayStart(now).UnixMilli()
+			if todayMS != r.dayStartMS {
+				r.dayStartMS = todayMS
+				if r.RetentionDays > 0 {
+					cutoff := cutoffFor(now, r.RetentionDays)
+					if cutoff != r.cutoff {
+						if err := r.store.Prune(ctx, cutoff); err != nil {
+							r.report(domain.Status{Source: "storage", Capability: "prune", State: domain.Error, Detail: "prune_failed"})
+						} else {
+							r.cutoff = cutoff
+						}
+					}
+				}
+				r.dirty = true
+				periodic = true
+			}
+			if !now.Before(next) || (r.LastCommitMS == 0 && r.pending()) {
+				periodic = true
+			}
+		}
+		if periodic || len(r.batch.AI.Usage) >= 256 {
+			first := r.LastCommitMS == 0
+			if err := r.commit(); err != nil {
+				r.report(domain.Status{Source: "storage", Capability: "write", State: domain.Error, Detail: "commit_failed"})
+				r.publish()
+				return err
+			}
+			if periodic || first {
+				next = time.Now().Add(flushInterval)
+				if r.dirty {
+					r.refresh(ctx)
+				}
+				push = true
+			}
+		}
+		if push {
+			r.publish()
+		}
+	}
+}
+
+func (r *runner) drain() error {
+	stopped := time.Now()
+	for r.active > 0 {
+		select {
+		case m := <-r.events:
+			r.accept(m)
+		case <-r.ioCtx.Done():
+			return r.ioCtx.Err()
+		}
+	}
+	r.extend(stopped)
+	return r.commit()
+}
+
+func (r *runner) commit() error {
+	if !r.pending() {
+		return nil
+	}
+	if err := r.store.Write(r.ioCtx, r.batch); err != nil {
+		return fmt.Errorf("commit telemetry: %w", err)
+	}
+	r.batch = domain.Batch{}
+	r.LastCommitMS = time.Now().UnixMilli()
+	r.dirty = true
+	return nil
+}
+
+func (r *runner) read(ctx context.Context) error {
+	h, err := r.store.Read(ctx, window(time.Now(), r.Selected, r.CustomFromMS, r.CustomToMS))
+	if err != nil {
+		return fmt.Errorf("read dashboard: %w", err)
+	}
+	r.History = &h
+	r.dirty = false
+	return nil
+}
+
+func (r *runner) refresh(ctx context.Context) {
+	s := domain.Status{Source: "storage", Capability: "read", State: domain.Active}
+	if err := r.read(ctx); err != nil {
+		r.dirty = true
+		s.State = domain.Error
+		s.Detail = "read_failed"
+	}
+	r.report(s)
+}
+
+func (r *runner) publish() {
+	r.AsOfMS = time.Now().UnixMilli()
+	r.trimRecent(r.AsOfMS)
+	frame := cloneSnapshot(r.Snapshot)
+	select {
+	case <-r.updates:
+	default:
+	}
+	r.updates <- frame
+}

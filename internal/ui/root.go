@@ -1,0 +1,255 @@
+package ui
+
+import (
+	"shihen/internal/domain"
+	"shihen/internal/locales"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// Boot wraps Root with a quiet startup/error view so the window opens immediately.
+// If sharedSnap is non-nil, updates written to sharedSnap are also visible to the menubar flyout.
+func Boot(
+	dash *ui.Signal[domain.Dashboard],
+	sharedSnap *ui.Signal[*domain.Snapshot],
+	errMsg *ui.Signal[string],
+	initialTray TrayConfig,
+	onSnapshot func(*domain.Snapshot),
+	onTrayChange func(TrayConfig),
+	host HostActions,
+) func() {
+	state := newWindowState(sharedSnap, initialTray, onTrayChange, host)
+	return func() {
+		c := ui.Current()
+		light, dark := makeThemes()
+		c.SetThemes(light, dark)
+		c.Root().Style(s.Background(colCanvas))
+
+		ui.Dynamic(func() {
+			if msg := errMsg.Get(); msg != "" {
+				ui.Column().Style(
+					s.Width(s.Fill),
+					s.Height(s.Fill),
+					s.Align(s.Center),
+					s.Justify(s.Center),
+					s.Gap(8),
+					s.Padding(32),
+				).Children(func() {
+					ui.Text(locales.FailedStartup()).Style(stSecTitle)
+					ui.Text(msg).Style(stMuted)
+				})
+				return
+			}
+			d := dash.Get()
+			if d == nil {
+				ui.Column().Style(
+					s.Width(s.Fill),
+					s.Height(s.Fill),
+					s.Align(s.Center),
+					s.Justify(s.Center),
+				).Children(func() {
+					ui.Text("Shihen").Style(stSecTitle, s.FontSize(18))
+				})
+				return
+			}
+			mountDashboard(c, d, state, onSnapshot, host)
+		})
+	}
+}
+
+// Root returns the MyGo native view function bound to Dashboard.
+func Root(dash domain.Dashboard) func() {
+	return RootWithHost(dash, HostActions{})
+}
+
+// RootWithHost returns the MyGo native view function with custom host actions (used by tests).
+func RootWithHost(dash domain.Dashboard, host HostActions) func() {
+	state := newWindowState(nil, DefaultTrayConfig(), nil, host)
+	return func() {
+		c := ui.Current()
+		light, dark := makeThemes()
+		c.SetThemes(light, dark)
+		c.Root().Style(s.Background(colCanvas))
+		mountDashboard(c, dash, state, nil, host)
+	}
+}
+
+func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, onSnapshot func(*domain.Snapshot), host HostActions) {
+	st := &appState{windowState: state, dash: dash, host: host}
+	st.startBridge(c, onSnapshot)
+
+	if st.host.NavSignal != nil {
+		ui.Effect(func() {
+			if target := st.host.NavSignal.Get(); target != "" {
+				st.page.Set(target)
+				st.host.NavSignal.Set("")
+			}
+		})
+	}
+
+	ui.Shortcut(ui.Cmd, ui.Key1, func() { st.page.Set(PageOverview) })
+	ui.Shortcut(ui.Cmd, ui.Key2, func() { st.page.Set(PageSystem) })
+	ui.Shortcut(ui.Cmd, ui.Key3, func() { st.page.Set(PageApps) })
+	ui.Shortcut(ui.Cmd, ui.Key4, func() { st.page.Set(PageKeys) })
+	ui.Shortcut(ui.Cmd, ui.Key5, func() { st.page.Set(PageAI) })
+	ui.Shortcut(ui.Cmd, ui.Key6, func() { st.page.Set(PageSettings) })
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() { st.page.Set(PageSettings) })
+	ui.Shortcut(ui.Cmd, ui.KeyB, func() { st.toggleSidebar() })
+
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		renderTopBar(st)
+
+		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+			ui.Show(st.sidebarOpen, func() {
+				renderSidebar(st)
+			})
+			renderMainCanvas(st)
+		})
+	})
+}
+
+// renderTopBar keeps the sidebar toggle beside traffic lights (never persistently highlighted),
+// centers the top-bar navigation tabs geometrically across the full window width,
+// and surfaces a quiet 6px health dot on the right only when a collector needs attention.
+func renderTopBar(st *appState) {
+	bar := ui.Current().TitleBar()
+
+	ui.Box().DragWindow().Style(s.Dynamic(func() s.Attr {
+		b := bar.Get()
+		h := max(b.Height, float32(52))
+		return s.Of(
+			s.Width(s.Fill),
+			s.Height(h),
+			s.NoShrink(true),
+			s.Columns(s.Tracks(s.Fr(1), s.FitContent(), s.Fr(1))),
+			s.Align(s.Center),
+		)
+	})).Children(func() {
+		// Left track: sidebar toggle beside macOS traffic lights (neutral resting state, hover-only).
+		ui.Row().Style(s.Dynamic(func() s.Attr {
+			b := bar.Get()
+			left := b.Left + 14
+			if b.Left == 0 {
+				left = 20
+			}
+			return s.Of(s.Width(s.Fill), s.Padding(0, 0, 0, left), s.Align(s.Center))
+		})).Children(func() {
+			ui.Box().Style(stIconBtn).Label(locales.ToggleSidebar()).Tooltip(locales.SidebarShortcut()).OnClick(func() {
+				st.toggleSidebar()
+			}).Children(func() {
+				ui.Icon(icoSidebar).Style(s.Width(17), s.Height(17))
+			})
+		})
+
+		// Center track: geometrically centered pure-text nav tabs when sidebar is collapsed.
+		ui.Box().Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Show(func() bool { return !st.sidebarOpen.Get() }, func() {
+				ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+					for _, item := range navItems() {
+						id := item.ID
+						ui.Text(item.Label).Style(
+							stTopTab,
+							s.When(func() bool { return st.page.Get() == id }, stTopTabActive),
+						).Label(item.Label).Tooltip(item.Label + "  " + item.Shortcut).OnClick(func() {
+							st.page.Set(id)
+						})
+					}
+				})
+			})
+		})
+
+		// Right track: balances the left track and shows a subtle 6px health dot if any collector needs attention.
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 18, 0, 0), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+			ui.Dynamic(func() {
+				issue := firstHealthIssue(st.snap.Get())
+				if issue == nil {
+					return
+				}
+				dotCol := colAmber
+				tip := locales.PermissionHint()
+				if issue.State == domain.Error {
+					dotCol = colRose
+					tip = locales.CollectorHint()
+				} else if issue.Permission != "" {
+					tip = locales.MissingPermission(permissionName(issue.Permission))
+				}
+				ui.Box().Style(
+					s.Width(28),
+					s.Height(28),
+					s.Radius(8),
+					s.Align(s.Center),
+					s.Justify(s.Center),
+					s.Cursor(s.CursorPointer),
+					s.Hover(s.Background(colHover)),
+				).Label(locales.HealthAlert()).Tooltip(tip).OnClick(func() {
+					st.page.Set(PageSettings)
+				}).Children(func() {
+					ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(dotCol))
+				})
+			})
+		})
+	})
+}
+
+func sidebarWidth(width float32) float32 {
+	if width < 960 {
+		return 144
+	}
+	return 196
+}
+
+func renderSidebar(st *appState) {
+	size := ui.Current().Size()
+	ui.Column().Style(
+		s.Dynamic(func() s.Attr { return s.Width(sidebarWidth(size.Get().Width)) }),
+		s.NoShrink(true),
+		s.Height(s.Fill),
+		s.Padding(12, 12, 24, 18),
+		s.Gap(4),
+	).Children(func() {
+		for _, item := range navItems() {
+			id := item.ID
+			ui.Row().Style(
+				stSideRow,
+				s.When(func() bool { return st.page.Get() == id }, stSideRowActive),
+			).Label(item.Label).Tooltip(item.Label + "  " + item.Shortcut).OnClick(func() {
+				st.page.Set(id)
+			}).Children(func() {
+				ui.Icon(item.Icon).Style(s.Width(16), s.Height(16), s.NoShrink(true))
+				ui.Text(item.Label).Style(s.FontSize(13), s.NoWrap(true), s.Grow(1))
+			})
+		}
+	})
+}
+
+func renderMainCanvas(st *appState) {
+	size := ui.Current().Size()
+	ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
+		ui.DynamicOn(st.page.Get, func(p string) {
+			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				ui.Box().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr {
+					if size.Get().Width < 960 && st.sidebarOpen.Get() {
+						return s.Padding(16, 20, 32, 20)
+					}
+					return s.Padding(16, 36, 36, 36)
+				})).Children(func() {
+					switch p {
+					case PageSystem:
+						viewSystem(st)
+					case PageApps:
+						viewApps(st)
+					case PageKeys:
+						viewKeys(st)
+					case PageAI:
+						viewAI(st)
+					case PageSettings:
+						viewSettings(st)
+					default:
+						viewOverview(st)
+					}
+				})
+			})
+		})
+	})
+}

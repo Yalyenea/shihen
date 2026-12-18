@@ -1,0 +1,11 @@
+{
+  "name": "Shihen",
+  "identifier": "com.shihen.app",
+  "version": "0.1.0",
+  "main": "./cmd/shihen",
+  "out": ".tmp/dist",
+  "i18n": {
+    "dir": "internal/locales",
+    "source": "zh-Hans"
+  }
+}

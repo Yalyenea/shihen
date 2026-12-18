@@ -1,0 +1,254 @@
+package service
+
+import (
+	"crypto/rand"
+	"maps"
+	"slices"
+	"time"
+
+	"shihen/internal/domain"
+)
+
+const (
+	maxGap     = 5 * time.Second
+	idleAfter  = 5 * time.Minute
+	recentSpan = 120 * time.Second
+)
+
+// Only the engine loop mutates this state. A session keeps its ID across flushes.
+type aggregate struct {
+	domain.Snapshot
+	batch   domain.Batch
+	session domain.Session
+	last    time.Time
+	cutoff  int64
+}
+
+func (a *aggregate) ingest(source string, ev domain.Event) {
+	switch {
+	case ev.Status != nil:
+		s := *ev.Status
+		s.Source = source
+		a.report(s)
+		if source == "app_usage" && s.Capability == "foreground" && s.State != domain.Active {
+			a.Current = nil
+			a.session = domain.Session{}
+		}
+	case ev.Foreground != nil:
+		a.foreground(*ev.Foreground)
+	case ev.Keys != nil:
+		k := *ev.Keys
+		for i := range a.batch.Keys {
+			old := &a.batch.Keys[i]
+			if old.MinuteMS == k.MinuteMS {
+				old.ObservedMS += k.ObservedMS
+				old.Counts.Add(k.Counts)
+				for j, n := range k.Chords {
+					old.Chords[j] += n
+				}
+				if len(k.KeyCodes) > 0 {
+					if old.KeyCodes == nil {
+						old.KeyCodes = make(map[int]int64, len(k.KeyCodes))
+					}
+					for code, n := range k.KeyCodes {
+						old.KeyCodes[code] += n
+					}
+				}
+				if len(k.Combos) > 0 {
+					if old.Combos == nil {
+						old.Combos = make(map[string]int64, len(k.Combos))
+					}
+					for combo, n := range k.Combos {
+						old.Combos[combo] += n
+					}
+				}
+				return
+			}
+		}
+		k.KeyCodes = maps.Clone(k.KeyCodes)
+		k.Combos = maps.Clone(k.Combos)
+		a.batch.Keys = append(a.batch.Keys, k)
+	case ev.System != nil:
+		p := *ev.System
+		a.Recent = append(a.Recent, p)
+		a.trimRecent(p.AtMS)
+		points := a.batch.System
+		if n := len(points); n > 0 && points[n-1].AtMS/60000 == p.AtMS/60000 {
+			if points[n-1].AtMS <= p.AtMS {
+				points[n-1] = p
+			}
+		} else {
+			a.batch.System = append(points, p)
+		}
+	case ev.AppResources != nil:
+		a.appResources(*ev.AppResources)
+	case ev.AI != nil:
+		for _, u := range ev.AI.Usage {
+			if a.cutoff > 0 && u.AtMS < a.cutoff {
+				continue
+			}
+			u.Source = source
+			a.batch.AI.Usage = append(a.batch.AI.Usage, u)
+		}
+		for _, q := range ev.AI.Quotas {
+			q.Source = source
+			a.batch.AI.Quotas = append(a.batch.AI.Quotas, q)
+		}
+		for _, c := range ev.AI.Cursors {
+			c.Source = source
+			a.batch.AI.Cursors = append(a.batch.AI.Cursors, c)
+		}
+	}
+}
+
+func (a *aggregate) trimRecent(now int64) {
+	cutoff := now - recentSpan.Milliseconds()
+	for len(a.Recent) > 0 && a.Recent[0].AtMS <= cutoff {
+		a.Recent = a.Recent[1:]
+	}
+}
+
+func (a *aggregate) report(s domain.Status) {
+	if s.CheckedMS == 0 {
+		s.CheckedMS = time.Now().UnixMilli()
+	}
+	if s.State == domain.Active && s.LastOKMS == 0 {
+		s.LastOKMS = s.CheckedMS
+	}
+	for i, old := range a.Status {
+		if old.Source == s.Source && old.Capability == s.Capability {
+			if s.LastOKMS == 0 {
+				s.LastOKMS = old.LastOKMS
+			}
+			a.Status[i] = s
+			return
+		}
+	}
+	a.Status = append(a.Status, s)
+}
+
+func (a *aggregate) foreground(f domain.Foreground) {
+	a.extend(f.ObservedAt)
+	a.last = f.ObservedAt
+	a.Current = &f
+	idleLimit := time.Duration(a.IdleMinutes) * time.Minute
+	if idleLimit <= 0 {
+		idleLimit = idleAfter
+	}
+	kind := "active"
+	switch {
+	case f.IdleMS != nil && *f.IdleMS >= idleLimit.Milliseconds():
+		kind = "idle"
+	case f.AppID == "":
+		a.Current = nil
+		a.session = domain.Session{}
+		return
+	case f.IdleMS == nil:
+		kind = "unfiltered"
+	}
+	prev := a.session
+	same := prev.AppID != nil && *prev.AppID == f.AppID
+	if prev.Kind == kind && (kind == "idle" || same) {
+		return
+	}
+	a.session = domain.Session{SessionID: rand.Text(), Kind: kind, StartMS: f.ObservedAt.UnixMilli()}
+	if kind != "idle" {
+		a.session.AppID = new(f.AppID)
+		a.session.AppName = new(f.Name)
+		a.session.Switched = prev.AppID != nil && !same
+	}
+}
+
+// Charge elapsed time to the previous observation only while samples are continuous.
+func (a *aggregate) extend(at time.Time) {
+	if a.session.Kind == "" {
+		return
+	}
+	elapsed := at.Sub(a.last)
+	wall := at.UnixMilli() - a.last.UnixMilli()
+	if elapsed < 0 || elapsed > maxGap || wall < 0 || wall > maxGap.Milliseconds() {
+		a.session = domain.Session{}
+		return
+	}
+	if at.UnixMilli() <= a.session.StartMS {
+		return
+	}
+	a.session.EndMS = at.UnixMilli()
+	sessions := a.batch.Sessions
+	if n := len(sessions); n > 0 && sessions[n-1].SessionID == a.session.SessionID {
+		sessions[n-1] = a.session
+	} else {
+		a.batch.Sessions = append(sessions, a.session)
+	}
+}
+
+func (a *aggregate) appResources(f domain.AppResourceFrame) {
+	a.LiveApps = slices.Clone(f.Apps)
+	if f.IntervalMS <= 0 || len(f.Apps) == 0 {
+		return
+	}
+	minuteMS := time.UnixMilli(f.AtMS).Truncate(time.Minute).UnixMilli()
+	const minPersistMem = 16 << 20
+	for _, app := range f.Apps {
+		if app.AppID == "" {
+			continue
+		}
+		if app.CPUMS == 0 && app.GPUMS == 0 &&
+			app.DiskReadBytes == 0 && app.DiskWriteBytes == 0 &&
+			app.NetRxBytes == 0 && app.NetTxBytes == 0 &&
+			app.MemBytes < minPersistMem {
+			continue
+		}
+		merged := false
+		for i := range a.batch.AppResources {
+			old := &a.batch.AppResources[i]
+			if old.MinuteMS == minuteMS && old.AppID == app.AppID {
+				old.Name = app.Name
+				old.Samples++
+				old.ObservedMS += f.IntervalMS
+				old.CPUMS += app.CPUMS
+				old.GPUMS += app.GPUMS
+				old.MemBytesSum += app.MemBytes
+				old.MemBytesMax = max(old.MemBytesMax, app.MemBytes)
+				old.DiskReadBytes += app.DiskReadBytes
+				old.DiskWriteBytes += app.DiskWriteBytes
+				old.NetRxBytes += app.NetRxBytes
+				old.NetTxBytes += app.NetTxBytes
+				merged = true
+				break
+			}
+		}
+		if !merged {
+			a.batch.AppResources = append(a.batch.AppResources, domain.AppResourceMinute{
+				MinuteMS:       minuteMS,
+				AppID:          app.AppID,
+				Name:           app.Name,
+				Samples:        1,
+				ObservedMS:     f.IntervalMS,
+				CPUMS:          app.CPUMS,
+				GPUMS:          app.GPUMS,
+				MemBytesSum:    app.MemBytes,
+				MemBytesMax:    app.MemBytes,
+				DiskReadBytes:  app.DiskReadBytes,
+				DiskWriteBytes: app.DiskWriteBytes,
+				NetRxBytes:     app.NetRxBytes,
+				NetTxBytes:     app.NetTxBytes,
+			})
+		}
+	}
+}
+
+func (a *aggregate) pending() bool {
+	b := a.batch
+	return len(b.Sessions)+len(b.Keys)+len(b.System)+len(b.AppResources)+len(b.AI.Usage)+len(b.AI.Quotas)+len(b.AI.Cursors) > 0
+}
+
+func (a *aggregate) clearKeyboardStatus() {
+	a.Status = slices.DeleteFunc(a.Status, func(s domain.Status) bool { return s.Source == "key_stats" })
+}
+
+func (a *aggregate) clearCollectorError(source string) {
+	a.Status = slices.DeleteFunc(a.Status, func(s domain.Status) bool {
+		return s.Source == source && s.Capability == "collector" && s.State == domain.Error
+	})
+}

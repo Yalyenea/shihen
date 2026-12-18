@@ -1,0 +1,80 @@
+package collector
+
+import (
+	"context"
+	"sync/atomic"
+	"time"
+
+	"shihen/internal/domain"
+)
+
+type source struct {
+	id  string
+	run func(context.Context, []domain.Cursor, func(domain.Event) error) error
+}
+
+func (s source) ID() string { return s.id }
+func (s source) Run(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	return s.run(ctx, resume, emit)
+}
+
+type desktop struct {
+	paused atomic.Uint32
+}
+
+func New() []domain.Collector {
+	d := &desktop{}
+	return []domain.Collector{
+		source{"app_usage", d.runApp},
+		source{"key_stats", d.runKeys},
+		source{"sys_metrics", runSystem},
+		newAI("codex"), newAI("claude"), newOpenCode(),
+	}
+}
+
+func status(source, cap string, state domain.State) domain.Status {
+	return domain.Status{Source: source, Capability: cap, State: state}
+}
+
+type health map[string]domain.Status
+
+func (h health) report(emit func(domain.Event) error, s domain.Status) error {
+	prior := h[s.Capability]
+	s.CheckedMS = time.Now().UnixMilli()
+	s.LastOKMS = prior.LastOKMS
+	if s.State == domain.Active {
+		s.LastOKMS = s.CheckedMS
+	}
+	h[s.Capability] = s
+	if prior.State == s.State && prior.Detail == s.Detail {
+		return nil
+	}
+	return emit(domain.Event{Status: &s})
+}
+
+func waitStatus(ctx context.Context, emit func(domain.Event) error, s domain.Status) error {
+	if err := (health{}).report(emit, s); err != nil {
+		return err
+	}
+	<-ctx.Done()
+	return nil
+}
+
+func poll(ctx context.Context, interval time.Duration, sample func() error) error {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		if err := sample(); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+	}
+	return nil
+}

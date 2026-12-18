@@ -1,0 +1,711 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"log"
+	"math"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"shihen/internal/collector"
+	"shihen/internal/domain"
+	"shihen/internal/locales"
+	"shihen/internal/service"
+	"shihen/internal/storage"
+	shihenui "shihen/internal/ui"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/permissionflow"
+	"github.com/egoist/mygo/ui"
+)
+
+func main() {
+	if !mygo.App.IsPackaged() {
+		mygo.App.SetName("Shihen")
+	}
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+
+	bgFlag := slices.Contains(os.Args[1:], "--background")
+
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sigCh
+		mygo.App.Quit()
+	}()
+
+	var (
+		mu                  sync.Mutex
+		win                 *mygo.Window
+		tray                *mygo.Tray
+		flyout              *mygo.Window
+		flyoutSnap          *ui.Signal[*domain.Snapshot]
+		eng                 *service.Engine
+		dbPath              string
+		lastTrayKey         string
+		lastSnap            *domain.Snapshot
+		trayCfg             = shihenui.DefaultTrayConfig()
+		trayCfgPath         string
+		prefsPath           string
+		prefs               appPrefs
+		prefsLoaded         bool
+		bootDone            = make(chan struct{})
+		bootCtx, cancelBoot = context.WithCancel(context.Background())
+	)
+
+	dashSig := ui.NewSignalFunc[domain.Dashboard](nil, nil)
+
+	navSig := ui.NewSignalFunc[string]("", nil)
+	errSig := ui.NewSignal("")
+
+	savePrefsLocked := func() (string, appPrefs) {
+		return prefsPath, prefs
+	}
+
+	updatePrefs := func(fn func(*appPrefs)) {
+		mu.Lock()
+		fn(&prefs)
+		path, next := savePrefsLocked()
+		mu.Unlock()
+		if path != "" {
+			_ = saveAppPrefs(path, next)
+		}
+	}
+
+	showMain := func() {
+		mu.Lock()
+		w := win
+		fl := flyout
+		mu.Unlock()
+		if fl != nil {
+			fl.Close()
+		}
+		if w != nil {
+			w.Show()
+			w.Focus()
+		}
+		mygo.App.Focus()
+	}
+
+	navigateMain := func(page string) {
+		showMain()
+		mu.Lock()
+		w := win
+		mu.Unlock()
+		if page != "" && w != nil {
+			w.Update(func() {
+				navSig.Set(page)
+			})
+		}
+	}
+
+	toggleFlyout := func() {
+		mu.Lock()
+		fl := flyout
+		tr := tray
+		snap := lastSnap
+		mu.Unlock()
+		if fl != nil {
+			fl.Close()
+			return
+		}
+		if tr == nil {
+			showMain()
+			return
+		}
+		panelSnap := ui.NewSignalFunc[*domain.Snapshot](snap, nil)
+		panel := mygo.NewFlyout(mygo.FlyoutOptions{
+			Tray:       tr,
+			Placement:  mygo.PlacementBottom,
+			Gap:        4,
+			Width:      348,
+			Height:     460,
+			FitContent: true,
+			MinWidth:   348,
+			MaxWidth:   348,
+			MinHeight:  140,
+			MaxHeight:  580,
+			Focusable:  true,
+			Shadow:     true,
+			Popover:    true,
+			Content:    ui.View(shihenui.Flyout(panelSnap, showMain, navigateMain, mygo.App.Quit)),
+		})
+		mu.Lock()
+		flyout = panel
+		flyoutSnap = panelSnap
+		mu.Unlock()
+		panel.OnClosed(func() {
+			mu.Lock()
+			if flyout == panel {
+				flyout = nil
+				flyoutSnap = nil
+			}
+			mu.Unlock()
+		})
+	}
+
+	// Keep running quietly in the menu bar when the main window is hidden or flyout closes.
+	mygo.App.OnWindowAllClosed(func() {})
+
+	mygo.App.OnActivate(func(hasVisibleWindows bool) {
+		if !hasVisibleWindows {
+			showMain()
+		}
+	})
+
+	mygo.App.OnSecondInstance(func(_ []string, _ string) {
+		showMain()
+	})
+
+	mygo.App.WhenReady(func() {
+		if base, err := mygo.App.Path(mygo.PathUserData); err == nil {
+			dir := filepath.Join(base, "telemetry")
+			trayCfgPath = filepath.Join(dir, "tray.json")
+			trayCfg = shihenui.LoadTrayConfig(trayCfgPath)
+			prefsPath = filepath.Join(dir, "prefs.json")
+			prefs = loadAppPrefs(prefsPath)
+			dbPath = filepath.Join(dir, "shihen.db")
+		}
+		applyThemeSource(prefs.effectiveTheme())
+		appName := mygo.App.Name()
+		baseIcon := trayIconPNG()
+
+		tr, err := mygo.NewTray(mygo.TrayOptions{
+			Icon:            baseIcon,
+			IconIsTemplate:  runtime.GOOS == "darwin",
+			MonospacedTitle: true,
+			ToolTip:         appName,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "shihen: tray unavailable: %v\n", err)
+		} else {
+			mu.Lock()
+			tray = tr
+			mu.Unlock()
+
+			makeMenu := func() *mygo.Menu {
+				return mygo.NewMenu([]*mygo.MenuItem{
+					{Label: locales.OpenWindow(), Click: func(*mygo.MenuItem, *mygo.Window) { showMain() }},
+					{Label: locales.QuickView(), Click: func(*mygo.MenuItem, *mygo.Window) { toggleFlyout() }},
+					mygo.Separator(),
+					{Label: locales.SystemMonitor(), Click: func(*mygo.MenuItem, *mygo.Window) { navigateMain(shihenui.PageSystem) }},
+					{Label: locales.MenuSettings(), Click: func(*mygo.MenuItem, *mygo.Window) { navigateMain(shihenui.PageSettings) }},
+					mygo.Separator(),
+					{Label: locales.QuitApp(appName), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+				})
+			}
+			if runtime.GOOS == "linux" {
+				tr.SetMenu(makeMenu())
+				mygo.App.OnLocaleChanged(func(string) { tr.SetMenu(makeMenu()) })
+				tr.OnClick(toggleFlyout)
+			} else {
+				tr.OnClick(toggleFlyout)
+				tr.OnRightClick(func() {
+					mu.Lock()
+					fl := flyout
+					mu.Unlock()
+					if fl != nil {
+						fl.Close()
+					}
+					tr.SetMenu(makeMenu())
+					defer tr.SetMenu(nil)
+					tr.PopUpMenu()
+				})
+			}
+		}
+
+		applyTray := func(snap *domain.Snapshot, cfg shihenui.TrayConfig) {
+			if tr == nil || runtime.GOOS != "darwin" {
+				return
+			}
+			tip := shihenui.TrayTooltip(appName, snap)
+			tr.SetToolTip(tip)
+			tr.SetAccessibilityLabel(tip)
+			key := cfg.Style + "|" + shihenui.FormatTrayPreview(snap, cfg)
+			if snap == nil {
+				key = "init|" + cfg.Style
+			}
+			mu.Lock()
+			if key == lastTrayKey {
+				mu.Unlock()
+				return
+			}
+			lastTrayKey = key
+			mu.Unlock()
+
+			if cfg.Style == shihenui.TrayStyleIconOnly || !cfg.HasMetrics() || snap == nil {
+				_ = tr.SetIconSize(baseIcon, true, 16, 16)
+				tr.SetTitle("")
+				return
+			}
+			if cfg.Style == shihenui.TrayStyleStacked {
+				cols := shihenui.BuildTrayColumns(snap, cfg)
+				if pngData, w, h, ok := shihenui.RenderTrayStacked(cols); ok {
+					_ = tr.SetIconSize(pngData, true, w, h)
+					tr.SetTitle("")
+					return
+				}
+			}
+			// Compact single-line text mode: omit the circle icon so the menu bar stays tight.
+			title := shihenui.FormatTrayTitleWithConfig(snap, cfg)
+			if title == "" {
+				_ = tr.SetIconSize(baseIcon, true, 16, 16)
+				tr.SetTitle("")
+				return
+			}
+			_ = tr.SetIconSize(nil, true, 16, 16)
+			tr.SetTitle(title)
+		}
+
+		onSnapshot := func(snap *domain.Snapshot) {
+			mu.Lock()
+			lastSnap = snap
+			cfg := trayCfg
+			saveP := false
+			if prefsLoaded && prefsPath != "" {
+				if snap.KeyboardEnabled != prefs.KeyboardEnabled {
+					prefs.KeyboardEnabled = snap.KeyboardEnabled
+					saveP = true
+				}
+				if snap.IdleMinutes > 0 && snap.IdleMinutes != prefs.effectiveIdleMinutes() {
+					prefs.IdleMinutes = snap.IdleMinutes
+					saveP = true
+				}
+				if snap.IdleMinutes > 0 && snap.RetentionDays != prefs.effectiveRetentionDays() {
+					d := snap.RetentionDays
+					prefs.RetentionDays = &d
+					saveP = true
+				}
+			}
+			var nextP appPrefs
+			var pPath string
+			if saveP {
+				nextP = prefs
+				pPath = prefsPath
+			}
+			fl, panelSnap := flyout, flyoutSnap
+			mu.Unlock()
+			if saveP {
+				_ = saveAppPrefs(pPath, nextP)
+			}
+			applyTray(snap, cfg)
+			if fl != nil {
+				fl.Update(func() {
+					panelSnap.Set(snap)
+				})
+			}
+		}
+
+		onTrayChange := func(cfg shihenui.TrayConfig) {
+			mu.Lock()
+			trayCfg = cfg
+			snap := lastSnap
+			path := trayCfgPath
+			mu.Unlock()
+			if path != "" {
+				_ = shihenui.SaveTrayConfig(path, cfg)
+			}
+			applyTray(snap, cfg)
+		}
+
+		host := shihenui.HostActions{
+			ChosenLocale: mygo.App.ChosenLocale,
+			SetLocale:    mygo.App.SetLocale,
+			Theme:        prefs.effectiveTheme(),
+			SetTheme: func(mode string) {
+				applyThemeSource(mode)
+				updatePrefs(func(p *appPrefs) { p.Theme = mode })
+			},
+			AutostartSupported: autostartSupported() && !mygo.IsDev(),
+			Autostart:          autostartEnabled(),
+			SetAutostart:       setAutostart,
+			StartHidden:        prefs.StartHidden,
+			SetStartHidden: func(on bool) {
+				updatePrefs(func(p *appPrefs) { p.StartHidden = on })
+			},
+			SidebarOpen: prefs.SidebarOpen,
+			SetSidebarOpen: func(on bool) {
+				updatePrefs(func(p *appPrefs) { p.SidebarOpen = on })
+			},
+			RequestPermission: func(kind string) {
+				go requestPermission(bootCtx, kind)
+			},
+			OpenPermission: func(kind string) {
+				go guidePermission(bootCtx, kind)
+			},
+			ShowDBInFolder: func() {
+				mu.Lock()
+				p := dbPath
+				mu.Unlock()
+				if p != "" {
+					mygo.Shell.ShowItemInFolder(p)
+				}
+			},
+			ExportData: func(format string, winRange domain.Window) (string, error) {
+				mu.Lock()
+				engine := eng
+				w := win
+				mu.Unlock()
+				if engine == nil {
+					return "", errors.New(locales.EngineNotReady())
+				}
+				ext := strings.ToLower(strings.TrimSpace(format))
+				if ext != "csv" {
+					ext = "json"
+				}
+				filterName := locales.JsonData()
+				if ext == "csv" {
+					filterName = locales.CsvTable()
+				}
+				savePath, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+					Parent:      w,
+					Title:       locales.ExportData(),
+					DefaultPath: fmt.Sprintf("shihen-%s.%s", time.Now().Format("2006-01-02"), ext),
+					Filters:     []mygo.FileFilter{{Name: filterName, Extensions: []string{ext}}},
+				})
+				if err != nil {
+					if errors.Is(err, mygo.ErrCanceled) {
+						return "", nil
+					}
+					return "", err
+				}
+				if savePath == "" {
+					return "", nil
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				if err := engine.Export(ctx, winRange, ext, savePath); err != nil {
+					return "", err
+				}
+				return savePath, nil
+			},
+			NavSignal: navSig,
+		}
+
+		startHidden := (bgFlag || prefs.StartHidden || mygo.App.WasOpenedAtLogin()) && tr != nil
+
+		w := mygo.NewWindow(mygo.WindowOptions{
+			Title:          appName,
+			Width:          960,
+			Height:         680,
+			MinWidth:       780,
+			MinHeight:      540,
+			Hidden:         startHidden,
+			TitleBarStyle:  mygo.TitleBarHiddenInset,
+			TitleBarHeight: 52,
+			StateKey:       "main-v4",
+			Content:        ui.View(shihenui.Boot(dashSig, nil, errSig, trayCfg, nil, onTrayChange, host)),
+		})
+		w.OnClose(func(e *mygo.CloseEvent) {
+			// Closing the window hides it to the menu bar so telemetry keeps running.
+			if !e.Quitting && tray != nil {
+				e.PreventDefault()
+				w.Hide()
+			}
+		})
+		mu.Lock()
+		win = w
+		mu.Unlock()
+
+		// Open SQLite, run migrations, and start collectors off the UI thread.
+		go func() {
+			defer close(bootDone)
+			base, err := mygo.App.Path(mygo.PathUserData)
+			if err != nil {
+				w.Update(func() { errSig.Set(locales.UserDataError()) })
+				return
+			}
+			dir := filepath.Join(base, "telemetry")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				w.Update(func() { errSig.Set(locales.CreateFolderError()) })
+				return
+			}
+			localDB := filepath.Join(dir, "shihen.db")
+			mu.Lock()
+			dbPath = localDB
+			p := prefs
+			mu.Unlock()
+
+			store, err := storage.Open(bootCtx, localDB)
+			if err != nil {
+				if bootCtx.Err() != nil {
+					return
+				}
+				w.Update(func() { errSig.Set(fmt.Sprintf(locales.OpenDatabaseError(), err)) })
+				return
+			}
+			if bootCtx.Err() != nil {
+				_ = store.Close()
+				return
+			}
+
+			sources := collector.New()
+			engine := service.New(store, sources)
+			// Apply persisted idle & retention settings before Start so initial prune honors user config.
+			engine.SetIdleMinutes(p.effectiveIdleMinutes())
+			engine.SetRetentionDays(p.effectiveRetentionDays())
+			if err := engine.Start(bootCtx); err != nil {
+				_ = engine.Shutdown(context.Background())
+				if bootCtx.Err() != nil {
+					return
+				}
+				w.Update(func() { errSig.Set(fmt.Sprintf(locales.StartEngineError(), err)) })
+				return
+			}
+
+			mu.Lock()
+			eng = engine
+			prefsLoaded = true
+			mu.Unlock()
+			if p.KeyboardEnabled {
+				engine.SetKeyboard(true)
+			}
+			// Fan out snapshots independently of the main window so tray & flyout keep updating even when hidden.
+			fanout := newFanoutDashboard(engine, onSnapshot)
+			w.Update(func() {
+				dashSig.Set(fanout)
+			})
+		}()
+	})
+
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		mu.Lock()
+		tr := tray
+		fl := flyout
+		mu.Unlock()
+		if fl != nil {
+			fl.Close()
+		}
+		if tr != nil {
+			tr.Destroy()
+		}
+	})
+
+	mygo.App.OnQuit(func() {
+		cancelBoot()
+		select {
+		case <-bootDone:
+		case <-time.After(1 * time.Second):
+		}
+
+		mu.Lock()
+		engine := eng
+		mu.Unlock()
+		if engine == nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := engine.Shutdown(ctx); err != nil {
+			fmt.Fprintf(os.Stderr, "shihen: shutdown incomplete: %v\n", err)
+		}
+	})
+
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+type fanoutDashboard struct {
+	domain.Dashboard
+	uiCh chan *domain.Snapshot
+}
+
+func newFanoutDashboard(inner domain.Dashboard, onSnap func(*domain.Snapshot)) *fanoutDashboard {
+	f := &fanoutDashboard{
+		Dashboard: inner,
+		uiCh:      make(chan *domain.Snapshot, 1),
+	}
+	src := inner.Updates()
+	go func() {
+		defer close(f.uiCh)
+		for snap := range src {
+			if onSnap != nil {
+				onSnap(snap)
+			}
+			select {
+			case <-f.uiCh:
+			default:
+			}
+			f.uiCh <- snap
+		}
+	}()
+	return f
+}
+
+func (f *fanoutDashboard) Updates() <-chan *domain.Snapshot { return f.uiCh }
+
+func applyThemeSource(mode string) {
+	switch mode {
+	case shihenui.ThemeModeLight:
+		mygo.Theme.SetSource(mygo.ThemeLight)
+	case shihenui.ThemeModeDark:
+		mygo.Theme.SetSource(mygo.ThemeDark)
+	default:
+		mygo.Theme.SetSource(mygo.ThemeSystem)
+	}
+}
+
+func systemPermission(kind string) permissionflow.Permission {
+	if runtime.GOOS == "darwin" && kind == shihenui.PermInputMonitoring {
+		return permissionflow.InputMonitoring
+	}
+	return ""
+}
+
+// macOS can return before its prompt is dismissed. Only an explicit
+// Settings action should start the separate drag-and-drop guide.
+func requestPermission(ctx context.Context, kind string) {
+	p := systemPermission(kind)
+	if p == "" {
+		return
+	}
+	if _, err := permissionflow.Request(ctx, p); err != nil && ctx.Err() == nil {
+		log.Printf("request %s: %v", p, err)
+	}
+}
+
+func guidePermission(ctx context.Context, kind string) {
+	p := systemPermission(kind)
+	if p == "" {
+		return
+	}
+	status, err := permissionflow.Check(p)
+	if err != nil {
+		log.Printf("check %s: %v", p, err)
+		return
+	}
+	if status == permissionflow.Granted {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if _, err := permissionflow.Guide(ctx, p, permissionflow.GuideOptions{}); err != nil && ctx.Err() == nil {
+		log.Printf("guide %s: %v", p, err)
+	}
+}
+
+// trayIconPNG draws a crisp 32x32 (@2x) geometric ring-and-dot mark.
+// Uses pure black template alpha on macOS so AppKit adapts automatically to menu bar appearance.
+func trayIconPNG() []byte {
+	const size = 32
+	img := image.NewNRGBA(image.Rect(0, 0, size, size))
+	base := color.NRGBA{R: 94, G: 82, B: 140, A: 255}
+	if runtime.GOOS == "darwin" {
+		base = color.NRGBA{R: 0, G: 0, B: 0, A: 255}
+	}
+	cx, cy := 15.5, 15.5
+	for y := range size {
+		for x := range size {
+			d := math.Hypot(float64(x)-cx, float64(y)-cy)
+			var cov float64
+			// Outer crisp ring (radius 9.5..12.2) with smooth 1px antialiasing.
+			if d >= 8.5 && d <= 13.2 {
+				inner := clamp01(d - 9.2)
+				outer := clamp01(12.2 - d)
+				cov = math.Min(inner, outer)
+			}
+			// Centered pulse dot (radius 3.4).
+			if d <= 4.4 {
+				dot := clamp01(3.6 - d)
+				if dot > cov {
+					cov = dot
+				}
+			}
+			if cov > 0 {
+				img.SetNRGBA(x, y, color.NRGBA{
+					R: base.R,
+					G: base.G,
+					B: base.B,
+					A: uint8(math.Round(cov * 255)),
+				})
+			}
+		}
+	}
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	return buf.Bytes()
+}
+
+func clamp01(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+type appPrefs struct {
+	Theme           string `json:"theme,omitempty"`
+	SidebarOpen     bool   `json:"sidebar_open"`
+	StartHidden     bool   `json:"start_hidden"`
+	KeyboardEnabled bool   `json:"keyboard_enabled"`
+	IdleMinutes     int    `json:"idle_minutes,omitempty"`
+	RetentionDays   *int   `json:"retention_days,omitempty"`
+}
+
+func (p appPrefs) effectiveTheme() string {
+	switch p.Theme {
+	case shihenui.ThemeModeLight, shihenui.ThemeModeDark, shihenui.ThemeModeSystem:
+		return p.Theme
+	default:
+		return shihenui.ThemeModeSystem
+	}
+}
+
+func (p appPrefs) effectiveIdleMinutes() int {
+	if p.IdleMinutes <= 0 {
+		return 5
+	}
+	return p.IdleMinutes
+}
+
+func (p appPrefs) effectiveRetentionDays() int {
+	if p.RetentionDays == nil {
+		return 365
+	}
+	return *p.RetentionDays
+}
+
+func loadAppPrefs(path string) appPrefs {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return appPrefs{}
+	}
+	var p appPrefs
+	_ = json.Unmarshal(b, &p)
+	return p
+}
+
+func saveAppPrefs(path string, p appPrefs) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
