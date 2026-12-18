@@ -1,17 +1,61 @@
-# Build outputs
+# Go and MyGo build outputs
 /shihen
+/bin/
+/build/
+/dist/
+.mygo/
+*.app/
+*.dSYM/
+*.dmg
+*.pkg
 *.exe
 *.test
 *.out
 
-# Local temp & scratch
+# Local runs, test reports and profiling
 .tmp/
-.mygo/
+*.log
+*.pprof
+*.prof
+*.trace
+/coverage/
+/coverage.html
+/go.work
+/go.work.sum
 
-# Local databases
+# Shihen preferences, local telemetry and exports
+/telemetry/
+prefs.json
+prefs.json.tmp
+tray.json
+tray.json.tmp
+shihen-export*.json
+shihen-export*.csv
 *.db
-*.db-wal
-*.db-shm
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
 
-# OS
+# Environment and signing credentials
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.keychain
+*.keychain-db
+*.mobileprovision
+*.provisionprofile
+
+# macOS and editor state
 .DS_Store
+._*
+.idea/
+.vscode/
+xcuserdata/
+*.xcuserstate
+*.swp
