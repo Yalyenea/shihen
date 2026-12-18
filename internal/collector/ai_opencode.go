@@ -53,7 +53,9 @@ func newOpenCode() source {
 			info, err := os.Stat(dbPath)
 			if err != nil {
 				if errors.Is(err, os.ErrNotExist) {
-					return h.report(emit, status(openCodeSource, "usage", domain.Unsupported))
+					st := status(openCodeSource, "usage", domain.Unsupported)
+					st.Detail = "no_sessions"
+					return h.report(emit, st)
 				}
 				if errors.Is(err, os.ErrPermission) {
 					return h.report(emit, usageDenied(openCodeSource))

@@ -73,18 +73,20 @@ func main() {
 	navSig := ui.NewSignalFunc[string]("", nil)
 	errSig := ui.NewSignal("")
 
-	savePrefsLocked := func() (string, appPrefs) {
-		return prefsPath, prefs
+	// UI changes and background snapshots share the same atomic preferences file.
+	savePrefsLocked := func() {
+		if prefsPath != "" {
+			if err := saveAppPrefs(prefsPath, prefs); err != nil {
+				log.Printf("save preferences: %v", err)
+			}
+		}
 	}
 
 	updatePrefs := func(fn func(*appPrefs)) {
 		mu.Lock()
+		defer mu.Unlock()
 		fn(&prefs)
-		path, next := savePrefsLocked()
-		mu.Unlock()
-		if path != "" {
-			_ = saveAppPrefs(path, next)
-		}
+		savePrefsLocked()
 	}
 
 	showMain := func() {
@@ -293,17 +295,11 @@ func main() {
 					saveP = true
 				}
 			}
-			var nextP appPrefs
-			var pPath string
 			if saveP {
-				nextP = prefs
-				pPath = prefsPath
+				savePrefsLocked()
 			}
 			fl, panelSnap := flyout, flyoutSnap
 			mu.Unlock()
-			if saveP {
-				_ = saveAppPrefs(pPath, nextP)
-			}
 			applyTray(snap, cfg)
 			if fl != nil {
 				fl.Update(func() {
@@ -324,7 +320,24 @@ func main() {
 			applyTray(snap, cfg)
 		}
 
+		sources := collector.New()
+		var agents []string
+		for _, src := range sources {
+			if agent, ok := strings.CutPrefix(src.ID(), "ai:"); ok {
+				agents = append(agents, agent)
+			}
+		}
 		host := shihenui.HostActions{
+			AIAgents:   agents,
+			AISettings: prefs.AISettings,
+			SetAI: func(settings domain.AISettings) {
+				updatePrefs(func(p *appPrefs) {
+					p.AISettings = settings
+					if eng != nil {
+						eng.SetAI(settings)
+					}
+				})
+			},
 			ChosenLocale: mygo.App.ChosenLocale,
 			SetLocale:    mygo.App.SetLocale,
 			Theme:        prefs.effectiveTheme(),
@@ -455,9 +468,9 @@ func main() {
 				return
 			}
 
-			sources := collector.New()
 			engine := service.New(store, sources)
 			// Apply persisted idle & retention settings before Start so initial prune honors user config.
+			engine.SetAI(p.AISettings)
 			engine.SetIdleMinutes(p.effectiveIdleMinutes())
 			engine.SetRetentionDays(p.effectiveRetentionDays())
 			if err := engine.Start(bootCtx); err != nil {
@@ -602,12 +615,13 @@ func guidePermission(ctx context.Context, kind string) {
 }
 
 type appPrefs struct {
-	Theme           string `json:"theme,omitempty"`
-	SidebarOpen     bool   `json:"sidebar_open"`
-	StartHidden     bool   `json:"start_hidden"`
-	KeyboardEnabled bool   `json:"keyboard_enabled"`
-	IdleMinutes     int    `json:"idle_minutes,omitempty"`
-	RetentionDays   *int   `json:"retention_days,omitempty"`
+	AISettings      domain.AISettings `json:"ai,omitzero"`
+	Theme           string            `json:"theme,omitempty"`
+	SidebarOpen     bool              `json:"sidebar_open"`
+	StartHidden     bool              `json:"start_hidden"`
+	KeyboardEnabled bool              `json:"keyboard_enabled"`
+	IdleMinutes     int               `json:"idle_minutes,omitempty"`
+	RetentionDays   *int              `json:"retention_days,omitempty"`
 }
 
 func (p appPrefs) effectiveTheme() string {

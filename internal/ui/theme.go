@@ -401,6 +401,10 @@ func friendlyAgent(agent, source string) string {
 		return "Claude"
 	case a == "opencode" || strings.Contains(source, "opencode"):
 		return "OpenCode"
+	case a == "qoder" || source == "ai:qoder":
+		return "Qoder"
+	case a == "agy" || source == "ai:agy":
+		return "agy"
 	case a == "gemini" || strings.Contains(source, "gemini"):
 		return "Gemini"
 	case agent != "":

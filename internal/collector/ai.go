@@ -151,7 +151,7 @@ func (s *scanner) discover(from time.Time) []string {
 			}
 		}
 	}
-	if s.agent == "claude" {
+	if s.agent == "claude" || s.agent == "qoder" {
 		for _, proj := range entries("projects") {
 			if !proj.Type().IsDir() {
 				continue
@@ -191,7 +191,7 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 	file := fmt.Sprintf("%d:%d", stat.Dev, stat.Ino)
 	c := checkpoint{Salt: s.salt, File: file}
 	key := c.hash(s.source, filepath.Base(path))
-	if s.agent == "claude" {
+	if s.agent == "claude" || s.agent == "qoder" {
 		parts := strings.Split(filepath.ToSlash(rel), "/")
 		if len(parts) >= 3 && parts[0] == "projects" {
 			key = c.hash(append([]string{s.source}, parts[1:]...)...)
@@ -271,7 +271,7 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 				}
 			}
 		} else {
-			u = c.claude(line, from)
+			u = c.assistant(s.agent, line, from)
 		}
 		if u != nil {
 			i := slices.IndexFunc(page.Usage, func(v domain.Usage) bool { return v.EventID == u.EventID })

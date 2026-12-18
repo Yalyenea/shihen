@@ -63,6 +63,9 @@ func navItems() []navItem {
 // HostActions connects the pure UI package to OS/host actions owned by cmd/shihen.
 // Zero values are valid for headless tests via Root(dash).
 type HostActions struct {
+	AIAgents           []string
+	AISettings         domain.AISettings
+	SetAI              func(domain.AISettings)
 	ChosenLocale       func() string
 	SetLocale          func(string)
 	Theme              string
@@ -93,6 +96,7 @@ type appState struct {
 // MyGo rebuilds the native view on a locale change. Keep window preferences,
 // navigation and the latest snapshot outside that view's subscription lifetime.
 type windowState struct {
+	aiSettings     domain.AISettings
 	snap           *ui.Signal[*domain.Snapshot]
 	page           *ui.Signal[string]
 	sysTab         *ui.Signal[string]
@@ -130,6 +134,7 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		snap = ui.NewSignalFunc[*domain.Snapshot](nil, nil)
 	}
 	return &windowState{
+		aiSettings:     host.AISettings,
 		snap:           snap,
 		page:           ui.NewSignal(PageOverview),
 		sysTab:         ui.NewSignal(SysTabCompute),

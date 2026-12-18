@@ -384,3 +384,64 @@ func TestRetentionIdleOpsAndCollectorRestart(t *testing.T) {
 		}
 	})
 }
+
+func TestAICollectionSwitches(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := new(testStore)
+		var runs, active [2]int
+		makeAgent := func(i int, id string) testSource {
+			return testSource{id, func(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
+				if active[i] != 0 {
+					t.Error("overlapping collectors", id)
+				}
+				if runs[i] > 0 && resume[len(resume)-1].Position != 9 {
+					t.Error("lost pending cursor", id)
+				}
+				runs[i]++
+				active[i]++
+				defer func() { active[i]-- }()
+				emit(domain.Event{AI: &domain.AIPage{Cursors: []domain.Cursor{{Position: 9}}, Usage: []domain.Usage{{EventID: "usage", AtMS: time.Now().UnixMilli()}}}})
+				emit(domain.Event{Status: &domain.Status{State: domain.Active, Capability: "usage"}})
+				<-ctx.Done()
+				return ctx.Err()
+			}}
+		}
+		e := New(db, []domain.Collector{makeAgent(0, "ai:agy"), makeAgent(1, "ai:qoder")})
+		cfg := domain.AISettings{Disabled: true}.WithAgent("agy", false)
+		e.SetAI(cfg)
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if runs != [2]int{} {
+			t.Fatal("started while disabled", runs)
+		}
+		set := func(want [2]int) {
+			t.Helper()
+			e.SetAI(cfg)
+			synctest.Wait()
+			if active != want {
+				t.Fatal("active", active, "want", want)
+			}
+		}
+		cfg.Disabled = false
+		set([2]int{0, 1})
+		cfg = cfg.WithAgent("agy", true)
+		set([2]int{1, 1})
+		cfg = cfg.WithAgent("qoder", false)
+		set([2]int{1, 0})
+		cfg.Disabled = true
+		set([2]int{})
+		if s := latest(t, e); len(s.Status) != 0 {
+			t.Fatal(s.Status)
+		}
+		cfg.Disabled = false
+		set([2]int{1, 0})
+		if err := e.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if runs != [2]int{2, 1} || len(db.clears) > 0 || len(db.writes) != 1 || len(db.writes[0].AI.Usage) != 3 {
+			t.Fatal(runs, db)
+		}
+	})
+}

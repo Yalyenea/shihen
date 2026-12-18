@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,6 +38,7 @@ type Engine struct {
 	customFromMS  int64
 	customToMS    int64
 	keyboard      bool
+	aiSettings    domain.AISettings
 	idleMinutes   int
 	retentionDays int
 }
@@ -90,6 +92,14 @@ func (e *Engine) SelectCustom(fromMS, toMS int64) {
 func (e *Engine) SetKeyboard(enabled bool) {
 	e.mu.Lock()
 	e.keyboard = enabled
+	e.mu.Unlock()
+	e.notify()
+}
+
+func (e *Engine) SetAI(settings domain.AISettings) {
+	e.mu.Lock()
+	settings.DisabledAgents = slices.Clone(settings.DisabledAgents)
+	e.aiSettings = settings
 	e.mu.Unlock()
 	e.notify()
 }
@@ -263,6 +273,8 @@ type runner struct {
 	active     int
 	keys       domain.Collector
 	stopKeys   context.CancelFunc
+	stopAI     map[string]context.CancelFunc
+	ai         domain.AISettings
 	byID       map[string]domain.Collector
 	resume     map[string][]domain.Cursor
 	restarts   map[string]int
@@ -297,6 +309,7 @@ func (r *runner) initialize(ctx context.Context) error {
 		return err
 	}
 	r.publish()
+	r.stopAI = make(map[string]context.CancelFunc)
 	r.byID = make(map[string]domain.Collector, len(r.sources))
 	r.resume = make(map[string][]domain.Cursor, len(r.sources))
 	r.restarts = make(map[string]int)
@@ -322,6 +335,7 @@ func (r *runner) initialize(ctx context.Context) error {
 func (r *runner) launch(ctx context.Context, c domain.Collector) {
 	id := c.ID()
 	r.active++
+	resume := r.resume[id]
 	send := func(m message) error {
 		select {
 		case r.events <- m:
@@ -331,16 +345,54 @@ func (r *runner) launch(ctx context.Context, c domain.Collector) {
 		}
 	}
 	go func() {
-		err := c.Run(ctx, r.resume[id], func(ev domain.Event) error { return send(message{source: id, event: ev}) })
+		err := c.Run(ctx, resume, func(ev domain.Event) error { return send(message{source: id, event: ev}) })
 		// Completion follows all of this producer's events, including its final delta.
 		_ = send(message{source: id, exited: true, canceled: ctx.Err() != nil, err: err})
 	}()
+}
+
+func (r *runner) aiEnabled(id string) bool {
+	return !r.ai.Disabled && r.ai.Selected(strings.TrimPrefix(id, "ai:"))
+}
+
+func (r *runner) startAI(ctx context.Context, c domain.Collector) {
+	id := c.ID()
+	if _, ok := r.resume[id]; !ok {
+		cursors, err := r.store.LoadCursors(ctx, id)
+		if err != nil {
+			r.report(domain.Status{Source: id, Capability: "collector", State: domain.Error, Detail: "cursor_read"})
+			r.retryAt[id] = time.Now().Add(restartBackoffs[0])
+			return
+		}
+		// A rapid off/on can precede the next batch commit. Resume from the
+		// latest cursor for each stream, including its original hashing salt.
+		latest := make(map[string]domain.Cursor)
+		for _, cur := range r.batch.AI.Cursors {
+			if cur.Source == id {
+				latest[cur.StreamHash] = cur
+			}
+		}
+		for i, cur := range cursors {
+			if pending, ok := latest[cur.StreamHash]; ok {
+				cursors[i] = pending
+				delete(latest, cur.StreamHash)
+			}
+		}
+		for _, cur := range latest {
+			cursors = append(cursors, cur)
+		}
+		r.resume[id] = cursors
+	}
+	child, cancel := context.WithCancel(ctx)
+	r.stopAI[id] = cancel
+	r.launch(child, c)
 }
 
 func (r *runner) controls(ctx context.Context) {
 	r.mu.Lock()
 	selected, cFrom, cTo, keys := r.selected, r.customFromMS, r.customToMS, r.keyboard
 	idleMin, retDays := r.idleMinutes, r.retentionDays
+	r.ai = r.aiSettings
 	r.mu.Unlock()
 	r.IdleMinutes = idleMin
 	if retDays != r.RetentionDays {
@@ -352,6 +404,21 @@ func (r *runner) controls(ctx context.Context) {
 				r.report(domain.Status{Source: "storage", Capability: "prune", State: domain.Error, Detail: "prune_failed"})
 			}
 			r.refresh(ctx)
+		}
+	}
+	for id, c := range r.byID {
+		if !strings.HasPrefix(id, "ai:") {
+			continue
+		}
+		if !r.aiEnabled(id) {
+			if stop := r.stopAI[id]; stop != nil {
+				stop()
+			}
+			delete(r.retryAt, id)
+			delete(r.restarts, id)
+			r.Status = slices.DeleteFunc(r.Status, func(s domain.Status) bool { return s.Source == id })
+		} else if _, waiting := r.retryAt[id]; !waiting && r.stopAI[id] == nil {
+			r.startAI(ctx, c)
 		}
 	}
 	if keys != r.KeyboardEnabled {
@@ -416,6 +483,17 @@ func (r *runner) clearMemory(scope string) {
 func (r *runner) accept(m message) {
 	if m.exited {
 		r.active--
+		if stop := r.stopAI[m.source]; stop != nil {
+			stop()
+			delete(r.stopAI, m.source)
+			delete(r.resume, m.source)
+			if !r.aiEnabled(m.source) {
+				return
+			}
+			if m.canceled {
+				r.notify()
+			}
+		}
 		if m.source == "key_stats" {
 			if r.stopKeys != nil {
 				r.stopKeys()
@@ -436,7 +514,7 @@ func (r *runner) accept(m message) {
 		}
 		return
 	}
-	if m.source == "key_stats" && !r.KeyboardEnabled && m.event.Status != nil {
+	if m.event.Status != nil && ((m.source == "key_stats" && !r.KeyboardEnabled) || (strings.HasPrefix(m.source, "ai:") && !r.aiEnabled(m.source))) {
 		return
 	}
 	if m.event.Status == nil || m.event.Status.State == domain.Active {
@@ -448,7 +526,7 @@ func (r *runner) accept(m message) {
 
 func (r *runner) run(ctx context.Context) error {
 	for _, c := range r.sources {
-		if c.ID() != "key_stats" {
+		if c.ID() != "key_stats" && !strings.HasPrefix(c.ID(), "ai:") {
 			r.launch(ctx, c)
 		}
 	}
@@ -489,6 +567,12 @@ func (r *runner) run(ctx context.Context) error {
 					continue
 				}
 				if c := r.byID[id]; c != nil {
+					if strings.HasPrefix(id, "ai:") {
+						if r.aiEnabled(id) {
+							r.startAI(ctx, c)
+						}
+						continue
+					}
 					if cursors, err := r.store.LoadCursors(ctx, id); err == nil {
 						r.resume[id] = cursors
 					}

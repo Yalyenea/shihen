@@ -18,7 +18,7 @@ import (
 
 func TestCollectors(t *testing.T) {
 	got := New()
-	want := []string{"app_usage", "key_stats", "sys_metrics", "ai:codex", "ai:claude", "ai:opencode"}
+	want := []string{"app_usage", "key_stats", "sys_metrics", "ai:codex", "ai:claude", "ai:opencode", "ai:qoder", "ai:agy"}
 	if len(got) != len(want) {
 		t.Fatal("collector count")
 	}

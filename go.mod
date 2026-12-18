@@ -7,6 +7,7 @@ require (
 	github.com/egoist/mygo v1.0.0-beta.14
 	github.com/shirou/gopsutil/v4 v4.26.11
 	golang.org/x/sys v0.50.0
+	google.golang.org/protobuf v1.36.10
 )
 
 require (

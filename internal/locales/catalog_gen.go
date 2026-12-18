@@ -2686,6 +2686,42 @@ func (msgs Messages) Sidebar() string {
 	return Catalog.Format(msgs.locale, "sidebar", nil)
 }
 
+// CollectAI says "采集 AI 用量"
+// in the language the app shows.
+func CollectAI() string {
+	return Catalog.Say("collectAI", nil)
+}
+
+// CollectAI says "采集 AI 用量"
+// in the language of msgs.
+func (msgs Messages) CollectAI() string {
+	return Catalog.Format(msgs.locale, "collectAI", nil)
+}
+
+// CollectAgent says "采集 {name} 用量"
+// in the language the app shows.
+func CollectAgent(name string) string {
+	return Catalog.Say("collectAgent", map[string]any{"name": name})
+}
+
+// CollectAgent says "采集 {name} 用量"
+// in the language of msgs.
+func (msgs Messages) CollectAgent(name string) string {
+	return Catalog.Format(msgs.locale, "collectAgent", map[string]any{"name": name})
+}
+
+// AiCollectionHelp says "关闭后保留历史和各工具的选择。重新开启时会补读本地用量记录。"
+// in the language the app shows.
+func AiCollectionHelp() string {
+	return Catalog.Say("aiCollectionHelp", nil)
+}
+
+// AiCollectionHelp says "关闭后保留历史和各工具的选择。重新开启时会补读本地用量记录。"
+// in the language of msgs.
+func (msgs Messages) AiCollectionHelp() string {
+	return Catalog.Format(msgs.locale, "aiCollectionHelp", nil)
+}
+
 // GlobalKeyboard says "全局键盘统计"
 // in the language the app shows.
 func GlobalKeyboard() string {

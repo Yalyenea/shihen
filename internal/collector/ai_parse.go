@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -179,18 +180,19 @@ func (c *checkpoint) codex(line []byte, from time.Time, pos int64) (*domain.Usag
 	return &u, q
 }
 
-func (c *checkpoint) claude(line []byte, from time.Time) *domain.Usage {
+func (c *checkpoint) assistant(agent string, line []byte, from time.Time) *domain.Usage {
 	var e struct {
-		Type, SessionID, RequestID string
-		Timestamp                  time.Time
-		Message                    struct {
+		Type, SessionID, RequestID, UUID, Model string
+		Timestamp                               time.Time
+		Message                                 struct {
 			ID, Model string
 			Usage     *struct {
-				Input    *int64 `json:"input_tokens"`
-				Output   *int64 `json:"output_tokens"`
-				Read     int64  `json:"cache_read_input_tokens"`
-				Write    int64  `json:"cache_creation_input_tokens"`
-				Creation struct {
+				RequestID string `json:"request_id"`
+				Input     *int64 `json:"input_tokens"`
+				Output    *int64 `json:"output_tokens"`
+				Read      int64  `json:"cache_read_input_tokens"`
+				Write     int64  `json:"cache_creation_input_tokens"`
+				Creation  struct {
 					Hour int64 `json:"ephemeral_1h_input_tokens"`
 				} `json:"cache_creation"`
 			}
@@ -201,20 +203,36 @@ func (c *checkpoint) claude(line []byte, from time.Time) *domain.Usage {
 	}
 	m := e.Message
 	v := m.Usage
-	if v == nil || v.Input == nil || v.Output == nil || (m.ID == "" && e.RequestID == "") {
+	if v == nil || v.Input == nil || v.Output == nil {
 		return nil
 	}
 	if *v.Input < 0 || *v.Input > 1e12 || v.Read < 0 || v.Read > 1e12 || v.Write < 0 || v.Write > 1e12 {
 		return nil
 	}
+	provider := "anthropic"
 	t := tokens{*v.Input + v.Read + v.Write, v.Read, *v.Output}
+	if agent == "qoder" {
+		// Qoder reports total input including cache reads. Some accounts
+		// report credits alone with zero token counters.
+		provider = "qoder"
+		t.Input = *v.Input
+		if t == (tokens{}) {
+			return nil
+		}
+		m.Model = cmp.Or(m.Model, e.Model)
+		e.RequestID = cmp.Or(v.RequestID, e.RequestID, m.ID, e.UUID)
+		m.ID = ""
+	}
+	if m.ID == "" && e.RequestID == "" {
+		return nil
+	}
 	if !t.valid() {
 		return nil
 	}
 	if e.SessionID != "" {
 		c.Session = c.hash("session", e.SessionID)
 	}
-	u := c.usage("claude", "anthropic", m.Model, c.hash("request", e.RequestID, m.ID), e.Timestamp, t)
+	u := c.usage(agent, provider, m.Model, c.hash("request", e.RequestID, m.ID), e.Timestamp, t)
 	u.Requests = new(int64(1))
 	estimate(&u, v.Write, v.Creation.Hour)
 	return &u

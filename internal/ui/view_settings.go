@@ -52,6 +52,9 @@ func viewSettings(st *appState) {
 			})
 			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(20)).Children(func() {
 				collectionSettings(st)
+				if st.host.SetAI != nil {
+					aiCollectionSettings(st)
+				}
 				storageSettings(st, func() { confirmClear.Set(true) })
 			})
 		})
@@ -240,7 +243,58 @@ func collectionSettings(st *appState) {
 				return cmp.Or(cmp.Compare(statusSortRank(a.State), statusSortRank(b.State)), cmp.Compare(friendlyCollectorName(a), friendlyCollectorName(b)))
 			})
 			for _, cs := range items {
-				renderCollectorStatusRow(st, cs, snap.AsOfMS)
+				if st.host.SetAI == nil || !strings.HasPrefix(cs.Source, "ai:") {
+					renderCollectorStatusRow(st, cs, snap.AsOfMS)
+				}
+			}
+		})
+	})
+}
+
+func aiCollectionSettings(st *appState) {
+	save := func(next domain.AISettings) {
+		st.aiSettings = next
+		st.host.SetAI(next)
+	}
+	settingsGroup(locales.AiUsage(), icoAI, func() {
+		enabled := ui.NewSignal(!st.aiSettings.Disabled)
+		settingRow(locales.CollectAI(), func() {
+			ui.Switch(enabled, "").Label(locales.CollectAI()).OnChange(func() {
+				next := st.aiSettings
+				next.Disabled = !enabled.Peek()
+				save(next)
+			})
+		})
+		ui.Text(locales.AiCollectionHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.45), s.Padding(0, 0, 6, 0))
+		ui.Show(enabled, func() {
+			settingsDivider()
+			for _, agent := range st.host.AIAgents {
+				name := friendlyAgent(agent, "")
+				if agent == "agy" {
+					name = "Antigravity CLI (agy)"
+				}
+				on := ui.NewSignal(st.aiSettings.Selected(agent))
+				settingRow(name, func() {
+					ui.Dynamic(func() {
+						if !on.Get() {
+							ui.Text(locales.Disabled()).Style(stSubtle)
+							return
+						}
+						if snap := st.snap.Get(); snap != nil {
+							for _, cs := range snap.Status {
+								if cs.Source == "ai:"+agent {
+									_, col, text := collectorStatus(cs, snap.AsOfMS)
+									ui.Text(text).Style(stMuted, s.TextColor(col), s.SingleLine(true))
+									return
+								}
+							}
+						}
+						ui.Text("—").Style(stSubtle)
+					})
+					ui.Switch(on, "").Label(locales.CollectAgent(name)).OnChange(func() {
+						save(st.aiSettings.WithAgent(agent, on.Peek()))
+					})
+				})
 			}
 		})
 	})
@@ -286,7 +340,7 @@ func storageSettings(st *appState, confirm func()) {
 	})
 }
 
-func renderCollectorStatusRow(st *appState, cs domain.Status, nowMS int64) {
+func collectorStatus(cs domain.Status, nowMS int64) (s.Color, s.Color, string) {
 	dotCol := colSubtle
 	stateCol := colMuted
 	stateText := ""
@@ -326,6 +380,11 @@ func renderCollectorStatusRow(st *appState, cs domain.Status, nowMS int64) {
 		}
 	}
 
+	return dotCol, stateCol, stateText
+}
+
+func renderCollectorStatusRow(st *appState, cs domain.Status, nowMS int64) {
+	dotCol, stateCol, stateText := collectorStatus(cs, nowMS)
 	permKind := permissionKindForStatus(cs)
 	ui.Row().Style(
 		s.Width(s.Fill),

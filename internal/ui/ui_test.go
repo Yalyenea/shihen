@@ -662,3 +662,38 @@ func TestLocaleSwitchPreservesSettings(t *testing.T) {
 		t.Fatalf("expected system locale, got %q", chosen)
 	}
 }
+
+func TestAISettingsKeepAgentChoices(t *testing.T) {
+	dash := newFakeDashboard()
+	dash.ch <- sampleSnapshot(time.Now().UnixMilli())
+	var cfg domain.AISettings
+	host := HostActions{AIAgents: []string{"codex", "claude", "opencode", "qoder", "agy"}, SetAI: func(next domain.AISettings) { cfg = next }}
+	tt := ui.NewTester(RootWithHost(dash, host), 1200, 1100)
+	t.Cleanup(tt.Close)
+	tt.SetLocale("zh-Hans")
+	waitForText(t, tt, "Terminal")
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("设置")
+	click("采集 Qoder 用量")
+	if cfg.Selected("qoder") || !cfg.Selected("agy") {
+		t.Fatal(cfg)
+	}
+	click("采集 AI 用量")
+	if !cfg.Disabled || cfg.Selected("qoder") {
+		t.Fatal(cfg)
+	}
+	tt.SetLocale("en")
+	click("Track AI usage")
+	if cfg.Disabled || tt.Checked("Track Qoder usage") || !tt.Checked("Track Antigravity CLI (agy) usage") {
+		t.Fatal(cfg, tt.Texts())
+	}
+	click("Track Qoder usage")
+	if !cfg.Selected("qoder") {
+		t.Fatal(cfg)
+	}
+}

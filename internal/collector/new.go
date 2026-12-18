@@ -31,7 +31,7 @@ func New() []domain.Collector {
 		source{"app_usage", d.runApp},
 		source{"key_stats", d.runKeys},
 		source{"sys_metrics", runSystem},
-		newAI("codex"), newAI("claude"), newOpenCode(),
+		newAI("codex"), newAI("claude"), newOpenCode(), newAI("qoder"), newAgy(),
 	}
 }
 
