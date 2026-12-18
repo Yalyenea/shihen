@@ -36,7 +36,7 @@ func sysTabItems() []sysTabItem {
 func viewSystem(st *appState) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(28)).Children(func() {
 		// Top sub-navigation bar: 4 resource tabs on left, Live/History + rangePicker on right.
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 				for _, item := range sysTabItems() {
 					id := item.ID
@@ -48,8 +48,6 @@ func viewSystem(st *appState) {
 					})
 				}
 			})
-
-			ui.Spacer()
 
 			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 				ui.Text(locales.Live()).Style(
@@ -189,7 +187,7 @@ func sysViewCompute(st *appState) {
 
 		ui.DynamicOn(st.sysMode.Get, func(mode string) {
 			if mode == SysModeHistory {
-				ui.Box().Style(s.Width(s.Fill), s.Columns(s.Tracks(s.Fr(1), s.Fr(1))), s.Gap(40)).Children(func() {
+				ui.Box().Style(sectionGrid(40)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 						sectionHeader(locales.CpuTrend(), nil)
 						ui.Dynamic(func() {
@@ -218,7 +216,7 @@ func sysViewCompute(st *appState) {
 				return
 			}
 
-			ui.Box().Style(s.Width(s.Fill), s.Columns(s.Tracks(s.Fr(1), s.Fr(1))), s.Gap(40)).Children(func() {
+			ui.Box().Style(sectionGrid(40)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 					sectionHeader("CPU", func() {
 						ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
@@ -295,7 +293,7 @@ func sysViewCompute(st *appState) {
 							return fmt.Sprintf(locales.CoreLimit(), pt.CPUCores, pt.CPUCores*100)
 						}
 						return locales.PerCore()
-					}).Style(stSubtle, s.NoWrap(true))
+					}).Style(stSubtle, s.When(narrowWindow(), s.MaxWidth(112)))
 					compactSearchField(query, locales.FilterApps(), locales.FilterCompute())
 				})
 			})
@@ -372,7 +370,7 @@ func sysViewCompute(st *appState) {
 				}
 				onToggle := func(key string) { toggleSort(sortCol, sortDesc, key) }
 
-				cols := s.Columns(s.Tracks(s.Fr(1), s.Fixed(120), s.Fixed(78), s.Fixed(78), s.Fixed(56)))
+				cols := s.Columns(s.Tracks(s.Fr(1), s.Fr(0.65).Max(120), s.Fixed(78), s.Fixed(78), s.Fixed(56)))
 				ui.Column().Style(s.Width(s.Fill), s.Margin(0, -10, 0, -10), s.Gap(2)).Children(func() {
 					ui.Box().Style(s.Width(s.Fill), cols, s.Gap(14), s.Padding(4, 10, 6, 10)).Children(func() {
 						ui.Text(locales.Apps()).Style(stMicroLabel)
@@ -395,7 +393,7 @@ func sysViewCompute(st *appState) {
 							s.Width(s.Fill), cols, s.Gap(14), s.Align(s.Center),
 							s.Padding(8, 10), s.Radius(10), s.Hover(s.Background(colHover)),
 						).Children(func() {
-							ui.Text(a.Name).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true))
+							ui.Text(a.Name).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true)).Tooltip(a.Name)
 							slimBar(pct, barCol, 5)
 							if mode == SysModeHistory {
 								ui.Text(fmtCPUMS(a.CPUMS)).Style(stNum, s.TextAlign(s.End))
@@ -592,7 +590,7 @@ func sysViewMem(st *appState) {
 							ui.Box().Style(s.Width(s.Percent(float32(cachedPct))), s.Height(s.Fill), s.Background(colCyan))
 						}
 					})
-					ui.Row().Style(s.Width(s.Fill), s.Gap(18), s.Align(s.Center)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Gap(18), s.Align(s.Center), s.Wrap(true)).Children(func() {
 						legendItem(locales.Apps(), fmtBytes(*pt.MemApp), colTeal)
 						legendItem(locales.Wired(), fmtBytes(*pt.MemWired), colAccent)
 						legendItem(locales.Compressed(), fmtBytes(*pt.MemCompressed), colAmber)
@@ -765,7 +763,7 @@ func sysViewMem(st *appState) {
 				}
 				onToggle := func(key string) { toggleSort(sortCol, sortDesc, key) }
 
-				cols := s.Columns(s.Tracks(s.Fr(1), s.Fixed(120), s.Fixed(92), s.Fixed(80), s.Fixed(60)))
+				cols := s.Columns(s.Tracks(s.Fr(1), s.Fr(0.65).Max(120), s.Fixed(92), s.Fixed(80), s.Fixed(60)))
 				ui.Column().Style(s.Width(s.Fill), s.Margin(0, -10, 0, -10), s.Gap(2)).Children(func() {
 					ui.Box().Style(s.Width(s.Fill), cols, s.Gap(12), s.Padding(4, 10, 6, 10)).Children(func() {
 						ui.Text(locales.Apps()).Style(stMicroLabel)
@@ -794,7 +792,7 @@ func sysViewMem(st *appState) {
 							s.Width(s.Fill), cols, s.Gap(12), s.Align(s.Center),
 							s.Padding(8, 10), s.Radius(10), s.Hover(s.Background(colHover)),
 						).Children(func() {
-							ui.Text(a.Name).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true))
+							ui.Text(a.Name).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true)).Tooltip(a.Name)
 							slimBar(barPct, colTeal, 5)
 							mem := fmtBytes(a.MemBytes)
 							if a.IncludesRSS {
@@ -1052,7 +1050,7 @@ func sysViewDisk(st *appState) {
 				}
 				onToggle := func(key string) { toggleSort(sortCol, sortDesc, key) }
 
-				cols := s.Columns(s.Tracks(s.Fr(1), s.Fixed(104), s.Fixed(96), s.Fixed(86), s.Fixed(86)))
+				cols := s.Columns(s.Tracks(s.Fr(1), s.Fr(0.65).Max(104), s.Fixed(96), s.Fixed(86), s.Fixed(86)))
 				ui.Column().Style(s.Width(s.Fill), s.Margin(0, -10, 0, -10), s.Gap(2)).Children(func() {
 					ui.Box().Style(s.Width(s.Fill), cols, s.Gap(12), s.Padding(4, 10, 6, 10)).Children(func() {
 						ui.Text(locales.Apps()).Style(stMicroLabel)
@@ -1077,7 +1075,7 @@ func sysViewDisk(st *appState) {
 							s.Width(s.Fill), cols, s.Gap(12), s.Align(s.Center),
 							s.Padding(8, 10), s.Radius(10), s.Hover(s.Background(colHover)),
 						).Children(func() {
-							ui.Text(a.Name).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true))
+							ui.Text(a.Name).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true)).Tooltip(a.Name)
 							slimBar(pct, barCol, 5)
 							if mode == SysModeHistory {
 								ui.Text(fmtBytes(a.DiskReadBytes)).Style(stNum, s.TextAlign(s.End))
@@ -1377,7 +1375,7 @@ func sysViewNet(st *appState) {
 				}
 				onToggle := func(key string) { toggleSort(sortCol, sortDesc, key) }
 
-				cols := s.Columns(s.Tracks(s.Fr(1), s.Fixed(104), s.Fixed(96), s.Fixed(86), s.Fixed(86)))
+				cols := s.Columns(s.Tracks(s.Fr(1), s.Fr(0.65).Max(104), s.Fixed(96), s.Fixed(86), s.Fixed(86)))
 				ui.Column().Style(s.Width(s.Fill), s.Margin(0, -10, 0, -10), s.Gap(2)).Children(func() {
 					ui.Box().Style(s.Width(s.Fill), cols, s.Gap(12), s.Padding(4, 10, 6, 10)).Children(func() {
 						ui.Text(locales.Apps()).Style(stMicroLabel)
@@ -1402,7 +1400,7 @@ func sysViewNet(st *appState) {
 							s.Width(s.Fill), cols, s.Gap(12), s.Align(s.Center),
 							s.Padding(8, 10), s.Radius(10), s.Hover(s.Background(colHover)),
 						).Children(func() {
-							ui.Text(a.Name).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true))
+							ui.Text(a.Name).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true)).Tooltip(a.Name)
 							slimBar(pct, barCol, 5)
 							if mode == SysModeHistory {
 								ui.Text(fmtBytes(a.NetRxBytes)).Style(stNum, s.TextAlign(s.End))

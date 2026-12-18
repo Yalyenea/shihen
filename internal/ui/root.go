@@ -114,6 +114,7 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 // and surfaces a quiet 6px health dot on the right only when a collector needs attention.
 func renderTopBar(st *appState) {
 	bar := ui.Current().TitleBar()
+	narrow := narrowWindow()
 
 	ui.Box().DragWindow().Style(s.Dynamic(func() s.Attr {
 		b := bar.Get()
@@ -122,7 +123,7 @@ func renderTopBar(st *appState) {
 			s.Width(s.Fill),
 			s.Height(h),
 			s.NoShrink(true),
-			s.Columns(s.Tracks(s.Fr(1), s.FitContent(), s.Fr(1))),
+			s.Columns(s.Tracks(s.Fr(1).Min(b.Left+48), s.FitContent(), s.Fr(1).Min(46))),
 			s.Align(s.Center),
 		)
 	})).Children(func() {
@@ -145,11 +146,11 @@ func renderTopBar(st *appState) {
 		// Center track: geometrically centered pure-text nav tabs when sidebar is collapsed.
 		ui.Box().Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Show(func() bool { return !st.sidebarOpen.Get() }, func() {
-				ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Gap(10), s.When(narrow, s.Gap(2)), s.Align(s.Center)).Children(func() {
 					for _, item := range navItems() {
 						id := item.ID
 						ui.Text(item.Label).Style(
-							stTopTab,
+							stTopTab, s.When(narrow, s.Padding(6, 6), s.FontSize(13)),
 							s.When(func() bool { return st.page.Get() == id }, stTopTabActive),
 						).Label(item.Label).Tooltip(item.Label + "  " + item.Shortcut).OnClick(func() {
 							st.page.Set(id)
@@ -192,7 +193,17 @@ func renderTopBar(st *appState) {
 	})
 }
 
+const compactWidth = 780
+
+func narrowWindow() func() bool {
+	size := ui.Current().Size()
+	return func() bool { return size.Get().Width < compactWidth }
+}
+
 func sidebarWidth(width float32) float32 {
+	if width < compactWidth {
+		return 56
+	}
 	if width < 960 {
 		return 144
 	}
@@ -206,6 +217,7 @@ func renderSidebar(st *appState) {
 		s.NoShrink(true),
 		s.Height(s.Fill),
 		s.Padding(12, 12, 24, 18),
+		s.When(narrowWindow(), s.Padding(12, 4, 24, 12)),
 		s.Gap(4),
 	).Children(func() {
 		for _, item := range navItems() {
@@ -217,7 +229,9 @@ func renderSidebar(st *appState) {
 				st.page.Set(id)
 			}).Children(func() {
 				ui.Icon(item.Icon).Style(s.Width(16), s.Height(16), s.NoShrink(true))
-				ui.Text(item.Label).Style(s.FontSize(13), s.NoWrap(true), s.Grow(1))
+				ui.Show(func() bool { return size.Get().Width >= compactWidth }, func() {
+					ui.Text(item.Label).Style(s.FontSize(13), s.NoWrap(true), s.Grow(1))
+				})
 			})
 		}
 	})
@@ -229,6 +243,9 @@ func renderMainCanvas(st *appState) {
 		ui.DynamicOn(st.page.Get, func(p string) {
 			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 				ui.Box().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr {
+					if size.Get().Width < compactWidth {
+						return s.Padding(12, 16, 24, 16)
+					}
 					if size.Get().Width < 960 && st.sidebarOpen.Get() {
 						return s.Padding(16, 20, 32, 20)
 					}

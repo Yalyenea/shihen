@@ -175,10 +175,11 @@ func viewKeys(st *appState) {
 
 		// Keyboard heatmap section with compact 5-dot scale legend.
 		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-				ui.Text(locales.Heatmap()).Style(stSecTitle)
-				renderHeatmapLegend()
-				ui.Spacer()
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Justify(s.SpaceBetween), s.Gap(12)).Children(func() {
+				ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+					ui.Text(locales.Heatmap()).Style(stSecTitle)
+					renderHeatmapLegend()
+				})
 				ui.Text(func() string {
 					snap := st.snap.Get()
 					if snap == nil || snap.History == nil || len(snap.History.Keys.KeyCodes) == 0 {
@@ -200,7 +201,7 @@ func viewKeys(st *appState) {
 		})
 
 		// Top shortcuts & category breakdown.
-		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Tracks(s.Fr(1), s.Fr(1))), s.Gap(48)).Children(func() {
+		ui.Box().Style(sectionGrid(48)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 				sectionHeader(locales.Shortcuts(), func() {
 					ui.Text(func() string {

@@ -404,7 +404,7 @@ func main() {
 			Title:          appName,
 			Width:          960,
 			Height:         680,
-			MinWidth:       780,
+			MinWidth:       560,
 			MinHeight:      540,
 			Hidden:         startHidden,
 			TitleBarStyle:  mygo.TitleBarHiddenInset,

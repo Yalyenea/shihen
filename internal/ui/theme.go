@@ -216,13 +216,21 @@ func sectionHeader(title string, right func()) {
 	})
 }
 
-// metricRow places 4 pure metrics (label + big figure only) directly on the open canvas.
+func sectionGrid(gap float32) s.Attr {
+	return s.Of(s.Width(s.Fill), s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(gap),
+		s.When(narrowWindow(), s.Columns(s.Repeat(1, s.Fr(1))), s.Gap(24)))
+}
+
+func metricGrid() s.Attr {
+	return s.Of(s.Columns(s.Repeat(4, s.Fr(1))), s.Gap(16),
+		s.When(narrowWindow(), s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(8)))
+}
+
 func metricRow(cells func()) {
 	ui.Box().Style(
 		s.Width(s.Fill),
 		s.Margin(0, -10, 0, -10),
-		s.Columns(s.Repeat(4, s.Fr(1))),
-		s.Gap(16),
+		metricGrid(),
 	).Children(cells)
 }
 

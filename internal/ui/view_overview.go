@@ -107,7 +107,7 @@ func viewOverview(st *appState) {
 		// Compact borderless live system strip (Mem / GPU / Net / Battery) clicking to System.
 		overviewLiveSystemStrip(st)
 
-		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Tracks(s.Fr(1), s.Fr(1))), s.Gap(48)).Children(func() {
+		ui.Box().Style(sectionGrid(48)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
 				sectionHeader(locales.Apps(), func() {
 					ui.Text(locales.ViewAll()).Style(stInlineLink).Label(locales.ViewAllApps()).OnClick(func() {
@@ -135,8 +135,7 @@ func overviewLiveSystemStrip(st *appState) {
 		s.Margin(0, -10, 0, -10),
 		s.Padding(10, 10),
 		s.Radius(10),
-		s.Columns(s.Repeat(4, s.Fr(1))),
-		s.Gap(16),
+		metricGrid(),
 		s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(colHover)),
 	).Label(locales.LiveSystem()).OnClick(func() {
@@ -298,7 +297,7 @@ func overviewAISummary(st *appState) {
 				}
 				ui.Box().Style(
 					s.Width(s.Fill),
-					s.Columns(s.Tracks(s.Fixed(54), s.Fr(1), s.Fixed(124))),
+					s.Columns(s.Tracks(s.Fixed(64), s.Fr(1), s.Fixed(124))),
 					s.Gap(10),
 					s.Align(s.Center),
 					s.Padding(3, 0),

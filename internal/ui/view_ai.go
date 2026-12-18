@@ -144,14 +144,14 @@ func viewAI(st *appState) {
 
 	ui.Column().Style(s.Width(s.Fill), s.Gap(30)).Children(func() {
 		// Top filter row: Agent tabs on left, range picker on right.
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8)).Children(func() {
 			ui.Dynamic(func() {
 				var items []domain.AITotal
 				if snap := st.snap.Get(); snap != nil && snap.History != nil {
 					items = snap.History.AI
 				}
 				agents := summarizeAI(items, "all").Agents
-				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
 					ui.Text(locales.All()).Style(
 						stRangeTab,
 						s.When(func() bool { return st.aiAgent.Get() == "all" }, stRangeTabActive),
@@ -169,7 +169,6 @@ func viewAI(st *appState) {
 					}
 				})
 			})
-			ui.Spacer()
 			rangePicker(st)
 		})
 
@@ -258,7 +257,7 @@ func viewAI(st *appState) {
 						ui.Box().Style(s.Width(s.Percent(float32(outPct))), s.Height(s.Fill), s.Background(colAmber))
 					}
 				})
-				ui.Row().Style(s.Width(s.Fill), s.Gap(20), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(20), s.Align(s.Center), s.Wrap(true)).Children(func() {
 					legendItem(locales.CacheRead(), fmt.Sprintf("%s (%.1f%%)", fmtCount(agg.Cached), cachePct), colTeal)
 					legendItem(locales.FreshInput(), fmt.Sprintf("%s (%.1f%%)", fmtCount(agg.Fresh), freshPct), colAccent)
 					legendItem(locales.Output(), fmt.Sprintf("%s (%.1f%%)", fmtCount(agg.OutTotal), outPct), colAmber)
@@ -356,7 +355,7 @@ func viewAI(st *appState) {
 			}
 			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 				sectionHeader(locales.QuotaWindows(), nil)
-				ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(2, s.Fr(1).Min(260))), s.Gap(36)).Children(func() {
+				ui.Box().Style(sectionGrid(36)).Children(func() {
 					for _, q := range qs {
 						renderAIQuotaRow(q, snap.AsOfMS)
 					}
@@ -489,9 +488,10 @@ func viewAI(st *appState) {
 
 				onToggle := func(key string) { toggleSort(sortCol, sortDesc, key) }
 
-				cols := s.Columns(s.Tracks(s.Fixed(68), s.Fr(1), s.Fixed(74), s.Fixed(62), s.Fixed(62), s.Fixed(62), s.Fixed(68)))
+				cols := s.Of(s.Columns(s.Tracks(s.Fixed(68), s.Fr(1), s.Fixed(74), s.Fixed(62), s.Fixed(62), s.Fixed(62), s.Fixed(68))), s.Gap(12),
+					s.When(narrowWindow(), s.Columns(s.Tracks(s.Fixed(62), s.Fr(1), s.Fixed(70), s.Fixed(50), s.Fixed(54), s.Fixed(50), s.Fixed(62))), s.Gap(6)))
 				ui.Column().Style(s.Width(s.Fill), s.Margin(0, -10, 0, -10), s.Gap(2)).Children(func() {
-					ui.Box().Style(s.Width(s.Fill), cols, s.Gap(12), s.Padding(4, 10, 6, 10)).Children(func() {
+					ui.Box().Style(s.Width(s.Fill), cols, s.Padding(4, 10, 6, 10)).Children(func() {
 						ui.Text(locales.Source()).Style(stMicroLabel)
 						ui.Text(locales.Model()).Style(stMicroLabel)
 						sortableColHeader(locales.FreshInput(), "fresh", activeCol, desc, onToggle)
@@ -514,7 +514,7 @@ func viewAI(st *appState) {
 							}
 						}
 						ui.Box().Style(
-							s.Width(s.Fill), cols, s.Gap(12), s.Align(s.Center),
+							s.Width(s.Fill), cols, s.Align(s.Center),
 							s.Padding(8, 10),
 							s.Radius(10),
 							s.Hover(s.Background(colHover)),

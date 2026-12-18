@@ -159,7 +159,7 @@ func viewApps(st *appState) {
 
 				onToggle := func(key string) { toggleSort(sortCol, sortDesc, key) }
 
-				cols := s.Columns(s.Tracks(s.Fr(1), s.Fixed(140), s.Fixed(78), s.Fixed(74), s.Fixed(58)))
+				cols := s.Columns(s.Tracks(s.Fr(1), s.Fr(0.65).Max(140), s.Fixed(78), s.Fixed(74), s.Fixed(58)))
 				ui.Column().Style(s.Width(s.Fill), s.Margin(0, -10, 0, -10), s.Gap(4)).Children(func() {
 					ui.Box().Style(s.Width(s.Fill), cols, s.Gap(14), s.Padding(4, 10, 6, 10)).Children(func() {
 						ui.Text(locales.Apps()).Style(stMicroLabel)
@@ -182,7 +182,7 @@ func viewApps(st *appState) {
 							s.Radius(10),
 							s.Hover(s.Background(colHover)),
 						).Children(func() {
-							ui.Text(a.Name).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true))
+							ui.Text(a.Name).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true)).Tooltip(a.Name)
 							ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 								ui.Box().Style(s.Grow(1)).Children(func() {
 									slimBar(pct, barCol, 5)

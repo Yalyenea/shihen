@@ -290,6 +290,7 @@ func TestRootNavigationAndLayouts(t *testing.T) {
 	}
 
 	// Toggle Sidebar mode.
+	tt.Resize(560, 600)
 	if err := tt.Click("切换侧边栏"); err != nil {
 		t.Fatalf("toggle sidebar: %v", err)
 	}
@@ -643,7 +644,7 @@ func TestLocaleSwitchPreservesSettings(t *testing.T) {
 	if !tt.HasText("5 minutes without input") || !tt.HasText("Language") || !tt.HasText("Collection & permissions") || tt.HasText("Metrics") {
 		t.Fatalf("settings or icon-only choice lost after language change: %v", tt.Texts())
 	}
-	tt.Resize(780, 1100)
+	tt.Resize(560, 1100)
 	click("Menu bar style: Two lines")
 	if !tt.HasText("Metrics") {
 		t.Fatal(tt.Texts())
