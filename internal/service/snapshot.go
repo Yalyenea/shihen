@@ -50,6 +50,7 @@ func clonePoint(p domain.SystemPoint) domain.SystemPoint {
 	p.MemCompressed = copyPtr(p.MemCompressed)
 	p.MemCached = copyPtr(p.MemCached)
 	p.MemPressure = copyPtr(p.MemPressure)
+	p.MemStallPct = copyPtr(p.MemStallPct)
 	p.SwapUsed = copyPtr(p.SwapUsed)
 	p.SwapTotal = copyPtr(p.SwapTotal)
 	p.DiskUsed = copyPtr(p.DiskUsed)

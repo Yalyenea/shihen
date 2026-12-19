@@ -234,9 +234,12 @@ func (a *aggregate) extend(at time.Time) {
 }
 
 func (a *aggregate) appResources(f domain.AppResourceFrame) {
+	if a.recording.MonitorOff&domain.ActivityMonitor != 0 {
+		return
+	}
 	a.LiveApps = slices.Clone(f.Apps)
-	omit := a.recording.AppsOmit & domain.AppMetrics
-	if a.recording.AppsOff || omit == domain.AppMetrics || f.IntervalMS <= 0 || len(f.Apps) == 0 {
+	disabled := a.recording.AppsOmit & domain.AppMetrics
+	if a.recording.AppsOff || disabled == domain.AppMetrics || f.IntervalMS <= 0 || len(f.Apps) == 0 {
 		return
 	}
 	// Align to local time so an hourly bucket never crosses local midnight.
@@ -244,7 +247,8 @@ func (a *aggregate) appResources(f domain.AppResourceFrame) {
 	minuteMS := at.Truncate(time.Minute).Add(-time.Duration(at.Minute()%a.recording.AppPeriod()) * time.Minute).UnixMilli()
 	const minPersistMem = 16 << 20
 	for _, app := range f.Apps {
-		if app.AppID == "" {
+		omit := disabled | (app.Omitted & domain.AppMetrics)
+		if app.AppID == "" || omit == domain.AppMetrics {
 			continue
 		}
 		if omit&domain.CPU != 0 {

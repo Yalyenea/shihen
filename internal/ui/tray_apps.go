@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -17,7 +18,17 @@ type resourceMetric struct {
 	format      func(float64) string
 }
 
+func appResourceKinds() domain.ResourceMask {
+	if runtime.GOOS == "darwin" {
+		return domain.AppMetrics
+	}
+	return domain.AppMetrics &^ domain.Network
+}
+
 func trayMetrics(off domain.ResourceMask) []resourceMetric {
+	if off&domain.ActivityMonitor != 0 {
+		return nil
+	}
 	list := []resourceMetric{
 		{domain.CPU, "CPU", locales.CoreUsage(), func(a domain.AppResource) float64 { return a.CPUPct }, appPercent},
 		{domain.Memory, locales.ShortMemory(), locales.MemoryNow(), func(a domain.AppResource) float64 { return float64(a.MemBytes) }, func(v float64) string { return fmtBytes(int64(v)) }},
@@ -25,7 +36,8 @@ func trayMetrics(off domain.ResourceMask) []resourceMetric {
 		{domain.Network, locales.ShortNetwork(), locales.TrafficSum(), func(a domain.AppResource) float64 { return a.NetRxBPS + a.NetTxBPS }, appRate},
 		{domain.Disk, locales.Disk(), locales.DiskSum(), func(a domain.AppResource) float64 { return a.DiskReadBPS + a.DiskWriteBPS }, appRate},
 	}
-	return slices.DeleteFunc(list, func(m resourceMetric) bool { return off&m.kind != 0 })
+	available := appResourceKinds() &^ off
+	return slices.DeleteFunc(list, func(m resourceMetric) bool { return available&m.kind == 0 })
 }
 
 func appPercent(v float64) string {
@@ -41,7 +53,7 @@ func (m resourceMetric) top(apps []domain.AppResource, limit int) []domain.AppRe
 	// Keep only the small visible prefix. Snapshots are shared with the main window.
 	top := make([]domain.AppResource, 0, limit+1)
 	for _, a := range apps {
-		if !(m.value(a) > 0) {
+		if a.Omitted&m.kind != 0 || !(m.value(a) > 0) {
 			continue
 		}
 		i, _ := slices.BinarySearchFunc(top, a, func(x, y domain.AppResource) int {

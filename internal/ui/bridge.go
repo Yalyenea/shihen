@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -70,12 +72,12 @@ func pageEnabled(page string, off domain.ResourceMask) bool {
 
 func navItems(off domain.ResourceMask) []navItem {
 	items := []navItem{
-		{ID: PageOverview, Label: locales.Overview(), Shortcut: "⌘1", Icon: icoOverview},
-		{ID: PageSystem, Label: locales.System(), Shortcut: "⌘2", Icon: icoSystem},
-		{ID: PageApps, Label: locales.Apps(), Shortcut: "⌘3", Icon: icoApps},
-		{ID: PageKeys, Label: locales.Keyboard(), Shortcut: "⌘4", Icon: icoKeys},
-		{ID: PageAI, Label: "AI", Shortcut: "⌘5", Icon: icoAI},
-		{ID: PageSettings, Label: locales.Settings(), Shortcut: "⌘6", Icon: icoSettings},
+		{ID: PageOverview, Label: locales.Overview(), Shortcut: ui.ShortcutText(ui.Cmd, ui.Key1), Icon: icoOverview},
+		{ID: PageSystem, Label: locales.System(), Shortcut: ui.ShortcutText(ui.Cmd, ui.Key2), Icon: icoSystem},
+		{ID: PageApps, Label: locales.Apps(), Shortcut: ui.ShortcutText(ui.Cmd, ui.Key3), Icon: icoApps},
+		{ID: PageKeys, Label: locales.Keyboard(), Shortcut: ui.ShortcutText(ui.Cmd, ui.Key4), Icon: icoKeys},
+		{ID: PageAI, Label: "AI", Shortcut: ui.ShortcutText(ui.Cmd, ui.Key5), Icon: icoAI},
+		{ID: PageSettings, Label: locales.Settings(), Shortcut: ui.ShortcutText(ui.Cmd, ui.Key6), Icon: icoSettings},
 	}
 	return slices.DeleteFunc(items, func(n navItem) bool { return !pageEnabled(n.ID, off) })
 }
@@ -87,6 +89,8 @@ type HostActions struct {
 	SetQuickViewShortcut func(ui.KeyShortcut) error
 	HistorySettings      domain.HistorySettings
 	SetHistory           func(domain.HistorySettings)
+	KeyboardEnabled      bool
+	SetKeyboard          func(bool)
 	AIAgents             []string
 	AISettings           domain.AISettings
 	SetAI                func(domain.AISettings)
@@ -176,7 +180,7 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		selectedRange:  ui.NewSignal(domain.Today),
 		customFromMS:   ui.NewSignal(int64(0)),
 		customToMS:     ui.NewSignal(int64(0)),
-		keyboard:       ui.NewSignal(false),
+		keyboard:       ui.NewSignal(host.KeyboardEnabled),
 		theme:          ui.NewSignal(normalizeThemeMode(host.Theme)),
 		autostart:      ui.NewSignal(host.Autostart),
 		startHidden:    ui.NewSignal(host.StartHidden),
@@ -286,10 +290,12 @@ func (st *appState) toggleSidebar() {
 
 func (st *appState) toggleKeyboard(on bool) {
 	st.keyboard.Set(on)
-	if st.dash != nil {
+	if st.host.SetKeyboard != nil {
+		st.host.SetKeyboard(on)
+	} else if st.dash != nil {
 		st.dash.SetKeyboard(on)
 	}
-	if on && st.host.RequestPermission != nil {
+	if on && runtime.GOOS == "darwin" && st.host.RequestPermission != nil {
 		st.host.RequestPermission(PermInputMonitoring)
 	}
 }
@@ -482,7 +488,9 @@ func (st *appState) startBridge(c *ui.Context, onSnapshot func(*domain.Snapshot)
 							return
 						}
 						st.snap.Set(cur)
-						st.keyboard.Set(cur.KeyboardEnabled)
+						if st.host.SetKeyboard == nil {
+							st.keyboard.Set(cur.KeyboardEnabled)
+						}
 						if cur.IdleMinutes > 0 {
 							st.idleMinutes.Set(cur.IdleMinutes)
 							st.retentionDays.Set(cur.RetentionDays)
@@ -505,13 +513,27 @@ func latestSystem(snap *domain.Snapshot) *domain.SystemPoint {
 	return &pt
 }
 
-func firstHealthIssue(snap *domain.Snapshot) *domain.Status {
+func collectorVisible(source string, off domain.ResourceMask) bool {
+	switch {
+	case source == "app_usage":
+		return off&domain.ActivityMonitor == 0
+	case source == "key_stats":
+		return off&domain.KeyboardMonitor == 0
+	case source == "sys_metrics":
+		return domain.SystemMetrics&^off != 0
+	case strings.HasPrefix(source, "ai:"):
+		return off&domain.AIMonitor == 0
+	}
+	return true
+}
+
+func firstHealthIssue(snap *domain.Snapshot, off domain.ResourceMask) *domain.Status {
 	if snap == nil {
 		return nil
 	}
 	for i := range snap.Status {
 		cs := snap.Status[i]
-		if cs.State == domain.NeedsPermission || cs.State == domain.Error {
+		if (cs.State == domain.NeedsPermission || cs.State == domain.Error) && collectorVisible(cs.Source, off) {
 			return &cs
 		}
 	}
@@ -519,12 +541,10 @@ func firstHealthIssue(snap *domain.Snapshot) *domain.Status {
 }
 
 func permissionKindForStatus(cs domain.Status) string {
-	switch {
-	case cs.Source == "key_stats" || cs.Capability == "keyboard":
+	if cs.Permission == domain.InputMonitoring {
 		return PermInputMonitoring
-	default:
-		return ""
 	}
+	return ""
 }
 
 func permissionName(p domain.Permission) string {

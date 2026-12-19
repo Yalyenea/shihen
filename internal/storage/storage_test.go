@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"shihen/internal/domain"

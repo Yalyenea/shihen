@@ -80,11 +80,16 @@ func findCLI(home, name string) string {
 	return ""
 }
 
-func quotaCommand(ctx context.Context, path, home string, args ...string) ([]byte, error) {
+func newQuotaCommand(ctx context.Context, path, home string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = home
 	cmd.WaitDelay = time.Second
-	return cmd.Output()
+	configureQuotaCommand(cmd)
+	return cmd
+}
+
+func quotaCommand(ctx context.Context, path, home string, args ...string) ([]byte, error) {
+	return newQuotaCommand(ctx, path, home, args...).Output()
 }
 
 func (s *scanner) readQuota(ctx context.Context, path, home string) []domain.Quota {
@@ -92,8 +97,7 @@ func (s *scanner) readQuota(ctx context.Context, path, home string) []domain.Quo
 	switch s.agent {
 	case "agy":
 		// Older clients can interpret unknown subcommands as prompts.
-		cmd := exec.CommandContext(ctx, path, "--help")
-		cmd.Dir = home
+		cmd := newQuotaCommand(ctx, path, home, "--help")
 		help, err := cmd.CombinedOutput()
 		if err != nil || !strings.Contains(string(help), "  usage ") {
 			return nil
@@ -173,9 +177,7 @@ func (c *checkpoint) agyQuotas(data []byte, user string, at time.Time) []domain.
 // Use the CLI's own signed-in identity. Only daemon control frames are sent:
 // Qoder can treat a slash command in print mode as a model prompt.
 func (c *checkpoint) qoderQuota(ctx context.Context, path, home, agent string) []domain.Quota {
-	cmd := exec.CommandContext(ctx, path, "--sdk")
-	cmd.Dir = home
-	cmd.WaitDelay = time.Second
+	cmd := newQuotaCommand(ctx, path, home, "--sdk")
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil

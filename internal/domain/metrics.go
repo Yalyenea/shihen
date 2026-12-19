@@ -79,7 +79,8 @@ type SystemPoint struct {
 	MemWired      *int64
 	MemCompressed *int64
 	MemCached     *int64
-	MemPressure   *string // normal, warning or critical
+	MemPressure   *string  // normal, warning or critical
+	MemStallPct   *float64 // Linux PSI: time with at least one task stalled on memory over 10s
 	SwapUsed      *int64
 	SwapTotal     *int64
 	DiskUsed      *int64

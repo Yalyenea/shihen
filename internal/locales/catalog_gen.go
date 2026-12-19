@@ -826,16 +826,16 @@ func (msgs Messages) ToggleSidebar() string {
 	return Catalog.Format(msgs.locale, "toggleSidebar", nil)
 }
 
-// SidebarShortcut says "切换侧边栏  ⌘B"
+// SidebarShortcut says "切换侧边栏  {shortcut}"
 // in the language the app shows.
-func SidebarShortcut() string {
-	return Catalog.Say("sidebarShortcut", nil)
+func SidebarShortcut(shortcut string) string {
+	return Catalog.Say("sidebarShortcut", map[string]any{"shortcut": shortcut})
 }
 
-// SidebarShortcut says "切换侧边栏  ⌘B"
+// SidebarShortcut says "切换侧边栏  {shortcut}"
 // in the language of msgs.
-func (msgs Messages) SidebarShortcut() string {
-	return Catalog.Format(msgs.locale, "sidebarShortcut", nil)
+func (msgs Messages) SidebarShortcut(shortcut string) string {
+	return Catalog.Format(msgs.locale, "sidebarShortcut", map[string]any{"shortcut": shortcut})
 }
 
 // PermissionHint says "需要权限授权，点击查看"
@@ -1726,13 +1726,13 @@ func (msgs Messages) MonitorKeys() string {
 	return Catalog.Format(msgs.locale, "monitorKeys", nil)
 }
 
-// TrackingKeys says "采集中 · 仅计频次，不记录文本"
+// TrackingKeys says "采集中 · 汇总键位和快捷键次数，不记录输入文本"
 // in the language the app shows.
 func TrackingKeys() string {
 	return Catalog.Say("trackingKeys", nil)
 }
 
-// TrackingKeys says "采集中 · 仅计频次，不记录文本"
+// TrackingKeys says "采集中 · 汇总键位和快捷键次数，不记录输入文本"
 // in the language of msgs.
 func (msgs Messages) TrackingKeys() string {
 	return Catalog.Format(msgs.locale, "trackingKeys", nil)
@@ -2746,18 +2746,6 @@ func (msgs Messages) Sidebar() string {
 	return Catalog.Format(msgs.locale, "sidebar", nil)
 }
 
-// CollectAI says "采集 AI 用量"
-// in the language the app shows.
-func CollectAI() string {
-	return Catalog.Say("collectAI", nil)
-}
-
-// CollectAI says "采集 AI 用量"
-// in the language of msgs.
-func (msgs Messages) CollectAI() string {
-	return Catalog.Format(msgs.locale, "collectAI", nil)
-}
-
 // CollectAgent says "采集 {name} 用量"
 // in the language the app shows.
 func CollectAgent(name string) string {
@@ -2780,18 +2768,6 @@ func AiCollectionHelp() string {
 // in the language of msgs.
 func (msgs Messages) AiCollectionHelp() string {
 	return Catalog.Format(msgs.locale, "aiCollectionHelp", nil)
-}
-
-// GlobalKeyboard says "全局键盘统计"
-// in the language the app shows.
-func GlobalKeyboard() string {
-	return Catalog.Say("globalKeyboard", nil)
-}
-
-// GlobalKeyboard says "全局键盘统计"
-// in the language of msgs.
-func (msgs Messages) GlobalKeyboard() string {
-	return Catalog.Format(msgs.locale, "globalKeyboard", nil)
 }
 
 // InputMonitoring says "输入监控"
@@ -2974,13 +2950,13 @@ func (msgs Messages) MonitorItem(name string) string {
 	return Catalog.Format(msgs.locale, "monitorItem", map[string]any{"name": name})
 }
 
-// MonitorHelp says "关闭后停止采集并隐藏对应内容。重新开启时恢复原来的历史记录和状态栏选项。"
+// MonitorHelp says "…"
 // in the language the app shows.
 func MonitorHelp() string {
 	return Catalog.Say("monitorHelp", nil)
 }
 
-// MonitorHelp says "关闭后停止采集并隐藏对应内容。重新开启时恢复原来的历史记录和状态栏选项。"
+// MonitorHelp says "…"
 // in the language of msgs.
 func (msgs Messages) MonitorHelp() string {
 	return Catalog.Format(msgs.locale, "monitorHelp", nil)
@@ -3214,13 +3190,13 @@ func (msgs Messages) Records(count string) string {
 	return Catalog.Format(msgs.locale, "records", map[string]any{"count": count})
 }
 
-// Reveal says "在访达中显示"
+// Reveal says "打开所在文件夹"
 // in the language the app shows.
 func Reveal() string {
 	return Catalog.Say("reveal", nil)
 }
 
-// Reveal says "在访达中显示"
+// Reveal says "打开所在文件夹"
 // in the language of msgs.
 func (msgs Messages) Reveal() string {
 	return Catalog.Format(msgs.locale, "reveal", nil)
@@ -3980,6 +3956,42 @@ func MemoryMix() string {
 // in the language of msgs.
 func (msgs Messages) MemoryMix() string {
 	return Catalog.Format(msgs.locale, "memoryMix", nil)
+}
+
+// AvailableMemory says "可用内存"
+// in the language the app shows.
+func AvailableMemory() string {
+	return Catalog.Say("availableMemory", nil)
+}
+
+// AvailableMemory says "可用内存"
+// in the language of msgs.
+func (msgs Messages) AvailableMemory() string {
+	return Catalog.Format(msgs.locale, "availableMemory", nil)
+}
+
+// MemoryPSI says "内存等待 · 近 10 秒"
+// in the language the app shows.
+func MemoryPSI() string {
+	return Catalog.Say("memoryPSI", nil)
+}
+
+// MemoryPSI says "内存等待 · 近 10 秒"
+// in the language of msgs.
+func (msgs Messages) MemoryPSI() string {
+	return Catalog.Format(msgs.locale, "memoryPSI", nil)
+}
+
+// AppNetworkUnavailable says "当前系统仅提供整机网络流量。"
+// in the language the app shows.
+func AppNetworkUnavailable() string {
+	return Catalog.Say("appNetworkUnavailable", nil)
+}
+
+// AppNetworkUnavailable says "当前系统仅提供整机网络流量。"
+// in the language of msgs.
+func (msgs Messages) AppNetworkUnavailable() string {
+	return Catalog.Format(msgs.locale, "appNetworkUnavailable", nil)
 }
 
 // Wired says "不可换出"

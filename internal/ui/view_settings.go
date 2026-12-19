@@ -3,7 +3,6 @@ package ui
 import (
 	"cmp"
 	"fmt"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,9 +46,7 @@ func viewSettings(st *appState) {
 			return s.Of(s.MaxWidth(680), s.Columns(s.Repeat(1, s.Fr(1))))
 		})).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(20)).Children(func() {
-				if st.host.SetHistory != nil {
-					monitorSettings(st)
-				}
+				monitorSettings(st)
 				menuBarSettings(st)
 				generalSettings(st)
 				if st.host.SetHistory != nil {
@@ -59,7 +56,7 @@ func viewSettings(st *appState) {
 			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(20)).Children(func() {
 				collectionSettings(st)
 				if st.host.SetAI != nil {
-					aiCollectionSettings(st)
+					ui.Show(st.aiEnabled, func() { aiCollectionSettings(st) })
 				}
 				storageSettings(st, func() { confirmClear.Set(true) })
 			})
@@ -241,35 +238,6 @@ func generalSettings(st *appState) {
 
 func collectionSettings(st *appState) {
 	settingsGroup(locales.Permissions(), icoSystem, func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.MinHeight(43)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
-				ui.Text(locales.GlobalKeyboard()).Style(stNum)
-				if runtime.GOOS == "darwin" {
-					ui.Dynamic(func() {
-						if !st.keyboard.Get() {
-							ui.Text(locales.PermissionNeeded(locales.InputMonitoring())).Style(stMuted)
-							return
-						}
-						if snap := st.historyFrame.Get(); snap != nil {
-							for _, cs := range snap.Status {
-								if permissionKindForStatus(cs) != PermInputMonitoring {
-									continue
-								}
-								if cs.State == domain.NeedsPermission {
-									ui.Text(locales.NeedPermission(locales.InputMonitoring())).Style(stMuted, s.TextColor(colAmber))
-								} else if cs.State == domain.Active {
-									ui.Text(locales.Granted(locales.InputMonitoring())).Style(stMuted, s.TextColor(colTeal))
-								}
-								return
-							}
-						}
-						ui.Text(locales.Checking(locales.InputMonitoring())).Style(stMuted)
-					})
-				}
-			})
-			ui.Switch(st.keyboard, "").Label(locales.GlobalKeyboard()).OnChange(func() { st.toggleKeyboard(st.keyboard.Peek()) })
-		})
-		settingsDivider()
 		ui.Dynamic(func() {
 			snap := st.historyFrame.Get()
 			if snap == nil || len(snap.Status) == 0 {
@@ -282,7 +250,7 @@ func collectionSettings(st *appState) {
 			})
 			off := st.disabled()
 			for _, cs := range items {
-				if (cs.Source == "app_usage" && off&domain.ActivityMonitor != 0) || (cs.Source == "sys_metrics" && domain.SystemMetrics&^off == 0) {
+				if !collectorVisible(cs.Source, off) {
 					continue
 				}
 				if st.host.SetAI == nil || !strings.HasPrefix(cs.Source, "ai:") {
@@ -293,52 +261,43 @@ func collectionSettings(st *appState) {
 	})
 }
 
+func (st *appState) updateAI(next domain.AISettings) {
+	st.aiSettings = next
+	st.host.SetAI(next)
+}
+
 func aiCollectionSettings(st *appState) {
-	save := func(next domain.AISettings) {
-		st.aiSettings = next
-		st.host.SetAI(next)
-	}
 	settingsGroup(locales.AiUsage(), icoAI, func() {
-		enabled := st.aiEnabled
-		settingRow(locales.CollectAI(), func() {
-			ui.Switch(enabled, "").Label(locales.CollectAI()).OnChange(func() {
-				next := st.aiSettings
-				next.Disabled = !enabled.Peek()
-				save(next)
-			})
-		})
 		ui.Text(locales.AiCollectionHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.45), s.Padding(0, 0, 6, 0))
-		ui.Show(enabled, func() {
-			settingsDivider()
-			for _, agent := range st.host.AIAgents {
-				name := friendlyAgent(agent, "")
-				if agent == "agy" {
-					name = "Antigravity CLI (agy)"
-				}
-				on := ui.NewSignal(st.aiSettings.Selected(agent))
-				settingRow(name, func() {
-					ui.Dynamic(func() {
-						if !on.Get() {
-							ui.Text(locales.Disabled()).Style(stSubtle)
-							return
-						}
-						if snap := st.historyFrame.Get(); snap != nil {
-							for _, cs := range snap.Status {
-								if cs.Source == "ai:"+agent {
-									_, col, text := collectorStatus(cs, snap.AsOfMS)
-									ui.Text(text).Style(stMuted, s.TextColor(col), s.SingleLine(true))
-									return
-								}
+		settingsDivider()
+		for _, agent := range st.host.AIAgents {
+			name := friendlyAgent(agent, "")
+			if agent == "agy" {
+				name = "Antigravity CLI (agy)"
+			}
+			on := ui.NewSignal(st.aiSettings.Selected(agent))
+			settingRow(name, func() {
+				ui.Dynamic(func() {
+					if !on.Get() {
+						ui.Text(locales.Disabled()).Style(stSubtle)
+						return
+					}
+					if snap := st.historyFrame.Get(); snap != nil {
+						for _, cs := range snap.Status {
+							if cs.Source == "ai:"+agent {
+								_, col, text := collectorStatus(cs, snap.AsOfMS)
+								ui.Text(text).Style(stMuted, s.TextColor(col), s.SingleLine(true))
+								return
 							}
 						}
-						ui.Text("—").Style(stSubtle)
-					})
-					ui.Switch(on, "").Label(locales.CollectAgent(name)).OnChange(func() {
-						save(st.aiSettings.WithAgent(agent, on.Peek()))
-					})
+					}
+					ui.Text("—").Style(stSubtle)
 				})
-			}
-		})
+				ui.Switch(on, "").Label(locales.CollectAgent(name)).OnChange(func() {
+					st.updateAI(st.aiSettings.WithAgent(agent, on.Peek()))
+				})
+			})
+		}
 	})
 }
 
@@ -369,17 +328,41 @@ func (st *appState) updateRecording(change func(*domain.HistorySettings)) {
 }
 
 func monitorSettings(st *appState) {
-	options := resourceOptions()
+	toggle := func(label string, enabled *ui.Signal[bool], change func(bool)) {
+		settingRow(label, func() {
+			ui.Switch(enabled, "").Label(locales.MonitorItem(label)).OnChange(func() { change(enabled.Peek()) })
+		})
+	}
+	resource := func(option monitorOption) {
+		enabled := ui.NewSignal(st.recording.Peek().MonitorOff&option.key == 0)
+		toggle(option.label, enabled, func(on bool) {
+			st.updateRecording(func(cfg *domain.HistorySettings) {
+				if on {
+					cfg.MonitorOff &^= option.key
+				} else {
+					cfg.MonitorOff |= option.key
+				}
+			})
+		})
+	}
 	settingsGroup(locales.MonitorItems(), icoSystem, func() {
 		ui.Text(locales.MonitorHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
 		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(2, s.Fr(1))), s.GapX(24)).Children(func() {
-			for _, option := range append([]monitorOption{{domain.ActivityMonitor, locales.AppActivity()}}, options...) {
-				enabled := ui.NewSignal(st.recording.Peek().MonitorOff&option.key == 0)
-				settingRow(option.label, func() {
-					ui.Switch(enabled, "").Label(locales.MonitorItem(option.label)).OnChange(func() {
-						st.updateRecording(func(cfg *domain.HistorySettings) { cfg.MonitorOff ^= option.key })
-					})
+			if st.host.SetHistory != nil {
+				resource(monitorOption{domain.ActivityMonitor, locales.Apps()})
+			}
+			toggle(locales.KeyStats(), st.keyboard, st.toggleKeyboard)
+			if st.host.SetAI != nil {
+				toggle(locales.AiUsage(), st.aiEnabled, func(on bool) {
+					next := st.aiSettings
+					next.Disabled = !on
+					st.updateAI(next)
 				})
+			}
+			if st.host.SetHistory != nil {
+				for _, option := range resourceOptions() {
+					resource(option)
+				}
 			}
 		})
 	})
@@ -431,11 +414,14 @@ func historySettings(st *appState) {
 				metrics(locales.RecordSystem(), func(s *domain.HistorySettings) *domain.ResourceMask { return &s.SystemOmit }, domain.SystemMetrics)
 			})
 		})
-		ui.Show(func() bool { return domain.AppMetrics&^st.disabled() != 0 }, func() {
+		ui.Show(func() bool {
+			off := st.disabled()
+			return off&domain.ActivityMonitor == 0 && appResourceKinds()&^off != 0
+		}, func() {
 			settingsDivider()
 			toggle(locales.RecordApps(), func(s *domain.HistorySettings) *bool { return &s.AppsOff })
 			ui.Show(func() bool { return !st.recording.Get().AppsOff }, func() {
-				metrics(locales.RecordApps(), func(s *domain.HistorySettings) *domain.ResourceMask { return &s.AppsOmit }, domain.AppMetrics)
+				metrics(locales.RecordApps(), func(s *domain.HistorySettings) *domain.ResourceMask { return &s.AppsOmit }, appResourceKinds())
 				settingOptions(locales.AppPeriod(), func() int { return st.recording.Get().AppPeriod() }, func(n int) {
 					st.updateRecording(func(s *domain.HistorySettings) { s.AppMinutes = n })
 				}, locales.PeriodLabel, choice[int]{1, locales.OneMinute()}, choice[int]{15, locales.FifteenMinutes()}, choice[int]{60, locales.OneHour()})
@@ -508,7 +494,7 @@ func collectorStatus(cs domain.Status, nowMS int64) (s.Color, s.Color, string) {
 	case domain.NeedsPermission:
 		dotCol = colAmber
 		stateCol = colAmber
-		if cs.Permission != "" && permissionKindForStatus(cs) == "" {
+		if cs.Permission != "" {
 			stateText = locales.StatusPermission(permissionName(cs.Permission))
 		} else {
 			stateText = locales.NeedsAccess()

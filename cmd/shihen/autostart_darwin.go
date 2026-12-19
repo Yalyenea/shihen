@@ -4,81 +4,39 @@ package main
 
 import (
 	"bytes"
-	"encoding/xml"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/ebitengine/purego/objc"
+	"github.com/egoist/mygo"
 )
 
-const launchAgentLabel = "com.shihen.app"
-
-func autostartSupported() bool { return true }
-
-func autostartPlistPath() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, "Library", "LaunchAgents", launchAgentLabel+".plist"), nil
-}
-
-func autostartEnabled() bool {
-	path, err := autostartPlistPath()
-	if err != nil {
-		return false
-	}
-	_, err = os.Stat(path)
-	return err == nil
-}
-
-func setAutostart(enabled bool) error {
-	path, err := autostartPlistPath()
-	if err != nil {
-		return err
-	}
-	if !enabled {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+// Older releases used a LaunchAgent. On macOS 12 MyGo still uses that path.
+func migrateLoginItem() error {
+	if objc.GetClass("SMAppService") == 0 {
 		return nil
 	}
-	exe, err := os.Executable()
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
-	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = resolved
+	path := filepath.Join(home, "Library", "LaunchAgents", "com.shihen.app.plist")
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	var escaped bytes.Buffer
-	if err := xml.EscapeText(&escaped, []byte(exe)); err != nil {
+	if err != nil {
 		return err
 	}
-	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>Label</key>
-	<string>%s</string>
-	<key>ProgramArguments</key>
-	<array>
-		<string>%s</string>
-		<string>--background</string>
-	</array>
-	<key>RunAtLoad</key>
-	<true/>
-	<key>ProcessType</key>
-	<string>Background</string>
-</dict>
-</plist>
-`, launchAgentLabel, escaped.String())
-
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+	if !bytes.Contains(data, []byte("Shihen.app/Contents/MacOS/Shihen</string>")) ||
+		!bytes.Contains(data, []byte("<string>--background</string>")) {
+		return nil
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(plist), 0o644); err != nil {
-		return err
+	if !mygo.App.OpenAtLogin() {
+		if err := mygo.App.SetOpenAtLogin(true); err != nil {
+			return err
+		}
 	}
-	return os.Rename(tmp, path)
+	return os.Remove(path)
 }

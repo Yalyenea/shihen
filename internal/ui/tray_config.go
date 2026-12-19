@@ -216,6 +216,30 @@ func FormatTrayTitleWithConfig(snap *domain.Snapshot, cfg TrayConfig) string {
 	return strings.Join(parts, "  ")
 }
 
+// DesktopTrayText provides a one-line panel label and the selected readings
+// in a tooltip small enough for the Windows notification area.
+func DesktopTrayText(appName string, snap *domain.Snapshot, cfg TrayConfig) (string, string) {
+	title := FormatTrayTitleWithConfig(snap, cfg)
+	if title == "" {
+		return "", appName
+	}
+	if cfg.Style != TrayStyleStacked {
+		return title, appName + "\n" + title
+	}
+	var top, bottom []string
+	for _, col := range BuildTrayColumns(snap, cfg) {
+		top = append(top, col.Top.text())
+		if col.Bot != nil {
+			bottom = append(bottom, col.Bot.text())
+		}
+	}
+	tip := appName + "\n" + strings.Join(top, "  ")
+	if len(bottom) > 0 {
+		tip += "\n" + strings.Join(bottom, "  ")
+	}
+	return title, tip
+}
+
 // FormatTrayPreview formats a concise human-readable preview for the Settings page.
 func FormatTrayPreview(snap *domain.Snapshot, cfg TrayConfig) string {
 	cfg = cfg.normalized()

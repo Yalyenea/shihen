@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -20,28 +21,46 @@ type keyCap struct {
 	Hand  int // -1 left, 1 right, 0 center/neutral
 }
 
-// Standard compact macOS ANSI keyboard layout (5 rows) using hardware virtual keycodes.
-var macKeyboardRows = [][]keyCap{
-	{
-		{50, "`", 1, -1}, {18, "1", 1, -1}, {19, "2", 1, -1}, {20, "3", 1, -1}, {21, "4", 1, -1}, {23, "5", 1, -1},
-		{22, "6", 1, 1}, {26, "7", 1, 1}, {28, "8", 1, 1}, {25, "9", 1, 1}, {29, "0", 1, 1}, {27, "-", 1, 1}, {24, "=", 1, 1}, {51, "⌫", 1.6, 1},
-	},
-	{
-		{48, "Tab", 1.5, -1}, {12, "Q", 1, -1}, {13, "W", 1, -1}, {14, "E", 1, -1}, {15, "R", 1, -1}, {17, "T", 1, -1},
-		{16, "Y", 1, 1}, {32, "U", 1, 1}, {34, "I", 1, 1}, {31, "O", 1, 1}, {35, "P", 1, 1}, {33, "[", 1, 1}, {30, "]", 1, 1}, {42, "\\", 1.1, 1},
-	},
-	{
-		{57, "⇪", 1.8, -1}, {0, "A", 1, -1}, {1, "S", 1, -1}, {2, "D", 1, -1}, {3, "F", 1, -1}, {5, "G", 1, -1},
-		{4, "H", 1, 1}, {38, "J", 1, 1}, {40, "K", 1, 1}, {37, "L", 1, 1}, {41, ";", 1, 1}, {39, "'", 1, 1}, {36, "↩", 1.8, 1},
-	},
-	{
-		{56, "⇧", 2.3, -1}, {6, "Z", 1, -1}, {7, "X", 1, -1}, {8, "C", 1, -1}, {9, "V", 1, -1}, {11, "B", 1, -1},
-		{45, "N", 1, 1}, {46, "M", 1, 1}, {43, ",", 1, 1}, {47, ".", 1, 1}, {44, "/", 1, 1}, {60, "⇧", 2.3, 1},
-	},
-	{
+var keyboardRows = keyboardLayout(runtime.GOOS)
+
+// All histories use the same physical position IDs. Only keycaps and the
+// modifier row vary between compact ANSI layouts.
+func keyboardLayout(platform string) [][]keyCap {
+	backspace, caps, enter, shift := "⌫", "⇪", "↩", "⇧"
+	bottom := []keyCap{
 		{59, "⌃", 1.2, -1}, {58, "⌥", 1.2, -1}, {55, "⌘", 1.5, -1}, {49, "Space", 5.4, 0},
-		{54, "⌘", 1.5, 1}, {61, "⌥", 1.2, 1}, {123, "←", 0.9, 1}, {126, "↑", 0.9, 1}, {125, "↓", 0.9, 1}, {124, "→", 0.9, 1},
-	},
+		{54, "⌘", 1.5, 1}, {61, "⌥", 1.2, 1},
+	}
+	if platform != "darwin" {
+		backspace, caps, enter, shift = "Bksp", "Caps", "Enter", "Shift"
+		meta := "Super"
+		if platform == "windows" {
+			meta = "Win"
+		}
+		bottom = []keyCap{
+			{59, "Ctrl", 1.2, -1}, {55, meta, 1.3, -1}, {58, "Alt", 1.2, -1}, {49, "Space", 4.6, 0},
+			{61, "Alt", 1.2, 1}, {54, meta, 1.3, 1}, {62, "Ctrl", 1.2, 1},
+		}
+	}
+	return [][]keyCap{
+		{
+			{50, "`", 1, -1}, {18, "1", 1, -1}, {19, "2", 1, -1}, {20, "3", 1, -1}, {21, "4", 1, -1}, {23, "5", 1, -1},
+			{22, "6", 1, 1}, {26, "7", 1, 1}, {28, "8", 1, 1}, {25, "9", 1, 1}, {29, "0", 1, 1}, {27, "-", 1, 1}, {24, "=", 1, 1}, {51, backspace, 1.6, 1},
+		},
+		{
+			{48, "Tab", 1.5, -1}, {12, "Q", 1, -1}, {13, "W", 1, -1}, {14, "E", 1, -1}, {15, "R", 1, -1}, {17, "T", 1, -1},
+			{16, "Y", 1, 1}, {32, "U", 1, 1}, {34, "I", 1, 1}, {31, "O", 1, 1}, {35, "P", 1, 1}, {33, "[", 1, 1}, {30, "]", 1, 1}, {42, "\\", 1.1, 1},
+		},
+		{
+			{57, caps, 1.8, -1}, {0, "A", 1, -1}, {1, "S", 1, -1}, {2, "D", 1, -1}, {3, "F", 1, -1}, {5, "G", 1, -1},
+			{4, "H", 1, 1}, {38, "J", 1, 1}, {40, "K", 1, 1}, {37, "L", 1, 1}, {41, ";", 1, 1}, {39, "'", 1, 1}, {36, enter, 1.8, 1},
+		},
+		{
+			{56, shift, 2.3, -1}, {6, "Z", 1, -1}, {7, "X", 1, -1}, {8, "C", 1, -1}, {9, "V", 1, -1}, {11, "B", 1, -1},
+			{45, "N", 1, 1}, {46, "M", 1, 1}, {43, ",", 1, 1}, {47, ".", 1, 1}, {44, "/", 1, 1}, {60, shift, 2.3, 1},
+		},
+		append(bottom, keyCap{123, "←", 0.9, 1}, keyCap{126, "↑", 0.9, 1}, keyCap{125, "↓", 0.9, 1}, keyCap{124, "→", 0.9, 1}),
+	}
 }
 
 var (
@@ -115,7 +134,7 @@ func viewKeys(st *appState) {
 						ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 							ui.Text(msg).Style(s.FontSize(12), s.TextColor(colAmber), s.LineHeight(1.45))
 						})
-						if cs.State == domain.NeedsPermission {
+						if cs.State == domain.NeedsPermission && cs.Permission == domain.InputMonitoring {
 							ui.Text(locales.OpenSettings()).Style(
 								stRangeTab,
 								s.TextColor(colAmber),
@@ -173,184 +192,198 @@ func viewKeys(st *appState) {
 			}, nil)
 		})
 
-		// Keyboard heatmap section with compact 5-dot scale legend.
-		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Justify(s.SpaceBetween), s.Gap(12)).Children(func() {
-				ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-					ui.Text(locales.Heatmap()).Style(stSecTitle)
-					renderHeatmapLegend()
-				})
-				ui.Text(func() string {
-					snap := st.historyFrame.Get()
-					if snap == nil || snap.History == nil || len(snap.History.Keys.KeyCodes) == 0 {
-						if snap != nil && !snap.KeyboardEnabled {
-							return locales.EnableHeatmap()
-						}
-						return locales.NoKeystrokes()
-					}
-					return formatHeatmapSummary(snap.History.Keys.KeyCodes)
-				}).Style(stNumMuted)
+		keyDetails(st)
+		keyCadence(st)
+	})
+}
+
+func keyDetails(st *appState) {
+	// Keyboard heatmap section with compact 5-dot scale legend.
+	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Justify(s.SpaceBetween), s.Gap(12)).Children(func() {
+			ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+				ui.Text(locales.Heatmap()).Style(stSecTitle)
+				renderHeatmapLegend()
 			})
-			ui.Dynamic(func() {
-				var codes map[int]int64
-				if snap := st.historyFrame.Get(); snap != nil && snap.History != nil {
-					codes = snap.History.Keys.KeyCodes
+			ui.Text(func() string {
+				snap := st.historyFrame.Get()
+				if snap == nil || snap.History == nil || len(snap.History.Keys.KeyCodes) == 0 {
+					if snap != nil && !snap.KeyboardEnabled {
+						return locales.EnableHeatmap()
+					}
+					return locales.NoKeystrokes()
 				}
-				renderKeyboardHeatmap(codes)
-			})
+				return formatHeatmapSummary(snap.History.Keys.KeyCodes)
+			}).Style(stNumMuted)
 		})
+		ui.Dynamic(func() {
+			var codes map[int]int64
+			if snap := st.historyFrame.Get(); snap != nil && snap.History != nil {
+				codes = snap.History.Keys.KeyCodes
+			}
+			if len(codes) > 0 || keyboardHeatmapActive(st) {
+				renderKeyboardHeatmap(codes)
+			}
+		})
+	})
 
-		// Top shortcuts & category breakdown.
-		ui.Box().Style(sectionGrid(48)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
-				sectionHeader(locales.Shortcuts(), func() {
-					ui.Text(func() string {
-						snap := st.historyFrame.Get()
-						if snap == nil || snap.History == nil || snap.History.Keys.Total == 0 {
-							return ""
-						}
-						sc := snap.History.Keys.Counts.Shortcut
-						pct := float64(sc) * 100 / float64(snap.History.Keys.Total)
-						return fmt.Sprintf(locales.ShortcutShare(), fmtCount(sc), pct)
-					}).Style(stNumMuted)
-				})
-				ui.Dynamic(func() {
-					snap := st.historyFrame.Get()
-					if snap == nil || snap.History == nil {
-						ui.Text(locales.WaitingForData()).Style(stSubtle)
-						return
-					}
-					combos := effectiveCombos(snap.History.Keys)
-					if len(combos) == 0 {
-						if !snap.KeyboardEnabled {
-							ui.Text(locales.EnableShortcuts()).Style(stSubtle)
-						} else {
-							ui.Text(locales.NoShortcuts()).Style(stSubtle)
-						}
-						return
-					}
-					if len(combos) > 10 {
-						combos = combos[:10]
-					}
-					maxHits := max(combos[0].Hits, 1)
-					cols := s.Columns(s.Tracks(s.Fixed(68), s.Fr(1), s.Fixed(56)))
-					ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-						for _, item := range combos {
-							pct := float64(item.Hits) * 100 / float64(maxHits)
-							ui.Box().Style(s.Width(s.Fill), cols, s.Gap(10), s.Align(s.Center)).Children(func() {
-								ui.Text(item.Combo).Style(stBody, s.FontWeight(s.Semibold), s.NoWrap(true))
-								slimBar(pct, colRose, 5)
-								ui.Text(fmtCount(item.Hits)).Style(stNumMuted, s.TextAlign(s.End))
-							})
-						}
-					})
-				})
-			})
-
-			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
-				sectionHeader(locales.KeyGroups(), func() {
-					ui.Text(func() string {
-						snap := st.historyFrame.Get()
-						if snap == nil || snap.History == nil || (snap.History.Keys.ActiveMinutes == 0 && snap.History.Keys.Total == 0) {
-							return ""
-						}
-						return fmt.Sprintf(locales.ActiveMinutes(), snap.History.Keys.ActiveMinutes)
-					}).Style(stNumMuted)
-				})
-				ui.Dynamic(func() {
+	// Top shortcuts & category breakdown.
+	ui.Box().Style(sectionGrid(48)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+			sectionHeader(locales.Shortcuts(), func() {
+				ui.Text(func() string {
 					snap := st.historyFrame.Get()
 					if snap == nil || snap.History == nil || snap.History.Keys.Total == 0 {
-						if snap != nil && !snap.KeyboardEnabled {
-							ui.Text(locales.EnableGroups()).Style(stSubtle)
-						} else {
-							ui.Text(locales.NoKeys()).Style(stSubtle)
-						}
-						return
-					}
-					c := snap.History.Keys.Counts
-					tot := float64(max(snap.History.Keys.Total, 1))
-					type catRow struct {
-						Name string
-						Val  int64
-						Col  s.Color
-					}
-					rows := []catRow{
-						{locales.Letters(), c.Alpha, colAccent},
-						{locales.Space(), c.Space, colCyan},
-						{locales.Modifiers(), c.Modifier, colTeal},
-						{locales.Backspace(), c.Backspace, colAmber},
-						{locales.Shortcut(), c.Shortcut, colRose},
-						{locales.Enter(), c.Enter, colAccent},
-						{locales.Numbers(), c.Digit, colCyan},
-						{locales.Arrows(), c.Arrow, colTeal},
-						{locales.Other(), c.Other, colMuted},
-					}
-					slices.SortFunc(rows, func(a, b catRow) int {
-						return cmp.Or(cmp.Compare(b.Val, a.Val), cmp.Compare(a.Name, b.Name))
-					})
-					cols := s.Columns(s.Tracks(s.Fixed(74), s.Fr(1), s.Fixed(84)))
-					ui.Column().Style(s.Width(s.Fill), s.Gap(9)).Children(func() {
-						for _, r := range rows {
-							pct := float64(r.Val) * 100 / tot
-							ui.Box().Style(s.Width(s.Fill), cols, s.Gap(12), s.Align(s.Center)).Children(func() {
-								ui.Text(r.Name).Style(stBody, s.NoWrap(true))
-								slimBar(pct, r.Col, 5)
-								ui.Text(fmt.Sprintf("%s · %.0f%%", fmtCount(r.Val), pct)).Style(stNumMuted, s.TextAlign(s.End))
-							})
-						}
-					})
-				})
-			})
-		})
-
-		// Hourly/Daily typing cadence bar chart.
-		ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
-			sectionHeader(locales.TimeDistribution(), func() {
-				ui.Text(func() string {
-					snap := st.historyFrame.Get()
-					if snap == nil || snap.History == nil {
 						return ""
 					}
-					var peak int64
-					for _, b := range snap.History.Hours {
-						if b.Keys.Total > peak {
-							peak = b.Keys.Total
-						}
-					}
-					if peak == 0 {
-						return ""
-					}
-					return fmt.Sprintf(locales.HourlyPeak(), fmtCount(peak))
+					sc := snap.History.Keys.Counts.Shortcut
+					pct := float64(sc) * 100 / float64(snap.History.Keys.Total)
+					return fmt.Sprintf(locales.ShortcutShare(), fmtCount(sc), pct)
 				}).Style(stNumMuted)
 			})
 			ui.Dynamic(func() {
 				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil {
-					bucketBarChart(locales.KeyTrend(), 122, nil, colTeal)
+					ui.Text(locales.WaitingForData()).Style(stSubtle)
 					return
 				}
-				h := snap.History
-				useDays := h.Window.ToMS-h.Window.FromMS > 36*3600_000 && len(h.Days) > 0
-				src := h.Hours
-				if useDays {
-					src = h.Days
-				}
-				bars := make([]barDatum, 0, len(src))
-				for _, b := range src {
-					lbl := formatAxisHour(b.StartMS, useDays)
-					tip := fmt.Sprintf(locales.KeyTip(), lbl, fmtCount(b.Keys.Total))
-					if b.Keys.KPM != nil {
-						tip = fmt.Sprintf(locales.KeySpeedTip(), lbl, fmtCount(b.Keys.Total), *b.Keys.KPM)
+				combos := effectiveCombos(snap.History.Keys)
+				if len(combos) == 0 {
+					if !snap.KeyboardEnabled {
+						ui.Text(locales.EnableShortcuts()).Style(stSubtle)
+					} else {
+						ui.Text(locales.NoShortcuts()).Style(stSubtle)
 					}
-					bars = append(bars, barDatum{
-						Label:   lbl,
-						Value:   float64(b.Keys.Total),
-						HasData: b.Keys.ObservedMS > 0,
-						Tip:     tip,
-					})
+					return
 				}
-				bucketBarChart(locales.KeyTrend(), 122, bars, colTeal)
+				if len(combos) > 10 {
+					combos = combos[:10]
+				}
+				maxHits := max(combos[0].Hits, 1)
+				width := float32(68)
+				if runtime.GOOS != "darwin" {
+					width = 136
+				}
+				cols := s.Columns(s.Tracks(s.Fixed(width), s.Fr(1), s.Fixed(56)))
+				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+					for _, item := range combos {
+						pct := float64(item.Hits) * 100 / float64(maxHits)
+						ui.Box().Style(s.Width(s.Fill), cols, s.Gap(10), s.Align(s.Center)).Children(func() {
+							ui.Text(item.Combo).Style(stBody, s.FontWeight(s.Semibold), s.SingleLine(true)).Tooltip(item.Combo)
+							slimBar(pct, colRose, 5)
+							ui.Text(fmtCount(item.Hits)).Style(stNumMuted, s.TextAlign(s.End))
+						})
+					}
+				})
 			})
+		})
+
+		ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+			sectionHeader(locales.KeyGroups(), func() {
+				ui.Text(func() string {
+					snap := st.historyFrame.Get()
+					if snap == nil || snap.History == nil || (snap.History.Keys.ActiveMinutes == 0 && snap.History.Keys.Total == 0) {
+						return ""
+					}
+					return fmt.Sprintf(locales.ActiveMinutes(), snap.History.Keys.ActiveMinutes)
+				}).Style(stNumMuted)
+			})
+			ui.Dynamic(func() {
+				snap := st.historyFrame.Get()
+				if snap == nil || snap.History == nil || snap.History.Keys.Total == 0 {
+					if snap != nil && !snap.KeyboardEnabled {
+						ui.Text(locales.EnableGroups()).Style(stSubtle)
+					} else {
+						ui.Text(locales.NoKeys()).Style(stSubtle)
+					}
+					return
+				}
+				c := snap.History.Keys.Counts
+				tot := float64(max(snap.History.Keys.Total, 1))
+				type catRow struct {
+					Name string
+					Val  int64
+					Col  s.Color
+				}
+				rows := []catRow{
+					{locales.Letters(), c.Alpha, colAccent},
+					{locales.Space(), c.Space, colCyan},
+					{locales.Modifiers(), c.Modifier, colTeal},
+					{locales.Backspace(), c.Backspace, colAmber},
+					{locales.Shortcut(), c.Shortcut, colRose},
+					{locales.Enter(), c.Enter, colAccent},
+					{locales.Numbers(), c.Digit, colCyan},
+					{locales.Arrows(), c.Arrow, colTeal},
+					{locales.Other(), c.Other, colMuted},
+				}
+				slices.SortFunc(rows, func(a, b catRow) int {
+					return cmp.Or(cmp.Compare(b.Val, a.Val), cmp.Compare(a.Name, b.Name))
+				})
+				cols := s.Columns(s.Tracks(s.Fixed(74), s.Fr(1), s.Fixed(84)))
+				ui.Column().Style(s.Width(s.Fill), s.Gap(9)).Children(func() {
+					for _, r := range rows {
+						pct := float64(r.Val) * 100 / tot
+						ui.Box().Style(s.Width(s.Fill), cols, s.Gap(12), s.Align(s.Center)).Children(func() {
+							ui.Text(r.Name).Style(stBody, s.NoWrap(true))
+							slimBar(pct, r.Col, 5)
+							ui.Text(fmt.Sprintf("%s · %.0f%%", fmtCount(r.Val), pct)).Style(stNumMuted, s.TextAlign(s.End))
+						})
+					}
+				})
+			})
+		})
+	})
+
+}
+
+func keyCadence(st *appState) {
+	// Hourly/Daily typing cadence bar chart.
+	ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+		sectionHeader(locales.TimeDistribution(), func() {
+			ui.Text(func() string {
+				snap := st.historyFrame.Get()
+				if snap == nil || snap.History == nil {
+					return ""
+				}
+				var peak int64
+				for _, b := range snap.History.Hours {
+					if b.Keys.Total > peak {
+						peak = b.Keys.Total
+					}
+				}
+				if peak == 0 {
+					return ""
+				}
+				return fmt.Sprintf(locales.HourlyPeak(), fmtCount(peak))
+			}).Style(stNumMuted)
+		})
+		ui.Dynamic(func() {
+			snap := st.historyFrame.Get()
+			if snap == nil || snap.History == nil {
+				bucketBarChart(locales.KeyTrend(), 122, nil, colTeal)
+				return
+			}
+			h := snap.History
+			useDays := h.Window.ToMS-h.Window.FromMS > 36*3600_000 && len(h.Days) > 0
+			src := h.Hours
+			if useDays {
+				src = h.Days
+			}
+			bars := make([]barDatum, 0, len(src))
+			for _, b := range src {
+				lbl := formatAxisHour(b.StartMS, useDays)
+				tip := fmt.Sprintf(locales.KeyTip(), lbl, fmtCount(b.Keys.Total))
+				if b.Keys.KPM != nil {
+					tip = fmt.Sprintf(locales.KeySpeedTip(), lbl, fmtCount(b.Keys.Total), *b.Keys.KPM)
+				}
+				bars = append(bars, barDatum{
+					Label:   lbl,
+					Value:   float64(b.Keys.Total),
+					HasData: b.Keys.ObservedMS > 0,
+					Tip:     tip,
+				})
+			}
+			bucketBarChart(locales.KeyTrend(), 122, bars, colTeal)
 		})
 	})
 }
@@ -366,9 +399,22 @@ func renderHeatmapLegend() {
 	})
 }
 
+func keyboardHeatmapActive(st *appState) bool {
+	snap := st.historyFrame.Get()
+	if snap == nil || !snap.KeyboardEnabled || st.recording.Get().KeyCodesOff {
+		return false
+	}
+	for _, cs := range snap.Status {
+		if cs.Source == "key_stats" && cs.State == domain.Active {
+			return true
+		}
+	}
+	return false
+}
+
 func renderKeyboardHeatmap(codes map[int]int64) {
 	var maxHits, totalHits int64
-	for _, row := range macKeyboardRows {
+	for _, row := range keyboardRows {
 		for _, k := range row {
 			h := codes[k.Code]
 			totalHits += h
@@ -379,7 +425,7 @@ func renderKeyboardHeatmap(codes map[int]int64) {
 	}
 
 	ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
-		for _, row := range macKeyboardRows {
+		for _, row := range keyboardRows {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
 				for _, k := range row {
 					hits := codes[k.Code]
@@ -433,7 +479,7 @@ func formatHeatmapSummary(codes map[int]int64) string {
 		hits int64
 	}
 	var tops []topK
-	for _, row := range macKeyboardRows {
+	for _, row := range keyboardRows {
 		for _, k := range row {
 			h := codes[k.Code]
 			if h <= 0 {
@@ -472,11 +518,15 @@ func effectiveCombos(k domain.Keyboard) []domain.KeyCombo {
 	if len(k.Combos) > 0 {
 		return k.Combos
 	}
-	// Compatibility for pre-v3 records that only stored the 6 basic Cmd chords.
+	// Older records stored just the six primary-modifier shortcuts.
+	prefix := "Ctrl+"
+	if runtime.GOOS == "darwin" {
+		prefix = "⌘"
+	}
 	var out []domain.KeyCombo
 	for i, lbl := range domain.ChordLabels {
 		if k.Chords[i] > 0 {
-			out = append(out, domain.KeyCombo{Combo: "⌘" + lbl, Hits: k.Chords[i]})
+			out = append(out, domain.KeyCombo{Combo: prefix + lbl, Hits: k.Chords[i]})
 		}
 	}
 	slices.SortFunc(out, func(a, b domain.KeyCombo) int {

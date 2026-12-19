@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/shirou/gopsutil/v4/cpu"
-	"golang.org/x/sys/unix"
 	"shihen/internal/domain"
 )
 
@@ -72,6 +73,24 @@ func TestKeyMinute(t *testing.T) {
 	}
 }
 
+func TestKeyFlushOnMinuteBoundary(t *testing.T) {
+	var w keyWindow
+	w.advance(119990)
+	w.advance(120000)
+	countKey(&w.current, 49, 0)
+	var hits int64
+	err := w.flush(time.UnixMilli(120000), func(e domain.Event) error {
+		if e.Keys.ObservedMS <= 0 {
+			t.Fatal("empty observation would invalidate the storage transaction")
+		}
+		hits += e.Keys.Counts.Total()
+		return nil
+	})
+	if err != nil || hits != 1 {
+		t.Fatal(hits, err)
+	}
+}
+
 func TestRates(t *testing.T) {
 	a := counters{"keep": {10, 20}, "removed": {10, 20}, "reset": {100, 200}}
 	b := counters{"keep": {40, 60}, "new": {200, 100}, "reset": {1, 2}}
@@ -101,16 +120,7 @@ func TestSystemFirstFrame(t *testing.T) {
 	if p.MemTotal == nil || p.DiskTotal == nil || p.DiskUsed == nil || b.cpu == nil {
 		t.Fatal("missing system counters")
 	}
-	var fs unix.Statfs_t
-	if err := unix.Statfs("/", &fs); err != nil {
-		t.Fatal(err)
-	}
-	total, free := int64(fs.Blocks)*int64(fs.Bsize), int64(fs.Bfree)*int64(fs.Bsize)
-	// Allow concurrent writes between samples, but catch mixing volume and container usage.
-	diff := *p.DiskTotal - *p.DiskUsed - free
-	if *p.DiskTotal != total || diff < -total/100 || diff > total/100 {
-		t.Fatalf("disk used=%d total=%d, filesystem free=%d total=%d", *p.DiskUsed, *p.DiskTotal, free, total)
-	}
+	checkDiskSpace(t, p)
 	t.Logf("disk used=%d total=%d (%.2f%%)", *p.DiskUsed, *p.DiskTotal, 100*float64(*p.DiskUsed)/float64(*p.DiskTotal))
 	t.Logf("network=%d disk=%d battery=%t ac=%t", len(b.net), len(b.disk), p.BatteryPct != nil, p.OnAC != nil)
 }
@@ -265,18 +275,24 @@ func TestCodexMixedCounters(t *testing.T) {
 	}
 }
 
+func testSymlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(1314)) {
+			t.Skip("Windows account lacks symbolic link privilege")
+		}
+		t.Fatal(err)
+	}
+}
+
 func TestIgnoreRedirectedLogs(t *testing.T) {
 	home := t.TempDir()
 	now := time.Now()
 	s := newScanner("codex", home, nil)
 	dir := filepath.Join(s.home, "sessions", now.Format("2006/01/02"))
 	writeLog(t, filepath.Join(dir, "other.jsonl"), "{}\n")
-	if err := os.Symlink("other.jsonl", filepath.Join(dir, "rollout-link.jsonl")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(dir, filepath.Join(s.home, "archived_sessions")); err != nil {
-		t.Fatal(err)
-	}
+	testSymlink(t, "other.jsonl", filepath.Join(dir, "rollout-link.jsonl"))
+	testSymlink(t, dir, filepath.Join(s.home, "archived_sessions"))
 	if len(s.discover(startDay(now).AddDate(0, 0, -34))) != 0 {
 		t.Fatal("followed redirect")
 	}
@@ -299,20 +315,19 @@ func TestClaudeSubagentDiscovery(t *testing.T) {
 	writeLog(t, sub2, makeLine("r2"))
 
 	// Symlinked session dir, symlinked subagents dir, and symlinked transcript must all be ignored.
-	outside := filepath.Join(t.TempDir(), "escape.jsonl")
-	writeLog(t, outside, makeLine("bad"))
-	if err := os.Symlink(filepath.Dir(outside), filepath.Join(proj, "sess-link")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(proj, "sess-c"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Dir(outside), filepath.Join(proj, "sess-c", "subagents")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(proj, "sess-a", "subagents", "linked.jsonl")); err != nil {
-		t.Fatal(err)
-	}
+	t.Run("redirects", func(t *testing.T) {
+		outside := filepath.Join(t.TempDir(), "escape.jsonl")
+		writeLog(t, outside, makeLine("bad"))
+		testSymlink(t, filepath.Dir(outside), filepath.Join(proj, "sess-link"))
+		if err := os.MkdirAll(filepath.Join(proj, "sess-c"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		testSymlink(t, filepath.Dir(outside), filepath.Join(proj, "sess-c", "subagents"))
+		testSymlink(t, outside, filepath.Join(proj, "sess-a", "subagents", "linked.jsonl"))
+		if len(newScanner("claude", home, nil).discover(from)) != 3 {
+			t.Fatal("followed redirect")
+		}
+	})
 
 	s := newScanner("claude", home, nil)
 	got := s.discover(from)

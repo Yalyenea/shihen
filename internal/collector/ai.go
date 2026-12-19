@@ -7,13 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"shihen/internal/domain"
@@ -194,8 +192,27 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 	if err != nil {
 		return err
 	}
-	stat := info.Sys().(*syscall.Stat_t)
-	file := fmt.Sprintf("%d:%d", stat.Dev, stat.Ino)
+	root, err := os.OpenRoot(s.home)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	f, err := root.OpenFile(rel, transcriptFlags, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	actual, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, actual) {
+		return nil
+	}
+	file, err := transcriptID(f, actual)
+	if err != nil {
+		return err
+	}
 	c := checkpoint{Salt: s.salt, File: file}
 	key := c.hash(s.source, filepath.Base(path))
 	if s.agent == "claude" || s.agent == "qoder" || s.agent == "qoder-cn" {
@@ -222,23 +239,6 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 		}
 	}
 	if pos == info.Size() {
-		return nil
-	}
-	root, err := os.OpenRoot(s.home)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	actual, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	if !os.SameFile(info, actual) {
 		return nil
 	}
 	r := bufio.NewReaderSize(io.NewSectionReader(f, pos, info.Size()-pos), 64<<10)

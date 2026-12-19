@@ -19,7 +19,7 @@ func viewOverview(st *appState, off domain.ResourceMask) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(30)).Children(func() {
 		// 1-line quiet alert strip shown only when a collector needs permission or errored.
 		ui.Dynamic(func() {
-			issue := firstHealthIssue(st.historyFrame.Get())
+			issue := firstHealthIssue(st.historyFrame.Get(), off)
 			if issue == nil {
 				return
 			}

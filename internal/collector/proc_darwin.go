@@ -212,6 +212,9 @@ func (s *darwinAppSampler) otherUserProcs(now time.Time) map[int32]psEntry {
 }
 
 func newAppSampler(ctx context.Context, off domain.ResourceMask) appSampler {
+	if off&domain.ActivityMonitor != 0 {
+		return &darwinAppSampler{off: off}
+	}
 	var net *nettopStream
 	if off&domain.Network == 0 {
 		net = startNettop(ctx)
@@ -227,12 +230,12 @@ func newAppSampler(ctx context.Context, off domain.ResourceMask) appSampler {
 func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.AppResourceFrame {
 	var gpu gpuSnapshot
 	if s.off&domain.GPU == 0 {
-		gpu = sampleGPU()
+		gpu = sampleGPU(s.off&domain.ActivityMonitor == 0)
 		p.GPUPct = gpu.pct
 		p.GPUMemUsed = gpu.memUsed
 	}
 
-	if !hasLibproc() {
+	if s.off&domain.ActivityMonitor != 0 || !hasLibproc() {
 		return nil
 	}
 

@@ -300,6 +300,7 @@ func cutoffFor(now time.Time, retentionDays int) int64 {
 
 func (r *runner) initialize(ctx context.Context) error {
 	r.mu.Lock()
+	r.KeyboardEnabled = r.keyboard
 	r.IdleMinutes = r.idleMinutes
 	r.RetentionDays = r.retentionDays
 	r.mu.Unlock()
@@ -412,6 +413,7 @@ func (r *runner) controls(ctx context.Context) {
 	}
 	if history.MonitorOff&domain.ActivityMonitor != 0 {
 		r.Current = nil
+		r.LiveApps = nil
 	}
 	if history.MonitorOff&domain.SystemMetrics == domain.SystemMetrics {
 		r.Recent = nil

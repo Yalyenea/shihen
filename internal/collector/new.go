@@ -34,7 +34,8 @@ func New(off domain.ResourceMask) *desktop {
 }
 
 func (d *desktop) SetDisabled(off domain.ResourceMask) {
-	if domain.ResourceMask(d.off.Swap(uint32(off)))&domain.SystemMetrics != off&domain.SystemMetrics {
+	changed := domain.ResourceMask(d.off.Swap(uint32(off))) ^ off
+	if changed&(domain.SystemMetrics|domain.ActivityMonitor) != 0 {
 		select {
 		case d.changed <- struct{}{}:
 		default:

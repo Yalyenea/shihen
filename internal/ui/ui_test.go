@@ -153,7 +153,11 @@ func sampleSnapshot(nowMS int64) *domain.Snapshot {
 				KPM:           ptr(104.1),
 				Chords:        [6]int64{42, 38, 6, 12, 24, 9},
 				KeyCodes:      map[int]int64{49: 500, 14: 340, 0: 280, 51: 210, 55: 180},
-				Combos:        []domain.KeyCombo{{Combo: "⌘C", Hits: 42}, {Combo: "⌘V", Hits: 38}, {Combo: "⇧⌘P", Hits: 15}},
+				Combos: []domain.KeyCombo{
+					{Combo: ui.ShortcutText(ui.Cmd, ui.KeyC), Hits: 42},
+					{Combo: ui.ShortcutText(ui.Cmd, ui.KeyV), Hits: 38},
+					{Combo: ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyP), Hits: 15},
+				},
 			},
 			Hours: []domain.Bucket{
 				{StartMS: nowMS - 3600_000*2, EndMS: nowMS - 3600_000, Activity: domain.Activity{ActiveMS: 2400_000}, Keys: domain.Keyboard{ObservedMS: 1800_000, Total: 1500}, AI: domain.AIBucket{InputTokens: 200_000, CachedTokens: 150_000, OutputTokens: 8_000, Requests: 5, CostUSDMicros: 500_000, Events: 5}},
@@ -268,8 +272,17 @@ func TestRootNavigationAndLayouts(t *testing.T) {
 	if err := tt.Click("键盘"); err != nil {
 		t.Fatalf("click 键盘: %v", err)
 	}
-	if !tt.HasText("按键热力图") || !tt.HasText("⇧⌘P") {
-		t.Fatalf("expected keyboard heatmap and dynamic combos, got texts: %v", tt.Texts())
+	for _, label := range []string{"总敲击", "按键热力图", "修正率", "6.8%", "高频快捷键", "按键分类", "时段分布"} {
+		if !tt.HasText(label) {
+			t.Fatalf("missing %s in keyboard view: %v", label, tt.Texts())
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		if !tt.HasText("⇧⌘P") || !tt.HasExactText("⌥") {
+			t.Fatalf("missing Mac keyboard labels: %v", tt.Texts())
+		}
+	} else if !tt.HasText("Ctrl+Shift+P") || !tt.HasExactText("Alt") || tt.HasText("⌘") || tt.HasText("⌥") {
+		t.Fatalf("unexpected PC keyboard labels: %v", tt.Texts())
 	}
 	if err := tt.Click("AI"); err != nil {
 		t.Fatalf("click AI: %v", err)
@@ -361,6 +374,39 @@ func TestRootNavigationAndLayouts(t *testing.T) {
 	}
 }
 
+func TestPCKeyboardLayout(t *testing.T) {
+	for platform, meta := range map[string]string{"windows": "Win", "linux": "Super"} {
+		layout := keyboardLayout(platform)
+		row := layout[len(layout)-1]
+		for i, code := range []int{59, 55, 58, 49, 61, 54, 62} {
+			label := []string{"Ctrl", meta, "Alt", "Space", "Alt", meta, "Ctrl"}[i]
+			if row[i].Code != code || row[i].Label != label {
+				t.Fatalf("%s position %d: got %+v, want %s (%d)", platform, i, row[i], label, code)
+			}
+		}
+	}
+}
+
+func TestKeyboardWithoutPermission(t *testing.T) {
+	dash := newFakeDashboard()
+	snap := sampleSnapshot(time.Now().UnixMilli())
+	snap.Status[1] = domain.Status{Source: "key_stats", State: domain.NeedsPermission, Permission: domain.KeyboardDevice}
+	snap.History.Keys = domain.Keyboard{}
+	snap.History.Hours = nil
+	dash.ch <- snap
+	tt := ui.NewTester(Root(dash), 880, 600)
+	t.Cleanup(tt.Close)
+	tt.SetLocale("zh-Hans")
+	waitForText(t, tt, "Terminal")
+	if err := tt.Click("键盘"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("键盘设备权限") || !tt.HasText("暂无键位敲击记录") || !tt.HasText("暂无快捷键记录") ||
+		tt.HasText("采集中") || tt.HasText("打开系统设置") || tt.HasExactText("Tab") || tt.HasText("0.0%") {
+		t.Fatal(tt.Texts())
+	}
+}
+
 func TestSettingsAndHostActions(t *testing.T) {
 	dash := newFakeDashboard()
 	nowMS := time.Date(2026, 12, 18, 22, 0, 0, 0, time.Local).UnixMilli()
@@ -418,6 +464,19 @@ func TestSettingsAndHostActions(t *testing.T) {
 	if err := tt.Click("总览:状态提醒"); err != nil {
 		t.Fatalf("click overview alert banner: %v", err)
 	}
+	if err := tt.Click("监控 · 键盘统计"); err != nil || len(requests) != 0 || gotPerm != "" || dash.keyboard {
+		t.Fatalf("disable keyboard: %v, %v, %q", err, requests, gotPerm)
+	}
+	if err := tt.Click("监控 · 键盘统计"); err != nil || !dash.keyboard {
+		t.Fatalf("enable keyboard: %v, %v, %q", err, requests, gotPerm)
+	}
+	if runtime.GOOS == "darwin" {
+		if len(requests) != 1 || requests[0] != PermInputMonitoring {
+			t.Fatalf("unexpected keyboard permission requests: %v", requests)
+		}
+	} else if len(requests) != 0 {
+		t.Fatalf("unexpected permission requests on %s: %v", runtime.GOOS, requests)
+	}
 	if tt.HasText("时间范围") {
 		t.Fatalf("settings view should not render historical range dropdown")
 	}
@@ -459,6 +518,7 @@ func TestSettingsAndHostActions(t *testing.T) {
 	if !tt.HasText("连续 10 分钟") {
 		t.Fatalf("idle explanation did not update: %v", tt.Texts())
 	}
+	tt.Scroll(ui.Point{X: 600, Y: 850}, 0, 180)
 	if err := tt.Click("数据保留:90 天"); err != nil || dash.retentionDays != 90 {
 		t.Fatalf("set retention days: err=%v got=%d", err, dash.retentionDays)
 	}
@@ -467,19 +527,13 @@ func TestSettingsAndHostActions(t *testing.T) {
 		if tt.HasText("窗口标题") || tt.HasText("辅助功能") || gotPerm != "" {
 			t.Fatalf("unexpected permission state: %v, %q", tt.Texts(), gotPerm)
 		}
-		if err := tt.Click("全局键盘统计"); err != nil || len(requests) != 0 || gotPerm != "" {
-			t.Fatalf("disable keyboard: %v, %v, %q", err, requests, gotPerm)
-		}
-		if err := tt.Click("全局键盘统计"); err != nil || len(requests) != 1 || requests[0] != PermInputMonitoring || gotPerm != "" {
-			t.Fatalf("enable keyboard: %v, %v, %q", err, requests, gotPerm)
-		}
 	}
 	// Collector permission deep link & data actions.
 	if err := tt.Click("前往授权:input_monitoring"); err != nil || gotPerm != PermInputMonitoring {
 		t.Fatalf("open permission settings: err=%v got=%q", err, gotPerm)
 	}
 	tt.Scroll(ui.Point{X: 600, Y: 850}, 0, 180)
-	if err := tt.Click("在访达中显示"); err != nil || !gotReveal {
+	if err := tt.Click("打开所在文件夹"); err != nil || !gotReveal {
 		t.Fatalf("reveal db in finder: err=%v got=%v", err, gotReveal)
 	}
 	if err := tt.Click("导出 JSON"); err != nil {
@@ -649,6 +703,12 @@ func TestFlyoutLiveRanking(t *testing.T) {
 	for _, tc := range []struct{ label, name, value string }{
 		{"CPU", "Compiler", "208.2%"}, {"内存", "Editor", "3.0 GB"}, {"GPU", "Renderer", "42.3%"}, {"网络", "Network", "3 KB/s"}, {"磁盘", "Disk", "5 KB/s"},
 	} {
+		if tc.name == "Network" && runtime.GOOS != "darwin" {
+			if tt.HasText("排序:网络") {
+				t.Fatal("unsupported network ranking visible")
+			}
+			continue
+		}
 		if err := tt.Click("排序:" + tc.label); err != nil {
 			t.Fatal(err)
 		}
@@ -737,18 +797,73 @@ func TestAISettingsKeepAgentChoices(t *testing.T) {
 	if cfg.Selected("qoder") || !cfg.Selected("agy") {
 		t.Fatal(cfg)
 	}
-	click("采集 AI 用量")
+	click("监控 · AI 用量")
 	if !cfg.Disabled || cfg.Selected("qoder") {
 		t.Fatal(cfg)
 	}
 	tt.SetLocale("en")
-	click("Track AI usage")
+	click("Monitor · AI usage")
 	if cfg.Disabled || cfg.Selected("pi") || cfg.Selected("qoder-cn") || tt.Checked("Track Qoder usage") || !tt.Checked("Track Antigravity CLI (agy) usage") {
 		t.Fatal(cfg, tt.Texts())
 	}
 	click("Track Qoder usage")
 	if !cfg.Selected("qoder") {
 		t.Fatal(cfg)
+	}
+}
+
+func TestMonitorSwitches(t *testing.T) {
+	dash := newFakeDashboard()
+	snap := sampleSnapshot(time.Now().UnixMilli())
+	snap.Status = []domain.Status{
+		{Source: "app_usage", State: domain.Error},
+		{Source: "key_stats", State: domain.NeedsPermission, Permission: domain.KeyboardDevice},
+		{Source: "ai:codex", State: domain.Error},
+	}
+	dash.ch <- snap
+	var history domain.HistorySettings
+	var keyboard bool
+	var ai domain.AISettings
+	tt := ui.NewTester(RootWithHost(dash, HostActions{
+		SetHistory:  func(next domain.HistorySettings) { history = next },
+		SetKeyboard: func(on bool) { keyboard = on },
+		SetAI:       func(next domain.AISettings) { ai = next },
+		AIAgents:    []string{"codex"},
+	}), 1280, 1640)
+	t.Cleanup(tt.Close)
+	tt.SetLocale("zh-Hans")
+	waitForText(t, tt, "Terminal")
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("设置")
+	if tt.Checked("监控 · 键盘统计") {
+		t.Fatal("a stale snapshot overrode the keyboard preference")
+	}
+	click("监控 · 键盘统计")
+	if !keyboard || dash.keyboard || tt.HasText("前往授权:input_monitoring") {
+		t.Fatal("keyboard toggle must use only its host callback and respect the permission kind")
+	}
+	click("监控 · 应用")
+	click("监控 · 键盘统计")
+	click("监控 · AI 用量")
+	if history.MonitorOff != domain.ActivityMonitor || keyboard || !ai.Disabled {
+		t.Fatal(history, keyboard, ai)
+	}
+	if tt.HasText("应用使用时长与切换") || tt.HasText("各应用资源占用历史") || tt.HasText("采集 Codex 用量") || !tt.HasText("系统资源历史") {
+		t.Fatal(tt.Texts())
+	}
+	click("总览")
+	if tt.HasText("前往设置 ›") || tt.HasText("Terminal") {
+		t.Fatal("disabled monitors still visible", tt.Texts())
+	}
+	click("设置")
+	click("监控 · 应用")
+	if history.MonitorOff != 0 || !tt.HasText("各应用资源占用历史") || !ai.Disabled || keyboard {
+		t.Fatal(history, keyboard, ai)
 	}
 }
 
@@ -769,19 +884,20 @@ func TestHistoryControls(t *testing.T) {
 	click("设置")
 	click("应用使用时长与切换")
 	click("系统资源历史 · CPU")
-	click("各应用资源占用历史 · 网络")
+	click("各应用资源占用历史 · 磁盘")
 	click("快捷键明细")
+	click("按键热力图")
 	click("汇总间隔 · 1 小时")
 	click("各应用资源占用历史")
-	if !config.AppsOff || !config.ActivityOff || config.SystemOff || config.SystemOmit != domain.CPU || config.AppsOmit != domain.Network || !config.ShortcutsOff || config.AppPeriod() != 60 {
+	if !config.AppsOff || !config.ActivityOff || config.SystemOff || config.SystemOmit != domain.CPU || config.AppsOmit != domain.Disk || !config.ShortcutsOff || !config.KeyCodesOff || config.AppPeriod() != 60 {
 		t.Fatal(config)
 	}
 	tt.SetLocale("en")
 	click("Per-app resource history")
-	if config.AppsOff || config.AppsOmit != domain.Network {
+	if config.AppsOff || config.AppsOmit != domain.Disk {
 		t.Fatal(config)
 	}
-	click("Per-app resource history · Network")
+	click("Per-app resource history · Disk")
 	if config.AppsOmit != 0 {
 		t.Fatal(config)
 	}
@@ -805,7 +921,13 @@ func TestNetworkMonitorControlsSurfaces(t *testing.T) {
 	click("系统")
 	click("网络")
 	click("设置")
-	click("各应用资源占用历史 · 网络")
+	var omitted domain.ResourceMask
+	if runtime.GOOS == "darwin" {
+		click("各应用资源占用历史 · 网络")
+		omitted = domain.Network
+	} else if tt.HasText("各应用资源占用历史 · 网络") {
+		t.Fatal("unsupported network history option visible")
+	}
 	click("监控 · 网络")
 	if config.MonitorOff != domain.Network || tt.HasText("状态栏指标:网络") || tt.HasText("系统资源历史 · 网络") {
 		t.Fatal(config, tt.Texts())
@@ -820,7 +942,7 @@ func TestNetworkMonitorControlsSurfaces(t *testing.T) {
 	}
 	click("设置")
 	click("监控 · 网络")
-	if config.MonitorOff != 0 || config.AppsOmit != domain.Network || !tt.HasText("状态栏指标:网络") {
+	if config.MonitorOff != 0 || config.AppsOmit != omitted || !tt.HasText("状态栏指标:网络") {
 		t.Fatal(config)
 	}
 	cfg := TrayConfig{ShowNet: true, ShowDisk: true}

@@ -51,31 +51,43 @@ func formatCombo(code int64, flags uint64) string {
 }
 
 func recordKeyCode(m *domain.KeyMinute, code int64) {
+	addKeyHits(m, code, 1)
+}
+
+func addKeyHits(m *domain.KeyMinute, code, hits int64) {
 	if code < 0 || code > 255 {
 		return
 	}
 	if m.KeyCodes == nil {
 		m.KeyCodes = make(map[int]int64, 32)
 	}
-	m.KeyCodes[int(code)]++
+	m.KeyCodes[int(code)] += hits
 }
 
 // Virtual positions, independent of keyboard layout. No character conversion.
 func countKey(m *domain.KeyMinute, code int64, flags uint64) {
-	recordKeyCode(m, code)
+	addKeyBucket(m, code, flags, 1, command, formatCombo)
+}
+
+func addKeyBucket(m *domain.KeyMinute, code int64, flags uint64, hits int64, primary uint64, comboLabel func(int64, uint64) string) {
+	addKeyHits(m, code, hits)
 	c := &m.Counts
+	if code >= 54 && code <= 63 {
+		c.Modifier += hits
+		return
+	}
 	if flags&(command|control|option) != 0 {
-		c.Shortcut++
-		if combo := formatCombo(code, flags); combo != "" {
+		c.Shortcut += hits
+		if combo := comboLabel(code, flags); combo != "" {
 			if m.Combos == nil {
 				m.Combos = make(map[string]int64, 8)
 			}
-			m.Combos[combo]++
+			m.Combos[combo] += hits
 		}
-		if flags&(command|control|option|shift) == command {
+		if flags&(command|control|option|shift) == primary {
 			for i, k := range [...]int64{8, 9, 7, 6, 1, 3} {
 				if code == k {
-					m.Chords[i]++
+					m.Chords[i] += hits
 					break
 				}
 			}
@@ -84,19 +96,19 @@ func countKey(m *domain.KeyMinute, code int64, flags uint64) {
 	}
 	switch code {
 	case 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 31, 32, 34, 35, 37, 38, 40, 45, 46:
-		c.Alpha++
+		c.Alpha += hits
 	case 18, 19, 20, 21, 22, 23, 25, 26, 28, 29, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92:
-		c.Digit++
+		c.Digit += hits
 	case 36, 76:
-		c.Enter++
+		c.Enter += hits
 	case 51:
-		c.Backspace++
+		c.Backspace += hits
 	case 123, 124, 125, 126:
-		c.Arrow++
+		c.Arrow += hits
 	case 49:
-		c.Space++
+		c.Space += hits
 	default:
-		c.Other++
+		c.Other += hits
 	}
 }
 
@@ -126,6 +138,8 @@ func (w *keyWindow) flush(now time.Time, emit func(domain.Event) error) error {
 	w.advance(now.UnixMilli())
 	for _, m := range []domain.KeyMinute{w.closed, w.current} {
 		if m.ObservedMS != 0 || m.Counts.Total() != 0 {
+			// A press and a flush can land in the same millisecond.
+			m.ObservedMS = max(m.ObservedMS, 1)
 			if err := emit(domain.Event{Keys: &m}); err != nil {
 				return err
 			}

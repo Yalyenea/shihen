@@ -108,11 +108,11 @@ func viewSystem(st *appState, off domain.ResourceMask) {
 		ui.DynamicOn(active, func(tab string) {
 			switch tab {
 			case SysTabMem:
-				sysViewMem(st)
+				sysViewMem(st, off)
 			case SysTabDisk:
-				sysViewDisk(st)
+				sysViewDisk(st, off)
 			case SysTabNet:
-				sysViewNet(st)
+				sysViewNet(st, off)
 			default:
 				sysViewCompute(st, off)
 			}
@@ -358,6 +358,9 @@ func sysViewCompute(st *appState, off domain.ResourceMask) {
 			})
 		})
 
+		if off&domain.ActivityMonitor != 0 {
+			return
+		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 			title := locales.AppCompute()
 			if !cpu || !gpu {
@@ -398,6 +401,15 @@ func sysViewCompute(st *appState, off domain.ResourceMask) {
 				}
 				filtered := make([]domain.AppResource, 0, len(apps))
 				for _, a := range apps {
+					if (off|a.Omitted)&(domain.CPU|domain.GPU) == domain.CPU|domain.GPU {
+						continue
+					}
+					if a.Omitted&domain.CPU != 0 {
+						a.CPUMS, a.CPUPct = 0, 0
+					}
+					if a.Omitted&domain.GPU != 0 {
+						a.GPUMS, a.GPUPct = 0, 0
+					}
 					if mode == SysModeHistory && (!cpu || a.CPUMS == 0) && (!gpu || a.GPUMS == 0) {
 						continue
 					}
@@ -415,7 +427,14 @@ func sysViewCompute(st *appState, off domain.ResourceMask) {
 					return
 				}
 
+				kind := domain.CPU
+				if activeCol == "gpu" {
+					kind = domain.GPU
+				}
 				slices.SortFunc(filtered, func(a, b domain.AppResource) int {
+					if order := cmp.Compare(a.Omitted&kind, b.Omitted&kind); order != 0 {
+						return order
+					}
 					var primary int
 					if mode == SysModeHistory {
 						if activeCol == "gpu" {
@@ -489,7 +508,11 @@ func sysViewCompute(st *appState, off domain.ResourceMask) {
 							s.Padding(8, 10), s.Radius(10), s.Hover(s.Background(colHover)),
 						).Children(func() {
 							ui.Text(a.Name).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true)).Tooltip(a.Name)
-							slimBar(pct, barCol, 5)
+							if a.Omitted&kind != 0 {
+								ui.Text("—").Style(stNumMuted)
+							} else {
+								slimBar(pct, barCol, 5)
+							}
 							if mode == SysModeHistory {
 								cpuTime, gpuTime, average := "—", "—", "—"
 								if cpu && a.Omitted&domain.CPU == 0 {
@@ -511,10 +534,10 @@ func sysViewCompute(st *appState, off domain.ResourceMask) {
 								ui.Text(average).Style(stNumMuted, s.TextAlign(s.End))
 							} else {
 								if cpu {
-									ui.Text(fmt.Sprintf("%.1f%%", a.CPUPct)).Style(stNum, s.TextAlign(s.End))
+									ui.Text(appComputePct(a.CPUPct, a.Omitted&domain.CPU)).Style(stNum, s.TextAlign(s.End))
 								}
 								if gpu {
-									ui.Text(fmt.Sprintf("%.1f%%", a.GPUPct)).Style(stNumMuted, s.TextAlign(s.End))
+									ui.Text(appComputePct(a.GPUPct, a.Omitted&domain.GPU)).Style(stNumMuted, s.TextAlign(s.End))
 								}
 								ui.Text(fmt.Sprintf("%d", a.Procs)).Style(stNumMuted, s.TextAlign(s.End))
 							}
@@ -525,6 +548,13 @@ func sysViewCompute(st *appState, off domain.ResourceMask) {
 			})
 		})
 	})
+}
+
+func appComputePct(value float64, omitted domain.ResourceMask) string {
+	if omitted != 0 {
+		return "—"
+	}
+	return fmtPct(&value)
 }
 
 func computeBarValue(a domain.AppResource, mode, activeCol string) float64 {
@@ -540,7 +570,7 @@ func computeBarValue(a domain.AppResource, mode, activeCol string) float64 {
 	return a.CPUPct
 }
 
-func sysViewMem(st *appState) {
+func sysViewMem(st *appState, off domain.ResourceMask) {
 	query := ui.NewSignal("")
 	sortCol := ui.NewSignal("mem")
 	sortDesc := ui.NewSignal(true)
@@ -623,22 +653,37 @@ func sysViewMem(st *appState) {
 					return fmtBytes(*pt.MemUsed)
 				}, nil)
 
-				kpi(locales.Pressure(), func() string {
+				ui.DynamicOn(func() bool {
 					pt := latestSystem(st.snap.Get())
-					if pt == nil || pt.MemPressure == nil {
+					return pt != nil && pt.MemStallPct != nil
+				}, func(psi bool) {
+					if psi {
+						kpi(locales.MemoryPSI(), func() string {
+							pt := latestSystem(st.snap.Get())
+							if pt == nil || pt.MemStallPct == nil {
+								return "—"
+							}
+							return fmt.Sprintf("%.2f%%", *pt.MemStallPct)
+						}, nil)
+						return
+					}
+					kpi(locales.Pressure(), func() string {
+						pt := latestSystem(st.snap.Get())
+						if pt == nil || pt.MemPressure == nil {
+							return "—"
+						}
+						switch *pt.MemPressure {
+						case "normal":
+							return locales.Normal()
+						case "warning":
+							return locales.Elevated()
+						case "critical":
+							return locales.Critical()
+						}
 						return "—"
-					}
-					switch *pt.MemPressure {
-					case "normal":
-						return locales.Normal()
-					case "warning":
-						return locales.Elevated()
-					case "critical":
-						return locales.Critical()
-					}
-					return "—"
-				}, nil)
+					}, nil)
 
+				})
 				kpi(locales.CachedFiles(), func() string {
 					pt := latestSystem(st.snap.Get())
 					if pt == nil || pt.MemCached == nil {
@@ -657,30 +702,38 @@ func sysViewMem(st *appState) {
 			})
 		})
 
-		// Activity Monitor-style 4-segment memory composition bar (live-only breakdown).
 		ui.Show(func() bool { return st.sysMode.Get() == SysModeLive }, func() {
 			ui.Dynamic(func() {
 				pt := latestSystem(st.snap.Get())
-				if pt == nil || pt.MemTotal == nil || *pt.MemTotal <= 0 || pt.MemApp == nil || pt.MemWired == nil || pt.MemCompressed == nil {
+				if pt == nil || pt.MemTotal == nil || *pt.MemTotal <= 0 || pt.MemUsed == nil {
 					return
 				}
 				tot := float64(*pt.MemTotal)
-				appPct := math.Max(0, float64(*pt.MemApp)*100/tot)
-				wiredPct := math.Max(0, float64(*pt.MemWired)*100/tot)
-				compPct := math.Max(0, float64(*pt.MemCompressed)*100/tot)
-				cachedPct := 0.0
-				var cachedBytes int64
-				if pt.MemCached != nil {
-					cachedBytes = *pt.MemCached
-					cachedPct = math.Max(0, math.Min(100-appPct-wiredPct-compPct, float64(cachedBytes)*100/tot))
+				type segment struct {
+					name  string
+					size  int64
+					color s.Color
 				}
-
+				var parts []segment
+				if pt.MemApp != nil && pt.MemWired != nil && pt.MemCompressed != nil {
+					parts = []segment{
+						{locales.Apps(), *pt.MemApp, colTeal},
+						{locales.Wired(), *pt.MemWired, colAccent},
+						{locales.Compressed(), *pt.MemCompressed, colAmber},
+					}
+					if pt.MemCached != nil {
+						parts = append(parts, segment{locales.Cache(), *pt.MemCached, colCyan})
+					}
+				} else {
+					// Reclaimable cache overlaps available memory on PC systems.
+					parts = []segment{
+						{locales.UsedMemory(), *pt.MemUsed, colTeal},
+						{locales.AvailableMemory(), *pt.MemTotal - *pt.MemUsed, colCyan},
+					}
+				}
 				ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 					sectionHeader(locales.MemoryMix(), func() {
-						used := int64(0)
-						if pt.MemUsed != nil {
-							used = *pt.MemUsed
-						}
+						used := *pt.MemUsed
 						ui.Text(fmt.Sprintf("%s / %s (%.0f%%)", fmtBytes(used), fmtBytes(*pt.MemTotal), float64(used)*100/tot)).Style(stNumMuted)
 					})
 					ui.Row().Style(
@@ -691,24 +744,18 @@ func sysViewMem(st *appState) {
 						s.Overflow(s.Clip),
 						s.Gap(1),
 					).Children(func() {
-						if appPct > 0 {
-							ui.Box().Style(s.Width(s.Percent(float32(appPct))), s.Height(s.Fill), s.Background(colTeal))
-						}
-						if wiredPct > 0 {
-							ui.Box().Style(s.Width(s.Percent(float32(wiredPct))), s.Height(s.Fill), s.Background(colAccent))
-						}
-						if compPct > 0 {
-							ui.Box().Style(s.Width(s.Percent(float32(compPct))), s.Height(s.Fill), s.Background(colAmber))
-						}
-						if cachedPct > 0 {
-							ui.Box().Style(s.Width(s.Percent(float32(cachedPct))), s.Height(s.Fill), s.Background(colCyan))
+						left := *pt.MemTotal
+						for _, part := range parts {
+							if n := min(left, part.size); n > 0 {
+								left -= n
+								ui.Box().Style(s.Width(s.Percent(float32(float64(n)*100/tot))), s.Height(s.Fill), s.Background(part.color))
+							}
 						}
 					})
 					ui.Row().Style(s.Width(s.Fill), s.Gap(18), s.Align(s.Center), s.Wrap(true)).Children(func() {
-						legendItem(locales.Apps(), fmtBytes(*pt.MemApp), colTeal)
-						legendItem(locales.Wired(), fmtBytes(*pt.MemWired), colAccent)
-						legendItem(locales.Compressed(), fmtBytes(*pt.MemCompressed), colAmber)
-						legendItem(locales.Cache(), fmtBytes(cachedBytes), colCyan)
+						for _, part := range parts {
+							legendItem(part.name, fmtBytes(part.size), part.color)
+						}
 					})
 				})
 			})
@@ -769,6 +816,9 @@ func sysViewMem(st *appState) {
 			})
 		})
 
+		if off&domain.ActivityMonitor != 0 {
+			return
+		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 			sectionHeader(locales.MemoryByApp(), func() {
 				ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
@@ -776,7 +826,7 @@ func sysViewMem(st *appState) {
 						apps := systemApps(st.snap.Get(), st.sysMode.Get())
 						n := 0
 						for _, a := range apps {
-							if a.MemBytes > 0 {
+							if a.Omitted&domain.Memory == 0 && a.MemBytes > 0 {
 								n++
 							}
 						}
@@ -805,7 +855,7 @@ func sysViewMem(st *appState) {
 				apps := systemApps(snap, mode)
 				filtered := make([]domain.AppResource, 0, len(apps))
 				for _, a := range apps {
-					if a.MemBytes <= 0 {
+					if a.Omitted&domain.Memory != 0 || a.MemBytes <= 0 {
 						continue
 					}
 					if !matchSysApp(a, q) {
@@ -929,7 +979,7 @@ func sysViewMem(st *appState) {
 	})
 }
 
-func sysViewDisk(st *appState) {
+func sysViewDisk(st *appState, off domain.ResourceMask) {
 	query := ui.NewSignal("")
 	sortCol := ui.NewSignal("total")
 	sortDesc := ui.NewSignal(true)
@@ -955,7 +1005,7 @@ func sysViewDisk(st *appState) {
 
 			kpi(locales.Read(), func() string {
 				if st.sysMode.Get() == SysModeHistory {
-					return historyBytes(st.snap.Get(), domain.Disk, func(a domain.AppResource) int64 { return a.DiskReadBytes })
+					return historyBytes(st, domain.Disk, func(a domain.AppResource) int64 { return a.DiskReadBytes })
 				}
 				pt := latestSystem(st.snap.Get())
 				if pt == nil {
@@ -966,7 +1016,7 @@ func sysViewDisk(st *appState) {
 
 			kpi(locales.Write(), func() string {
 				if st.sysMode.Get() == SysModeHistory {
-					return historyBytes(st.snap.Get(), domain.Disk, func(a domain.AppResource) int64 { return a.DiskWriteBytes })
+					return historyBytes(st, domain.Disk, func(a domain.AppResource) int64 { return a.DiskWriteBytes })
 				}
 				pt := latestSystem(st.snap.Get())
 				if pt == nil {
@@ -1057,6 +1107,9 @@ func sysViewDisk(st *appState) {
 			}, &ui.MeterLevels{Warning: 80, Critical: 92, NormalColor: colAccent, WarningColor: colAmber, CriticalColor: colRose})
 		})
 
+		if off&domain.ActivityMonitor != 0 {
+			return
+		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 			sectionHeader(locales.DiskByApp(), func() {
 				compactSearchField(query, locales.FilterApps(), locales.FilterDisk())
@@ -1071,6 +1124,9 @@ func sysViewDisk(st *appState) {
 				apps := systemApps(st.snap.Get(), mode)
 				filtered := make([]domain.AppResource, 0, len(apps))
 				for _, a := range apps {
+					if a.Omitted&domain.Disk != 0 {
+						continue
+					}
 					if mode == SysModeHistory {
 						if a.DiskReadBytes+a.DiskWriteBytes <= 0 {
 							continue
@@ -1236,7 +1292,29 @@ func diskBarValue(a domain.AppResource, mode, effCol string) float64 {
 	}
 }
 
-func sysViewNet(st *appState) {
+func hasAppTraffic(a domain.AppResource, mode string) bool {
+	if mode == SysModeHistory {
+		return a.NetRxBytes+a.NetTxBytes > 0
+	}
+	return a.NetRxBPS+a.NetTxBPS > 0 || a.NetRxTotal+a.NetTxTotal > 0
+}
+
+func connectedAppCount(apps []domain.AppResource, mode string) (int, bool) {
+	n := 0
+	measured := false
+	for _, a := range apps {
+		if a.Omitted&domain.Network != 0 {
+			continue
+		}
+		measured = true
+		if hasAppTraffic(a, mode) {
+			n++
+		}
+	}
+	return n, measured
+}
+
+func sysViewNet(st *appState, off domain.ResourceMask) {
 	query := ui.NewSignal("")
 	sortCol := ui.NewSignal("total")
 	sortDesc := ui.NewSignal(true)
@@ -1246,7 +1324,7 @@ func sysViewNet(st *appState) {
 		metricRow(func() {
 			kpi(locales.Download(), func() string {
 				if st.sysMode.Get() == SysModeHistory {
-					return historyBytes(st.snap.Get(), domain.Network, func(a domain.AppResource) int64 { return a.NetRxBytes })
+					return historyBytes(st, domain.Network, func(a domain.AppResource) int64 { return a.NetRxBytes })
 				}
 				pt := latestSystem(st.snap.Get())
 				if pt == nil {
@@ -1257,7 +1335,7 @@ func sysViewNet(st *appState) {
 
 			kpi(locales.Upload(), func() string {
 				if st.sysMode.Get() == SysModeHistory {
-					return historyBytes(st.snap.Get(), domain.Network, func(a domain.AppResource) int64 { return a.NetTxBytes })
+					return historyBytes(st, domain.Network, func(a domain.AppResource) int64 { return a.NetTxBytes })
 				}
 				pt := latestSystem(st.snap.Get())
 				if pt == nil {
@@ -1268,7 +1346,7 @@ func sysViewNet(st *appState) {
 
 			kpi(locales.Combined(), func() string {
 				if st.sysMode.Get() == SysModeHistory {
-					return historyBytes(st.snap.Get(), domain.Network, func(a domain.AppResource) int64 { return a.NetRxBytes + a.NetTxBytes })
+					return historyBytes(st, domain.Network, func(a domain.AppResource) int64 { return a.NetRxBytes + a.NetTxBytes })
 				}
 				pt := latestSystem(st.snap.Get())
 				if pt == nil || (pt.RxBPS == nil && pt.TxBPS == nil) {
@@ -1284,14 +1362,14 @@ func sysViewNet(st *appState) {
 				return fmtRateBPS(&tot)
 			}, nil)
 
+			if off&domain.ActivityMonitor != 0 || appResourceKinds()&domain.Network == 0 {
+				return
+			}
 			kpi(locales.ConnectedApps(), func() string {
 				mode := st.sysMode.Get()
-				n := 0
-				for _, a := range systemApps(st.snap.Get(), mode) {
-					if (mode == SysModeHistory && a.NetRxBytes+a.NetTxBytes > 0) ||
-						(mode == SysModeLive && (a.NetRxBPS+a.NetTxBPS > 0 || a.NetRxTotal+a.NetTxTotal > 0)) {
-						n++
-					}
+				n, measured := connectedAppCount(systemApps(st.snap.Get(), mode), mode)
+				if !measured {
+					return "—"
 				}
 				return fmt.Sprintf("%d", n)
 			}, nil)
@@ -1370,6 +1448,13 @@ func sysViewNet(st *appState) {
 			})
 		})
 
+		if off&domain.ActivityMonitor != 0 {
+			return
+		}
+		if appResourceKinds()&domain.Network == 0 {
+			ui.Text(locales.AppNetworkUnavailable()).Style(stMuted, s.Width(s.Fill))
+			return
+		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 			sectionHeader(locales.NetByApp(), func() {
 				compactSearchField(query, locales.FilterApps(), locales.FilterNetwork())
@@ -1384,22 +1469,15 @@ func sysViewNet(st *appState) {
 				apps := systemApps(st.snap.Get(), mode)
 				filtered := make([]domain.AppResource, 0, len(apps))
 				for _, a := range apps {
-					if mode == SysModeHistory {
-						if a.NetRxBytes+a.NetTxBytes <= 0 {
-							continue
-						}
-					} else {
-						if a.NetRxBPS+a.NetTxBPS <= 0 && a.NetRxTotal+a.NetTxTotal <= 0 {
-							continue
-						}
-					}
-					if !matchSysApp(a, q) {
+					if a.Omitted&domain.Network != 0 || !hasAppTraffic(a, mode) || !matchSysApp(a, q) {
 						continue
 					}
 					filtered = append(filtered, a)
 				}
 				if len(filtered) == 0 {
-					if q != "" {
+					if _, measured := connectedAppCount(apps, mode); !measured {
+						ui.Text(locales.NoUsage(locales.Network())).Style(stSubtle)
+					} else if q != "" {
 						ui.Text(locales.NoMatches()).Style(stSubtle)
 					} else {
 						ui.Text(locales.NoTraffic()).Style(stSubtle)
@@ -1669,10 +1747,13 @@ func curveLegendDot(label string, col s.Color) {
 	})
 }
 
-func historyBytes(snap *domain.Snapshot, kind domain.ResourceMask, value func(domain.AppResource) int64) string {
+func historyBytes(st *appState, kind domain.ResourceMask, value func(domain.AppResource) int64) string {
+	if st.disabled()&domain.ActivityMonitor != 0 {
+		return "—"
+	}
 	var sum int64
 	recorded := false
-	for _, a := range systemApps(snap, SysModeHistory) {
+	for _, a := range systemApps(st.snap.Get(), SysModeHistory) {
 		if a.Omitted&kind == 0 {
 			sum += value(a)
 			recorded = true

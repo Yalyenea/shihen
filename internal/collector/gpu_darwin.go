@@ -108,7 +108,7 @@ func parseCreator(s string) (int32, string, bool) {
 	return int32(pid), strings.TrimSpace(name), true
 }
 
-func sampleGPU() gpuSnapshot {
+func sampleGPU(includeApps bool) gpuSnapshot {
 	if !hasIOGPU() {
 		return gpuSnapshot{}
 	}
@@ -153,6 +153,9 @@ func sampleGPU() gpuSnapshot {
 				}
 			}
 
+			if !includeApps {
+				return
+			}
 			var creatorBuf [4096]byte
 			var childIter uint32
 			if iogpu.getChildIterator(entry, ioServicePlane, &childIter) != 0 {

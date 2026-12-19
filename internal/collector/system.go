@@ -138,9 +138,9 @@ func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(do
 	}()
 	var last domain.ResourceMask
 	for ctx.Err() == nil {
-		off := d.disabled() & domain.SystemMetrics
+		off := d.disabled()
 		// The sampler owns nettop. Cancel it even when all metrics are off.
-		if stop != nil && last&domain.AppMetrics != off&domain.AppMetrics {
+		if stop != nil && (last^off)&(domain.AppMetrics|domain.ActivityMonitor) != 0 {
 			stop()
 			apps, stop = nil, nil
 		}
@@ -148,7 +148,7 @@ func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(do
 			apps, stop = startAppSampler(ctx, off)
 		}
 		last = off
-		if off != domain.SystemMetrics {
+		if off&domain.SystemMetrics != domain.SystemMetrics {
 			p := prev.sample(off)
 			var frame *domain.AppResourceFrame
 			if apps != nil {

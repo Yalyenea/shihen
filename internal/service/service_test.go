@@ -137,6 +137,33 @@ func TestDashboard(t *testing.T) {
 	})
 }
 
+func TestMonitorChoicesOnStartup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		keys := testSource{"key_stats", func(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
+			_ = emit(domain.Event{Status: &domain.Status{Capability: "keyboard", State: domain.Active}})
+			<-ctx.Done()
+			return nil
+		}}
+		db := new(testStore)
+		e := New(db, []domain.Collector{keys})
+		e.SetKeyboard(true)
+		e.SetHistory(domain.HistorySettings{MonitorOff: domain.ActivityMonitor})
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if !latest(t, e).KeyboardEnabled {
+			t.Fatal("saved keyboard setting missing from initial snapshot")
+		}
+		time.Sleep(time.Second)
+		if f := latest(t, e); len(f.Status) != 1 || f.Status[0].State != domain.Active {
+			t.Fatal("keyboard did not start independently of app monitoring")
+		}
+		if err := e.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 func TestKeyboardToggleAndDrain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		db := new(testStore)
@@ -457,6 +484,12 @@ func TestRecordingKeepsLiveData(t *testing.T) {
 		a.ingest("sys_metrics", domain.Event{System: &point})
 		a.ingest("sys_metrics", domain.Event{AppResources: &frame})
 	}
+	a.recording = domain.HistorySettings{MonitorOff: domain.ActivityMonitor}
+	emit()
+	if a.Current != nil || len(a.LiveApps) != 0 || len(a.batch.AppResources) != 0 || len(a.Recent) != 1 {
+		t.Fatal("disabled app monitoring leaked app data or suppressed system metrics")
+	}
+	a = aggregate{}
 	a.recording = domain.HistorySettings{SystemOff: true, AppsOff: true, ActivityOff: true}
 	emit()
 	now = now.Add(time.Second)

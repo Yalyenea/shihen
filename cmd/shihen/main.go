@@ -199,6 +199,12 @@ func main() {
 	}
 
 	mygo.App.WhenReady(func() {
+		loginSupported := mygo.App.IsPackaged() && !mygo.IsDev()
+		if loginSupported {
+			if err := migrateLoginItem(); err != nil {
+				log.Printf("migrate login item: %v", err)
+			}
+		}
 		if base, err := mygo.App.Path(mygo.PathUserData); err == nil {
 			dir := filepath.Join(base, "telemetry")
 			trayCfgPath = filepath.Join(dir, "tray.json")
@@ -270,13 +276,28 @@ func main() {
 		}
 
 		applyTray := func(snap *domain.Snapshot, cfg shihenui.TrayConfig) {
-			if tr == nil || runtime.GOOS != "darwin" {
+			if tr == nil {
 				return
 			}
 			mu.Lock()
 			off := prefs.disabled()
 			mu.Unlock()
 			cfg = cfg.Visible(off)
+			if runtime.GOOS != "darwin" {
+				// Keep the icon: Windows has no tray title and some Linux panels ignore it.
+				title, tip := shihenui.DesktopTrayText(appName, snap, cfg)
+				mu.Lock()
+				tipChanged, titleChanged := tip != lastTrayTip, title != lastTrayKey
+				lastTrayTip, lastTrayKey = tip, title
+				mu.Unlock()
+				if tipChanged {
+					tr.SetToolTip(tip)
+				}
+				if runtime.GOOS == "linux" && titleChanged {
+					tr.SetTitle(title)
+				}
+				return
+			}
 			// Replacing a native tooltip dismisses it. Keep the displayed reading
 			// until the pointer leaves, without pausing the menu bar metrics.
 			b, p := tr.Bounds(), mygo.Screen.CursorScreenPoint()
@@ -334,10 +355,6 @@ func main() {
 			cfg := trayCfg
 			saveP := false
 			if prefsLoaded && prefsPath != "" {
-				if snap.KeyboardEnabled != prefs.KeyboardEnabled {
-					prefs.KeyboardEnabled = snap.KeyboardEnabled
-					saveP = true
-				}
 				if snap.IdleMinutes > 0 && snap.IdleMinutes != prefs.effectiveIdleMinutes() {
 					prefs.IdleMinutes = snap.IdleMinutes
 					saveP = true
@@ -415,6 +432,16 @@ func main() {
 				return nil
 			},
 			HistorySettings: prefs.HistorySettings,
+			KeyboardEnabled: prefs.KeyboardEnabled,
+			SetKeyboard: func(enabled bool) {
+				updatePrefs(func(p *appPrefs) {
+					p.KeyboardEnabled = enabled
+					if eng != nil {
+						eng.SetKeyboard(enabled)
+					}
+				})
+				refreshMonitors()
+			},
 			SetHistory: func(settings domain.HistorySettings) {
 				updatePrefs(func(p *appPrefs) {
 					p.HistorySettings = settings
@@ -443,9 +470,9 @@ func main() {
 				applyThemeSource(mode)
 				updatePrefs(func(p *appPrefs) { p.Theme = mode })
 			},
-			AutostartSupported: autostartSupported() && !mygo.IsDev(),
-			Autostart:          autostartEnabled(),
-			SetAutostart:       setAutostart,
+			AutostartSupported: loginSupported,
+			Autostart:          loginSupported && mygo.App.OpenAtLogin(),
+			SetAutostart:       mygo.App.SetOpenAtLogin,
 			StartHidden:        prefs.StartHidden,
 			SetStartHidden: func(on bool) {
 				updatePrefs(func(p *appPrefs) { p.StartHidden = on })
@@ -509,7 +536,7 @@ func main() {
 			NavSignal: navSig,
 		}
 
-		startHidden := (bgFlag || prefs.StartHidden || mygo.App.WasOpenedAtLogin()) && tr != nil
+		startHidden := (bgFlag || prefs.StartHidden) && tr != nil
 
 		// Keep navigation and preferences, but release the native surface and
 		// its rendering buffers when only the menu bar is in use.
@@ -588,6 +615,7 @@ func main() {
 			engine := service.New(store, sources)
 			// Apply persisted idle & retention settings before Start so initial prune honors user config.
 			engine.SetHistory(p.HistorySettings)
+			engine.SetKeyboard(p.KeyboardEnabled)
 			engine.SetAI(p.AISettings)
 			engine.SetIdleMinutes(p.effectiveIdleMinutes())
 			engine.SetRetentionDays(p.effectiveRetentionDays())
@@ -604,9 +632,6 @@ func main() {
 			eng = engine
 			prefsLoaded = true
 			mu.Unlock()
-			if p.KeyboardEnabled {
-				engine.SetKeyboard(true)
-			}
 			// Fan out snapshots independently of the main window so tray & flyout keep updating even when hidden.
 			fanout := newFanoutDashboard(engine, onSnapshot)
 			updateMain(func() {

@@ -159,7 +159,7 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 			}
 			return s.Of(s.Width(s.Fill), s.Padding(0, 0, 0, left), s.Align(s.Center))
 		})).Children(func() {
-			ui.Box().Style(stIconBtn).Label(locales.ToggleSidebar()).Tooltip(locales.SidebarShortcut()).OnClick(func() {
+			ui.Box().Style(stIconBtn).Label(locales.ToggleSidebar()).Tooltip(locales.SidebarShortcut(ui.ShortcutText(ui.Cmd, ui.KeyB))).OnClick(func() {
 				st.toggleSidebar()
 			}).Children(func() {
 				ui.Icon(icoSidebar).Style(s.Width(17), s.Height(17))
@@ -186,7 +186,7 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 		// Right track: balances the left track and shows a subtle 6px health dot if any collector needs attention.
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 18, 0, 0), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 			ui.Dynamic(func() {
-				issue := firstHealthIssue(st.historyFrame.Get())
+				issue := firstHealthIssue(st.historyFrame.Get(), off)
 				if issue == nil {
 					return
 				}

@@ -39,6 +39,7 @@ var hasTap = sync.OnceValue(func() bool {
 
 type listener struct {
 	keyWindow
+	ctx      context.Context
 	disabled uint32
 	paused   *atomic.Uint32
 }
@@ -49,7 +50,7 @@ var current atomic.Pointer[listener]
 var callback = sync.OnceValue(func() uintptr {
 	return purego.NewCallback(func(_ uintptr, kind uint32, event, _ uintptr) uintptr {
 		l := current.Load()
-		if l == nil {
+		if l == nil || l.ctx.Err() != nil {
 			return event
 		}
 		if l.paused.Load() != 0 && (kind == 10 || kind == 12) {
@@ -127,7 +128,7 @@ func (d *desktop) runKeys(ctx context.Context, _ []domain.Cursor, emit func(doma
 func (d *desktop) runTap(ctx context.Context, h health, emit func(domain.Event) error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	l := &listener{paused: &d.paused}
+	l := &listener{paused: &d.paused, ctx: ctx}
 	if !current.CompareAndSwap(nil, l) {
 		return h.report(emit, status("key_stats", "keyboard", domain.Error))
 	}
