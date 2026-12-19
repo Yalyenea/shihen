@@ -31,7 +31,7 @@ func TestFileMigration(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "usage.db")
 	db := openTest(t, path)
-	for q, want := range map[string]any{"PRAGMA user_version": int64(4), "PRAGMA journal_mode": "wal", "PRAGMA foreign_keys": int64(1)} {
+	for q, want := range map[string]any{"PRAGMA user_version": int64(5), "PRAGMA journal_mode": "wal", "PRAGMA foreign_keys": int64(1)} {
 		rows, err := db.db.Query(ctx, q)
 		if err != nil || rows.Values[0][0] != want {
 			t.Fatalf("%s: %v, %v", q, rows, err)
@@ -41,7 +41,7 @@ func TestFileMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	db = openTest(t, path)
-	if _, err := db.db.Execute(ctx, "PRAGMA user_version=5"); err != nil {
+	if _, err := db.db.Execute(ctx, "PRAGMA user_version=6"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -372,5 +372,38 @@ func TestV3MigrationPreservesUsage(t *testing.T) {
 	rows, err := s.db.Query(ctx, "SELECT (SELECT count(*) FROM ai_series)+(SELECT count(*) FROM resource_apps)")
 	if err != nil || rows.Values[0][0].(int64) != 0 {
 		t.Fatal("orphaned metadata", rows, err)
+	}
+}
+
+func TestAIWindowSamples(t *testing.T) {
+	s := openTest(t, ":memory:")
+	ctx := t.Context()
+	now := time.Now().UnixMilli()
+	start := now - 86400000
+	sample := func(at, reset int64, left float64) domain.Quota {
+		return domain.Quota{Source: "ai:codex", Scope: "weekly", AtMS: at, ResetMS: new(reset), Remaining: new(left), Unit: new("percent")}
+	}
+	reset := now + 86400000
+	u := domain.Usage{AIGroup: domain.AIGroup{Agent: "codex", Model: "one"}, EventID: "1", AtMS: start, SessionHash: new("shared")}
+	v := u
+	v.Model, v.EventID = "two", "2"
+	page := domain.AIPage{Usage: []domain.Usage{u, v}, Quotas: []domain.Quota{
+		sample(now, reset, 20), sample(start-60000, reset+1000, 70), sample(now-1000, reset, 27),
+	}}
+	if err := s.Write(ctx, domain.Batch{AI: page}); err != nil {
+		t.Fatal(err)
+	}
+	w := domain.Window{Location: time.Local, FromMS: start, ToMS: now}
+	h, err := s.Read(ctx, w)
+	if err != nil || h.AISessions["codex"] != 1 || len(h.Quotas) != 1 || *h.Quotas[0].Remaining != 27 || *h.Quotas[0].StartRemaining != 70 || *h.LiveQuotas[0].Remaining != 20 {
+		t.Fatal(err, h.Quotas, h.LiveQuotas, h.AISessions)
+	}
+	page.Quotas = []domain.Quota{sample(start-60000, start+1000, 15)}
+	if err := s.Write(ctx, domain.Batch{AI: page}); err != nil {
+		t.Fatal(err)
+	}
+	h, err = s.Read(ctx, w)
+	if err != nil || h.Quotas[0].StartRemaining != nil {
+		t.Fatal("compared across reset", err)
 	}
 }

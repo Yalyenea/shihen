@@ -106,7 +106,13 @@ func (a *aggregate) ingest(source string, ev domain.Event) {
 			u.Source = source
 			a.batch.AI.Usage = append(a.batch.AI.Usage, u)
 		}
+		if source == "ai:codex" {
+			a.batch.AI.ReplacedCodexIDs = append(a.batch.AI.ReplacedCodexIDs, ev.AI.ReplacedCodexIDs...)
+		}
 		for _, q := range ev.AI.Quotas {
+			if a.cutoff > 0 && q.AtMS < a.cutoff {
+				continue
+			}
 			q.Source = source
 			a.batch.AI.Quotas = append(a.batch.AI.Quotas, q)
 		}

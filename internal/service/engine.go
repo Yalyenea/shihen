@@ -67,7 +67,7 @@ func (e *Engine) notify() {
 }
 
 func (e *Engine) Select(r domain.Range) {
-	if r <= 0 {
+	if r <= 0 && r != domain.Last24Hours {
 		r = domain.Today
 	}
 	e.mu.Lock()
@@ -632,7 +632,7 @@ func (r *runner) run(ctx context.Context) error {
 			}
 			if periodic || first {
 				next = time.Now().Add(flushInterval)
-				if r.dirty {
+				if r.dirty || r.Selected == domain.Last24Hours {
 					r.refresh(ctx)
 				}
 				push = true

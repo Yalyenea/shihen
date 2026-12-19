@@ -37,7 +37,7 @@ func newAI(agent string) source {
 		}
 		s := newScanner(agent, home, resume)
 		h := health{}
-		return poll(ctx, 5*time.Second, func() error {
+		return s.pollUsage(ctx, 5*time.Second, emit, func() error {
 			now := time.Now()
 			from := startDay(now).AddDate(0, 0, -89)
 			st := status(id, "usage", domain.Active)
@@ -151,7 +151,14 @@ func (s *scanner) discover(from time.Time) []string {
 			}
 		}
 	}
-	if s.agent == "claude" || s.agent == "qoder" {
+	switch s.agent {
+	case "pi":
+		for _, dir := range entries("agent/sessions") {
+			if dir.IsDir() {
+				add(filepath.Join("agent/sessions", dir.Name()), "")
+			}
+		}
+	case "claude", "qoder", "qoder-cn":
 		for _, proj := range entries("projects") {
 			if !proj.Type().IsDir() {
 				continue
@@ -165,7 +172,7 @@ func (s *scanner) discover(from time.Time) []string {
 				}
 			}
 		}
-	} else {
+	case "codex":
 		for i := 89; i >= 0; i-- {
 			add("sessions/"+from.AddDate(0, 0, i).Format("2006/01/02"), "rollout-")
 		}
@@ -191,7 +198,7 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 	file := fmt.Sprintf("%d:%d", stat.Dev, stat.Ino)
 	c := checkpoint{Salt: s.salt, File: file}
 	key := c.hash(s.source, filepath.Base(path))
-	if s.agent == "claude" || s.agent == "qoder" {
+	if s.agent == "claude" || s.agent == "qoder" || s.agent == "qoder-cn" {
 		parts := strings.Split(filepath.ToSlash(rel), "/")
 		if len(parts) >= 3 && parts[0] == "projects" {
 			key = c.hash(append([]string{s.source}, parts[1:]...)...)
@@ -200,12 +207,18 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 		}
 	}
 	c.Session = c.hash("stream", key)
+	c.UsageVersion = 1
 	pos := int64(0)
-	if cur, ok := s.cursors[key]; ok && cur.Position >= 0 && cur.Position <= info.Size() {
+	if cur, ok := s.cursors[key]; ok && cur.Position >= 0 {
 		var saved checkpoint
-		if json.Unmarshal([]byte(cur.Generation), &saved) == nil && saved.File == file && saved.Salt == s.salt {
-			c = saved
-			pos = cur.Position
+		if json.Unmarshal([]byte(cur.Generation), &saved) == nil && saved.Salt == s.salt {
+			if saved.UsageVersion < c.UsageVersion {
+				// Retain the salt so legacy rows can be identified during backfill.
+				c.ReplayUntil = cur.Position
+			} else if saved.File == file && cur.Position <= info.Size() {
+				c = saved
+				pos = cur.Position
+			}
 		}
 	}
 	if pos == info.Size() {
@@ -260,16 +273,9 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 		}
 		var u *domain.Usage
 		if s.agent == "codex" {
-			var qs []domain.Quota
-			u, qs = c.codex(line, from, pos)
-			for _, q := range qs {
-				i := slices.IndexFunc(page.Quotas, func(v domain.Quota) bool { return v.Scope == q.Scope })
-				if i < 0 {
-					page.Quotas = append(page.Quotas, q)
-				} else if page.Quotas[i].AtMS <= q.AtMS {
-					page.Quotas[i] = q
-				}
-			}
+			u = c.codex(line, from, pos, &page)
+		} else if s.agent == "pi" {
+			u = c.pi(line, from)
 		} else {
 			u = c.assistant(s.agent, line, from)
 		}
@@ -278,7 +284,9 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 			if i < 0 {
 				page.Usage = append(page.Usage, *u)
 			} else {
-				page.Usage[i] = *u
+				if u.InputTokens != nil || page.Usage[i].InputTokens == nil {
+					page.Usage[i] = *u
+				}
 			}
 		}
 		pos += n

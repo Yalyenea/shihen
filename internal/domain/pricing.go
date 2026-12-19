@@ -5,14 +5,21 @@ import (
 	"strings"
 )
 
-// modelPrice stores standard API list prices in milli-USD per million tokens.
+// modelPrice stores API-equivalent estimates in milli-USD per million tokens.
 type modelPrice struct{ input, read, output, write5, write60 int64 }
 
 var modelDateSuffix = regexp.MustCompile(`-(?:20[0-9]{6}|20[0-9]{2}-[0-9]{2}-[0-9]{2})$`)
 
-func lookupModelPrice(model string) modelPrice {
+func lookupModelPrice(model string, inputTotal int64) modelPrice {
 	norm := strings.ToLower(modelDateSuffix.ReplaceAllString(strings.TrimSpace(model), ""))
 	switch norm {
+	case "gpt-6.3-astra":
+		// API-equivalent estimate calibrated against per-request cost exports.
+		// The long-context tier applies to the whole request, including reads.
+		if inputTotal > 272_000 {
+			return modelPrice{16000, 800, 60000, 0, 0}
+		}
+		return modelPrice{8000, 400, 40000, 10000, 0}
 	case "gpt-4.1":
 		return modelPrice{2000, 500, 8000, 0, 0}
 	case "gpt-4.1-mini":
@@ -43,53 +50,30 @@ func lookupModelPrice(model string) modelPrice {
 		return modelPrice{800, 80, 4000, 1000, 1600}
 	case "claude-haiku-4-5":
 		return modelPrice{1000, 100, 5000, 1250, 2000}
+	case "gemini-4-neon":
+		return modelPrice{3000, 150, 15000, 0, 0}
+	case "claude-sonnet-5-5-low":
+		return modelPrice{2000, 100, 10000, 0, 0}
 	case "gemini-2.5-pro":
 		return modelPrice{1250, 125, 10000, 0, 0}
 	case "gemini-2.5-flash":
 		return modelPrice{300, 30, 2500, 0, 0}
 	}
 
-	// Family fallbacks for newer generations and multi-provider models.
-	switch {
-	case strings.HasPrefix(norm, "claude-opus-"):
-		return modelPrice{5000, 500, 25000, 6250, 10000}
-	case strings.HasPrefix(norm, "claude-sonnet-"):
-		return modelPrice{3000, 300, 15000, 3750, 6000}
-	case strings.HasPrefix(norm, "claude-haiku-"):
-		return modelPrice{1000, 100, 5000, 1250, 2000}
-	case strings.HasPrefix(norm, "gpt-6") && (strings.Contains(norm, "mini") || strings.Contains(norm, "nano") || strings.Contains(norm, "flash")):
-		return modelPrice{750, 75, 4500, 0, 0}
-	case strings.HasPrefix(norm, "gpt-6"):
-		return modelPrice{2500, 250, 15000, 0, 0}
-	case strings.HasPrefix(norm, "o3") || strings.HasPrefix(norm, "o4"):
-		return modelPrice{2000, 500, 8000, 0, 0}
-	case strings.HasPrefix(norm, "gemini-") && strings.Contains(norm, "flash"):
-		return modelPrice{300, 30, 2500, 0, 0}
-	case strings.HasPrefix(norm, "gemini-"):
-		return modelPrice{1250, 125, 10000, 0, 0}
-	case strings.HasPrefix(norm, "deepseek-"):
-		return modelPrice{270, 70, 1100, 0, 0}
-	}
 	return modelPrice{}
 }
 
-// EstimateAICost estimates API-equivalent cost and cache savings in micro-USD.
+// EstimateAICost estimates API-equivalent cost in micro-USD.
 // Input tokens include cached + write tokens.
-func EstimateAICost(model string, inputTotal, cached, output, writeTotal, writeHour int64) (costMicros, savedMicros int64, ok bool) {
-	p := lookupModelPrice(model)
-	if p.input == 0 || writeHour < 0 || writeHour > writeTotal {
-		return 0, 0, false
+func EstimateAICost(model string, inputTotal, cached, output, writeTotal, writeHour int64) (int64, bool) {
+	p := lookupModelPrice(model, inputTotal)
+	if p.input == 0 || writeHour < 0 || writeHour > writeTotal || cached < 0 || output < 0 || (writeTotal > writeHour && p.write5 == 0) || (writeHour > 0 && p.write60 == 0) {
+		return 0, false
 	}
 	fresh := inputTotal - cached - writeTotal
 	if fresh < 0 {
-		fresh = max(inputTotal-cached, 0)
-		writeTotal = 0
-		writeHour = 0
+		return 0, false
 	}
 	amount := fresh*p.input + cached*p.read + output*p.output + (writeTotal-writeHour)*p.write5 + writeHour*p.write60
-	costMicros = (amount + 500) / 1000
-	if cached > 0 && p.input > p.read {
-		savedMicros = (cached*(p.input-p.read) + 500) / 1000
-	}
-	return costMicros, savedMicros, true
+	return (amount + 500) / 1000, true
 }

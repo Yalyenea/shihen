@@ -174,6 +174,15 @@ func (s *store) Export(ctx context.Context, w domain.Window, format, path string
 		}
 	}
 	for _, a := range h.AI {
+		credits := ""
+		if a.Credits != nil {
+			credits = strconv.FormatFloat(*a.Credits, 'f', -1, 64)
+		}
+		if err := writeRow("ai_detail", "", a.Agent, a.Model, fmtOptInt64(a.Requests), fmtOptInt64(a.CacheWriteTokens), fmtOptInt64(a.ReasoningTokens), credits); err != nil {
+			_ = f.Close()
+			_ = os.Remove(tmp)
+			return err
+		}
 		if err := writeRow("ai", "", a.Agent, a.Model,
 			fmtOptInt64(a.InputTokens), fmtOptInt64(a.CachedTokens),
 			fmtOptInt64(a.OutputTokens), fmtOptInt64(a.CostUSDMicros)); err != nil {

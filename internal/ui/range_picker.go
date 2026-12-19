@@ -76,16 +76,35 @@ func canStepForward(st *appState) bool {
 	return to < tomorrow
 }
 
+func isHourlyPeriod(from, to int64) bool {
+	return to-from == (24*time.Hour).Milliseconds() && localDayStart(time.UnixMilli(from)).UnixMilli() != from
+}
+
 func stepRange(st *appState, dir int) {
 	now := time.Now()
 	today := localDayStart(now)
 	tomorrow := today.AddDate(0, 0, 1)
 
+	if st.selectedRange.Peek() == domain.Last24Hours {
+		if dir < 0 {
+			st.selectCustom(now.Add(-48*time.Hour).UnixMilli(), now.Add(-24*time.Hour).UnixMilli())
+		}
+		return
+	}
 	var start, end time.Time
 	var days int
 	if st.selectedRange.Peek() == domain.Custom {
 		fromMS := st.customFromMS.Peek()
 		toMS := st.customToMS.Peek()
+		if isHourlyPeriod(fromMS, toMS) {
+			step := int64(dir) * (toMS - fromMS)
+			if dir > 0 && toMS+step > now.Add(-24*time.Hour).UnixMilli() {
+				st.selectPreset(domain.Last24Hours)
+			} else {
+				st.selectCustom(fromMS+step, toMS+step)
+			}
+			return
+		}
 		if fromMS > 0 && toMS > fromMS {
 			start = localDayStart(time.UnixMilli(fromMS))
 			end = localDayStart(time.UnixMilli(toMS-1)).AddDate(0, 0, 1)
@@ -253,6 +272,10 @@ func rangePicker(st *appState) {
 			ui.Column().Style(s.Width(144), s.Gap(2)).Children(func() {
 				menuRow(locales.DayOne(), func() bool { return st.selectedRange.Get() == domain.Today }, func() {
 					st.selectPreset(domain.Today)
+					open.Set(false)
+				})
+				menuRow(locales.Last24Hours(), func() bool { return st.selectedRange.Get() == domain.Last24Hours }, func() {
+					st.selectPreset(domain.Last24Hours)
 					open.Set(false)
 				})
 				menuRow(locales.Yesterday(), func() bool {

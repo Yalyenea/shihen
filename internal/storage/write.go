@@ -134,29 +134,30 @@ func writeAppResource(tx *sqlite.Tx, r domain.AppResourceMinute) error {
 }
 
 func writeAI(tx *sqlite.Tx, page domain.AIPage) error {
+	for _, id := range page.ReplacedCodexIDs {
+		if _, err := tx.Execute("DELETE FROM ai_usage WHERE source='ai:codex' AND event_id=unhex(?)", id); err != nil {
+			return err
+		}
+	}
 	for _, u := range page.Usage {
 		if _, err := tx.Execute(`INSERT INTO ai_series(provider,account,agent,model,session_hash)
  VALUES(?,?,?,?,coalesce(?,'')) ON CONFLICT DO NOTHING`, u.Provider, u.Account, u.Agent, u.Model, value(u.SessionHash)); err != nil {
 			return err
 		}
 		_, err := tx.Execute(`INSERT OR REPLACE INTO ai_usage(source,event_id,at_ms,series,
- input_tokens,output_tokens,cached_tokens,requests,cost_usd_micros,cost_kind)
+ input_tokens,output_tokens,cached_tokens,requests,cost_usd_micros,cost_kind,reasoning_tokens,credits,cache_write_tokens)
  VALUES(?1,CASE WHEN length(?2)=64 AND lower(hex(unhex(?2)))=?2 THEN unhex(?2) ELSE ?2 END,?3,
  (SELECT id FROM ai_series WHERE provider=?4 AND account=?5 AND agent=?6 AND model=?7 AND session_hash=coalesce(?8,'')),
- ?9,?10,?11,?12,?13,?14)`, u.Source, u.EventID, u.AtMS, u.Provider, u.Account, u.Agent, u.Model,
-			value(u.SessionHash), value(u.InputTokens), value(u.OutputTokens), value(u.CachedTokens), value(u.Requests), value(u.CostUSDMicros), value(u.CostKind))
+ ?9,?10,?11,?12,?13,?14,?15,?16,?17)`, u.Source, u.EventID, u.AtMS, u.Provider, u.Account, u.Agent, u.Model,
+			value(u.SessionHash), value(u.InputTokens), value(u.OutputTokens), value(u.CachedTokens), value(u.Requests), value(u.CostUSDMicros), value(u.CostKind), value(u.ReasoningTokens), value(u.Credits), value(u.CacheWriteTokens))
 		if err != nil {
 			return err
 		}
 	}
 	for _, q := range page.Quotas {
-		_, err := tx.Execute(`INSERT INTO ai_quota(source,provider,account,scope,at_ms,balance_micros,currency,
-  remaining,capacity,unit,used_pct,reset_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-  ON CONFLICT(source,provider,account,scope) DO UPDATE SET
-  at_ms=excluded.at_ms,balance_micros=excluded.balance_micros,currency=excluded.currency,remaining=excluded.remaining,
-  capacity=excluded.capacity,unit=excluded.unit,used_pct=excluded.used_pct,reset_ms=excluded.reset_ms
-  WHERE excluded.at_ms>=ai_quota.at_ms`, q.Source, q.Provider, q.Account, q.Scope, q.AtMS, value(q.BalanceMicros),
-			value(q.Currency), value(q.Remaining), value(q.Capacity), value(q.Unit), value(q.UsedPct), value(q.ResetMS))
+		_, err := tx.Execute(`INSERT OR REPLACE INTO ai_quota(source,provider,account,scope,at_ms,balance_micros,currency,
+  remaining,capacity,unit,used_pct,reset_ms,credit_limit,credits_left) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, q.Source, q.Provider, q.Account, q.Scope, q.AtMS, value(q.BalanceMicros),
+			value(q.Currency), value(q.Remaining), value(q.Capacity), value(q.Unit), value(q.UsedPct), value(q.ResetMS), value(q.CreditLimit), value(q.CreditsLeft))
 		if err != nil {
 			return err
 		}

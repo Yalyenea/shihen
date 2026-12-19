@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -17,6 +18,9 @@ type checkpoint struct {
 	Salt, File, Session, Model string
 	Total                      *tokens
 	Epoch                      int
+	UsageVersion               int   `json:",omitempty"`
+	Native                     bool  `json:",omitempty"`
+	ReplayUntil                int64 `json:",omitempty"`
 }
 
 func (c *checkpoint) hash(values ...string) string {
@@ -93,21 +97,27 @@ func (r limits) quotas(at time.Time) []domain.Quota {
 
 // Only typed accounting fields are projected. Unknown subtrees (including
 // message content and tool arguments) are skipped by the JSON decoder.
-func (c *checkpoint) codex(line []byte, from time.Time, pos int64) (*domain.Usage, []domain.Quota) {
+func (c *checkpoint) codex(line []byte, from time.Time, pos int64, page *domain.AIPage) *domain.Usage {
 	var e struct {
 		Type      string
 		Timestamp time.Time
 		Payload   struct {
 			Type, Model string
-			Limits      limits `json:"rate_limits"`
-			Info        struct {
+			ResponseID  string `json:"response_id"`
+			SessionID   string `json:"session_id"`
+			Usage       *struct {
+				tokens
+				Reasoning *int64 `json:"reasoning_output_tokens"`
+			} `json:"usage"`
+			Limits limits `json:"rate_limits"`
+			Info   struct {
 				Total *tokens `json:"total_token_usage"`
 				Last  *tokens `json:"last_token_usage"`
 			}
 		}
 	}
 	if json.Unmarshal(line, &e) != nil {
-		return nil, nil
+		return nil
 	}
 	p := e.Payload
 	switch e.Type {
@@ -116,23 +126,52 @@ func (c *checkpoint) codex(line []byte, from time.Time, pos int64) (*domain.Usag
 		if json.Unmarshal(line, &meta) == nil && meta.Payload.ID != "" {
 			session := c.hash("session", meta.Payload.ID)
 			if session != c.Session {
-				c.Session, c.Total, c.Model, c.Epoch = session, nil, "", 0
+				c.Session, c.Total, c.Model, c.Epoch, c.Native = session, nil, "", 0, false
 			}
 		}
-		return nil, nil
+		return nil
 	case "turn_context":
 		c.Model = modelName(p.Model)
-		return nil, nil
+		return nil
+	case "token_usage_record":
+		if p.ResponseID == "" || p.Usage == nil || p.Usage.tokens == (tokens{}) || !p.Usage.valid() || e.Timestamp.IsZero() {
+			return nil
+		}
+		c.Native = true
+		if e.Timestamp.Before(from) {
+			return nil
+		}
+		u := c.usage("codex", "openai", cmp.Or(p.Model, c.Model), c.hash("response", p.ResponseID), e.Timestamp, p.Usage.tokens)
+		if p.SessionID != "" {
+			u.SessionHash = new(c.hash("session", p.SessionID))
+		}
+		if n := p.Usage.Reasoning; n != nil && *n >= 0 && *n <= p.Usage.Output {
+			u.ReasoningTokens = n
+		}
+		u.Requests = new(int64(1))
+		estimate(&u, 0, 0)
+		return &u
 	case "event_msg":
 		if p.Type != "token_count" {
-			return nil, nil
+			return nil
 		}
 	default:
-		return nil, nil
+		return nil
 	}
-	var q []domain.Quota
 	if !e.Timestamp.Before(from) {
-		q = p.Limits.quotas(e.Timestamp)
+		for _, q := range p.Limits.quotas(e.Timestamp) {
+			i := slices.IndexFunc(page.Quotas, func(v domain.Quota) bool { return v.Scope == q.Scope && v.AtMS == q.AtMS })
+			if i < 0 {
+				page.Quotas = append(page.Quotas, q)
+			} else {
+				page.Quotas[i] = q
+			}
+		}
+	}
+	// Native rollouts also emit cumulative counters. Only reconstruct their
+	// old keys while replacing previously imported rows.
+	if c.Native && pos >= c.ReplayUntil {
+		return nil
 	}
 	var delta tokens
 	var id string
@@ -140,7 +179,7 @@ func (c *checkpoint) codex(line []byte, from time.Time, pos int64) (*domain.Usag
 	case p.Info.Total != nil:
 		n := *p.Info.Total
 		if !n.valid() || n == (tokens{}) {
-			return nil, q
+			return nil
 		}
 		delta = n
 		prev := c.Total
@@ -149,14 +188,14 @@ func (c *checkpoint) codex(line []byte, from time.Time, pos int64) (*domain.Usag
 			delta = tokens{n.Input - prev.Input, n.Cached - prev.Cached, n.Output - prev.Output}
 			if !delta.valid() {
 				c.Epoch++
-				return nil, q
+				return nil
 			}
 		}
 		id = c.hash(c.Session, fmt.Sprint(c.Epoch), fmt.Sprint(n))
 	case p.Info.Last != nil:
 		delta = *p.Info.Last
 		if !delta.valid() {
-			return nil, q
+			return nil
 		}
 		// Advance the same baseline when a rollout temporarily omits totals.
 		if c.Total == nil {
@@ -167,31 +206,37 @@ func (c *checkpoint) codex(line []byte, from time.Time, pos int64) (*domain.Usag
 		c.Total.Output += delta.Output
 		id = c.hash(c.Session, e.Timestamp.Format(time.RFC3339Nano), strconv.FormatInt(pos, 10))
 	default:
-		return nil, q
+		return nil
 	}
 	if e.Timestamp.Before(from) || !delta.valid() || delta == (tokens{}) {
-		return nil, q
+		return nil
+	}
+	if c.Native {
+		page.ReplacedCodexIDs = append(page.ReplacedCodexIDs, id)
+		return nil
 	}
 	u := c.usage("codex", "openai", c.Model, id, e.Timestamp, delta)
 	if p.Info.Last != nil && *p.Info.Last == delta {
 		u.Requests = new(int64(1))
 	}
 	estimate(&u, 0, 0)
-	return &u, q
+	return &u
 }
 
 func (c *checkpoint) assistant(agent string, line []byte, from time.Time) *domain.Usage {
 	var e struct {
 		Type, SessionID, RequestID, UUID, Model string
+		IsAPIErrorMessage                       bool
 		Timestamp                               time.Time
 		Message                                 struct {
 			ID, Model string
 			Usage     *struct {
-				RequestID string `json:"request_id"`
-				Input     *int64 `json:"input_tokens"`
-				Output    *int64 `json:"output_tokens"`
-				Read      int64  `json:"cache_read_input_tokens"`
-				Write     int64  `json:"cache_creation_input_tokens"`
+				RequestID string   `json:"request_id"`
+				Credits   *float64 `json:"credits"`
+				Input     *int64   `json:"input_tokens"`
+				Output    *int64   `json:"output_tokens"`
+				Read      int64    `json:"cache_read_input_tokens"`
+				Write     int64    `json:"cache_creation_input_tokens"`
 				Creation  struct {
 					Hour int64 `json:"ephemeral_1h_input_tokens"`
 				} `json:"cache_creation"`
@@ -203,7 +248,8 @@ func (c *checkpoint) assistant(agent string, line []byte, from time.Time) *domai
 	}
 	m := e.Message
 	v := m.Usage
-	if v == nil || v.Input == nil || v.Output == nil {
+	qoder := agent == "qoder" || agent == "qoder-cn"
+	if e.IsAPIErrorMessage || v == nil || v.Input == nil || v.Output == nil {
 		return nil
 	}
 	if *v.Input < 0 || *v.Input > 1e12 || v.Read < 0 || v.Read > 1e12 || v.Write < 0 || v.Write > 1e12 {
@@ -211,12 +257,12 @@ func (c *checkpoint) assistant(agent string, line []byte, from time.Time) *domai
 	}
 	provider := "anthropic"
 	t := tokens{*v.Input + v.Read + v.Write, v.Read, *v.Output}
-	if agent == "qoder" {
+	if qoder {
 		// Qoder reports total input including cache reads. Some accounts
 		// report credits alone with zero token counters.
-		provider = "qoder"
+		provider = agent
 		t.Input = *v.Input
-		if t == (tokens{}) {
+		if t == (tokens{}) && (v.Credits == nil || *v.Credits <= 0 || *v.Credits > 1e12) {
 			return nil
 		}
 		m.Model = cmp.Or(m.Model, e.Model)
@@ -234,6 +280,13 @@ func (c *checkpoint) assistant(agent string, line []byte, from time.Time) *domai
 	}
 	u := c.usage(agent, provider, m.Model, c.hash("request", e.RequestID, m.ID), e.Timestamp, t)
 	u.Requests = new(int64(1))
+	if qoder && v.Credits != nil && *v.Credits >= 0 && *v.Credits <= 1e12 {
+		u.Credits = v.Credits
+		if t == (tokens{}) {
+			u.InputTokens, u.OutputTokens, u.CachedTokens = nil, nil, nil
+			return &u
+		}
+	}
 	estimate(&u, v.Write, v.Creation.Hour)
 	return &u
 }

@@ -250,13 +250,13 @@ func (msgs Messages) Settings() string {
 	return Catalog.Format(msgs.locale, "settings", nil)
 }
 
-// DayOne says "1 天"
+// DayOne says "今天"
 // in the language the app shows.
 func DayOne() string {
 	return Catalog.Say("dayOne", nil)
 }
 
-// DayOne says "1 天"
+// DayOne says "今天"
 // in the language of msgs.
 func (msgs Messages) DayOne() string {
 	return Catalog.Format(msgs.locale, "dayOne", nil)
@@ -1030,6 +1030,210 @@ func (msgs Messages) IconPreview() string {
 	return Catalog.Format(msgs.locale, "iconPreview", nil)
 }
 
+// Last24Hours says "过去 24 小时"
+// in the language the app shows.
+func Last24Hours() string {
+	return Catalog.Say("last24Hours", nil)
+}
+
+// Last24Hours says "过去 24 小时"
+// in the language of msgs.
+func (msgs Messages) Last24Hours() string {
+	return Catalog.Format(msgs.locale, "last24Hours", nil)
+}
+
+// NoCacheReads says "不含缓存"
+// in the language the app shows.
+func NoCacheReads() string {
+	return Catalog.Say("noCacheReads", nil)
+}
+
+// NoCacheReads says "不含缓存"
+// in the language of msgs.
+func (msgs Messages) NoCacheReads() string {
+	return Catalog.Format(msgs.locale, "noCacheReads", nil)
+}
+
+// WithCacheReads says "含缓存"
+// in the language the app shows.
+func WithCacheReads() string {
+	return Catalog.Say("withCacheReads", nil)
+}
+
+// WithCacheReads says "含缓存"
+// in the language of msgs.
+func (msgs Messages) WithCacheReads() string {
+	return Catalog.Format(msgs.locale, "withCacheReads", nil)
+}
+
+// ReasoningOutput says "输出中含 %s 推理 Token"
+// in the language the app shows.
+func ReasoningOutput() string {
+	return Catalog.Say("reasoningOutput", nil)
+}
+
+// ReasoningOutput says "输出中含 %s 推理 Token"
+// in the language of msgs.
+func (msgs Messages) ReasoningOutput() string {
+	return Catalog.Format(msgs.locale, "reasoningOutput", nil)
+}
+
+// QuotaResetAt says "%s 重置"
+// in the language the app shows.
+func QuotaResetAt() string {
+	return Catalog.Say("quotaResetAt", nil)
+}
+
+// QuotaResetAt says "%s 重置"
+// in the language of msgs.
+func (msgs Messages) QuotaResetAt() string {
+	return Catalog.Format(msgs.locale, "quotaResetAt", nil)
+}
+
+// QuotaSample says "采样 %s"
+// in the language the app shows.
+func QuotaSample() string {
+	return Catalog.Say("quotaSample", nil)
+}
+
+// QuotaSample says "采样 %s"
+// in the language of msgs.
+func (msgs Messages) QuotaSample() string {
+	return Catalog.Format(msgs.locale, "quotaSample", nil)
+}
+
+// QuotaDelta says "%+g 个百分点"
+// in the language the app shows.
+func QuotaDelta() string {
+	return Catalog.Say("quotaDelta", nil)
+}
+
+// QuotaDelta says "%+g 个百分点"
+// in the language of msgs.
+func (msgs Messages) QuotaDelta() string {
+	return Catalog.Format(msgs.locale, "quotaDelta", nil)
+}
+
+// QuotaSamples says "采样 %s → %s"
+// in the language the app shows.
+func QuotaSamples() string {
+	return Catalog.Say("quotaSamples", nil)
+}
+
+// QuotaSamples says "采样 %s → %s"
+// in the language of msgs.
+func (msgs Messages) QuotaSamples() string {
+	return Catalog.Format(msgs.locale, "quotaSamples", nil)
+}
+
+// PriceBasis says "费用按每次请求的模型和输入长度估算，不代表订阅扣款。"
+// in the language the app shows.
+func PriceBasis() string {
+	return Catalog.Say("priceBasis", nil)
+}
+
+// PriceBasis says "费用按每次请求的模型和输入长度估算，不代表订阅扣款。"
+// in the language of msgs.
+func (msgs Messages) PriceBasis() string {
+	return Catalog.Format(msgs.locale, "priceBasis", nil)
+}
+
+// PartialUsage says "仅统计有记录的请求和费用"
+// in the language the app shows.
+func PartialUsage() string {
+	return Catalog.Say("partialUsage", nil)
+}
+
+// PartialUsage says "仅统计有记录的请求和费用"
+// in the language of msgs.
+func (msgs Messages) PartialUsage() string {
+	return Catalog.Format(msgs.locale, "partialUsage", nil)
+}
+
+// CacheWrite says "缓存写入"
+// in the language the app shows.
+func CacheWrite() string {
+	return Catalog.Say("cacheWrite", nil)
+}
+
+// CacheWrite says "缓存写入"
+// in the language of msgs.
+func (msgs Messages) CacheWrite() string {
+	return Catalog.Format(msgs.locale, "cacheWrite", nil)
+}
+
+// CreditsSpent says "消耗积分"
+// in the language the app shows.
+func CreditsSpent() string {
+	return Catalog.Say("creditsSpent", nil)
+}
+
+// CreditsSpent says "消耗积分"
+// in the language of msgs.
+func (msgs Messages) CreditsSpent() string {
+	return Catalog.Format(msgs.locale, "creditsSpent", nil)
+}
+
+// CreditsLabel says "积分"
+// in the language the app shows.
+func CreditsLabel() string {
+	return Catalog.Say("creditsLabel", nil)
+}
+
+// CreditsLabel says "积分"
+// in the language of msgs.
+func (msgs Messages) CreditsLabel() string {
+	return Catalog.Format(msgs.locale, "creditsLabel", nil)
+}
+
+// QuotaLast says "剩余 %s%%"
+// in the language the app shows.
+func QuotaLast() string {
+	return Catalog.Say("quotaLast", nil)
+}
+
+// QuotaLast says "剩余 %s%%"
+// in the language of msgs.
+func (msgs Messages) QuotaLast() string {
+	return Catalog.Format(msgs.locale, "quotaLast", nil)
+}
+
+// QuotaShort says "5 小时"
+// in the language the app shows.
+func QuotaShort() string {
+	return Catalog.Say("quotaShort", nil)
+}
+
+// QuotaShort says "5 小时"
+// in the language of msgs.
+func (msgs Messages) QuotaShort() string {
+	return Catalog.Format(msgs.locale, "quotaShort", nil)
+}
+
+// QuotaWeek says "7 天"
+// in the language the app shows.
+func QuotaWeek() string {
+	return Catalog.Say("quotaWeek", nil)
+}
+
+// QuotaWeek says "7 天"
+// in the language of msgs.
+func (msgs Messages) QuotaWeek() string {
+	return Catalog.Format(msgs.locale, "quotaWeek", nil)
+}
+
+// ModelRequests says "%s 次请求"
+// in the language the app shows.
+func ModelRequests() string {
+	return Catalog.Say("modelRequests", nil)
+}
+
+// ModelRequests says "%s 次请求"
+// in the language of msgs.
+func (msgs Messages) ModelRequests() string {
+	return Catalog.Format(msgs.locale, "modelRequests", nil)
+}
+
 // All says "全部"
 // in the language the app shows.
 func All() string {
@@ -1102,18 +1306,6 @@ func (msgs Messages) ApiValue() string {
 	return Catalog.Format(msgs.locale, "apiValue", nil)
 }
 
-// CacheSavings says "缓存节省"
-// in the language the app shows.
-func CacheSavings() string {
-	return Catalog.Say("cacheSavings", nil)
-}
-
-// CacheSavings says "缓存节省"
-// in the language of msgs.
-func (msgs Messages) CacheSavings() string {
-	return Catalog.Format(msgs.locale, "cacheSavings", nil)
-}
-
 // SessionCount says "{count} 会话"
 // in the language the app shows.
 func SessionCount(count string) string {
@@ -1124,30 +1316,6 @@ func SessionCount(count string) string {
 // in the language of msgs.
 func (msgs Messages) SessionCount(count string) string {
 	return Catalog.Format(msgs.locale, "sessionCount", map[string]any{"count": count})
-}
-
-// TokenMix says "Token 构成"
-// in the language the app shows.
-func TokenMix() string {
-	return Catalog.Say("tokenMix", nil)
-}
-
-// TokenMix says "Token 构成"
-// in the language of msgs.
-func (msgs Messages) TokenMix() string {
-	return Catalog.Format(msgs.locale, "tokenMix", nil)
-}
-
-// RequestSummary says "%s 请求 · %s 会话"
-// in the language the app shows.
-func RequestSummary() string {
-	return Catalog.Say("requestSummary", nil)
-}
-
-// RequestSummary says "%s 请求 · %s 会话"
-// in the language of msgs.
-func (msgs Messages) RequestSummary() string {
-	return Catalog.Format(msgs.locale, "requestSummary", nil)
 }
 
 // CacheRead says "缓存读取"
@@ -1246,61 +1414,25 @@ func (msgs Messages) AiTrend() string {
 	return Catalog.Format(msgs.locale, "aiTrend", nil)
 }
 
-// RequestTip says "%s · %s 次 · %s"
-// in the language the app shows.
-func RequestTip() string {
-	return Catalog.Say("requestTip", nil)
-}
-
-// RequestTip says "%s · %s 次 · %s"
-// in the language of msgs.
-func (msgs Messages) RequestTip() string {
-	return Catalog.Format(msgs.locale, "requestTip", nil)
-}
-
-// QuotaWindows says "额度窗口"
+// QuotaWindows says "剩余额度"
 // in the language the app shows.
 func QuotaWindows() string {
 	return Catalog.Say("quotaWindows", nil)
 }
 
-// QuotaWindows says "额度窗口"
+// QuotaWindows says "剩余额度"
 // in the language of msgs.
 func (msgs Messages) QuotaWindows() string {
 	return Catalog.Format(msgs.locale, "quotaWindows", nil)
 }
 
-// ToolSummary says "按工具汇总"
-// in the language the app shows.
-func ToolSummary() string {
-	return Catalog.Say("toolSummary", nil)
-}
-
-// ToolSummary says "按工具汇总"
-// in the language of msgs.
-func (msgs Messages) ToolSummary() string {
-	return Catalog.Format(msgs.locale, "toolSummary", nil)
-}
-
-// ModelDetails says "模型明细"
-// in the language the app shows.
-func ModelDetails() string {
-	return Catalog.Say("modelDetails", nil)
-}
-
-// ModelDetails says "模型明细"
-// in the language of msgs.
-func (msgs Messages) ModelDetails() string {
-	return Catalog.Format(msgs.locale, "modelDetails", nil)
-}
-
-// PricingNote says "费用按公开 API 价格折算"
+// PricingNote says "~ 为估算，+ 表示仅含部分记录"
 // in the language the app shows.
 func PricingNote() string {
 	return Catalog.Say("pricingNote", nil)
 }
 
-// PricingNote says "费用按公开 API 价格折算"
+// PricingNote says "~ 为估算，+ 表示仅含部分记录"
 // in the language of msgs.
 func (msgs Messages) PricingNote() string {
 	return Catalog.Format(msgs.locale, "pricingNote", nil)
@@ -1342,18 +1474,6 @@ func (msgs Messages) Cache() string {
 	return Catalog.Format(msgs.locale, "cache", nil)
 }
 
-// HitRate says "命中"
-// in the language the app shows.
-func HitRate() string {
-	return Catalog.Say("hitRate", nil)
-}
-
-// HitRate says "命中"
-// in the language of msgs.
-func (msgs Messages) HitRate() string {
-	return Catalog.Format(msgs.locale, "hitRate", nil)
-}
-
 // Remaining says "余 %.0f%%%s"
 // in the language the app shows.
 func Remaining() string {
@@ -1378,54 +1498,6 @@ func (msgs Messages) Used() string {
 	return Catalog.Format(msgs.locale, "used", nil)
 }
 
-// UpdatedNow says "更新于 刚刚"
-// in the language the app shows.
-func UpdatedNow() string {
-	return Catalog.Say("updatedNow", nil)
-}
-
-// UpdatedNow says "更新于 刚刚"
-// in the language of msgs.
-func (msgs Messages) UpdatedNow() string {
-	return Catalog.Format(msgs.locale, "updatedNow", nil)
-}
-
-// UpdatedMinutes says "更新于 %dm 前"
-// in the language the app shows.
-func UpdatedMinutes() string {
-	return Catalog.Say("updatedMinutes", nil)
-}
-
-// UpdatedMinutes says "更新于 %dm 前"
-// in the language of msgs.
-func (msgs Messages) UpdatedMinutes() string {
-	return Catalog.Format(msgs.locale, "updatedMinutes", nil)
-}
-
-// UpdatedHours says "更新于 %dh 前"
-// in the language the app shows.
-func UpdatedHours() string {
-	return Catalog.Say("updatedHours", nil)
-}
-
-// UpdatedHours says "更新于 %dh 前"
-// in the language of msgs.
-func (msgs Messages) UpdatedHours() string {
-	return Catalog.Format(msgs.locale, "updatedHours", nil)
-}
-
-// UpdatedDays says "更新于 %dd 前"
-// in the language the app shows.
-func UpdatedDays() string {
-	return Catalog.Say("updatedDays", nil)
-}
-
-// UpdatedDays says "更新于 %dd 前"
-// in the language of msgs.
-func (msgs Messages) UpdatedDays() string {
-	return Catalog.Format(msgs.locale, "updatedDays", nil)
-}
-
 // NoAIForPeriod says "该时间范围内暂无 AI 用量记录"
 // in the language the app shows.
 func NoAIForPeriod() string {
@@ -1448,54 +1520,6 @@ func NoAgentForPeriod() string {
 // in the language of msgs.
 func (msgs Messages) NoAgentForPeriod() string {
 	return Catalog.Format(msgs.locale, "noAgentForPeriod", nil)
-}
-
-// Scanned says "已扫描"
-// in the language the app shows.
-func Scanned() string {
-	return Catalog.Say("scanned", nil)
-}
-
-// Scanned says "已扫描"
-// in the language of msgs.
-func (msgs Messages) Scanned() string {
-	return Catalog.Format(msgs.locale, "scanned", nil)
-}
-
-// ReadDenied says "无读取权限"
-// in the language the app shows.
-func ReadDenied() string {
-	return Catalog.Say("readDenied", nil)
-}
-
-// ReadDenied says "无读取权限"
-// in the language of msgs.
-func (msgs Messages) ReadDenied() string {
-	return Catalog.Format(msgs.locale, "readDenied", nil)
-}
-
-// ScanError says "扫描异常"
-// in the language the app shows.
-func ScanError() string {
-	return Catalog.Say("scanError", nil)
-}
-
-// ScanError says "扫描异常"
-// in the language of msgs.
-func (msgs Messages) ScanError() string {
-	return Catalog.Format(msgs.locale, "scanError", nil)
-}
-
-// NoLocalData says "未发现本地记录"
-// in the language the app shows.
-func NoLocalData() string {
-	return Catalog.Say("noLocalData", nil)
-}
-
-// NoLocalData says "未发现本地记录"
-// in the language of msgs.
-func (msgs Messages) NoLocalData() string {
-	return Catalog.Format(msgs.locale, "noLocalData", nil)
 }
 
 // Current says "当前"
@@ -2722,13 +2746,13 @@ func (msgs Messages) CollectAgent(name string) string {
 	return Catalog.Format(msgs.locale, "collectAgent", map[string]any{"name": name})
 }
 
-// AiCollectionHelp says "关闭后保留历史和各工具的选择。重新开启时会补读本地用量记录。"
+// AiCollectionHelp says "暂停时保留历史，恢复后补读本地记录。每 10 …"
 // in the language the app shows.
 func AiCollectionHelp() string {
 	return Catalog.Say("aiCollectionHelp", nil)
 }
 
-// AiCollectionHelp says "关闭后保留历史和各工具的选择。重新开启时会补读本地用量记录。"
+// AiCollectionHelp says "暂停时保留历史，恢复后补读本地记录。每 10 …"
 // in the language of msgs.
 func (msgs Messages) AiCollectionHelp() string {
 	return Catalog.Format(msgs.locale, "aiCollectionHelp", nil)

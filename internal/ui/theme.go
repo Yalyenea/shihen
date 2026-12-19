@@ -401,6 +401,10 @@ func friendlyAgent(agent, source string) string {
 		return "Claude"
 	case a == "opencode" || strings.Contains(source, "opencode"):
 		return "OpenCode"
+	case a == "qoder-cn" || source == "ai:qoder-cn":
+		return "Qoder CN"
+	case a == "pi" || source == "ai:pi":
+		return "Pi"
 	case a == "qoder" || source == "ai:qoder":
 		return "Qoder"
 	case a == "agy" || source == "ai:agy":
@@ -415,13 +419,38 @@ func friendlyAgent(agent, source string) string {
 }
 
 func friendlyQuotaTitle(q domain.Quota) string {
+	name, window := quotaLabels(q)
+	if q.Source == "ai:agy" {
+		name = "agy · " + name
+	}
+	return name + " · " + window
+}
+
+func quotaLabels(q domain.Quota) (string, string) {
 	name := friendlyAgent("", q.Source)
 	if name == "" || name == q.Source {
 		name = q.Provider
 	}
 	scope := q.Scope
+	if q.Source == "ai:agy" {
+		switch scope {
+		case "gemini-weekly":
+			return "Gemini", locales.QuotaWeek()
+		case "gemini-5h":
+			return "Gemini", locales.QuotaShort()
+		case "3p-weekly":
+			return "Claude & GPT", locales.QuotaWeek()
+		case "3p-5h":
+			return "Claude & GPT", locales.QuotaShort()
+		}
+	}
+	if scope == "Credits" {
+		scope = locales.CreditsLabel()
+	}
 	switch {
-	case scope == "weekly":
+	case scope == "session" && q.Source == "ai:claude":
+		scope = locales.QuotaShort()
+	case scope == "weekly" || scope == "weekly_all":
 		scope = locales.WeeklyLimit()
 	case strings.HasSuffix(scope, "m"):
 		raw := scope
@@ -442,5 +471,5 @@ func friendlyQuotaTitle(q domain.Quota) string {
 			}
 		}
 	}
-	return name + " · " + scope
+	return name, scope
 }

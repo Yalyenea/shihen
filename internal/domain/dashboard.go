@@ -5,18 +5,18 @@ import (
 	"time"
 )
 
-// Range is the user-selected historical lookback window in local calendar days,
-// or Custom when explicit CustomFromMS/CustomToMS bounds are set.
+// Positive ranges count local calendar days. Last24Hours is a rolling window.
 type Range int
 
 const (
-	Custom Range = -1
-	Today  Range = 1
-	Days3  Range = 3
-	Days7  Range = 7
-	Days14 Range = 14
-	Days30 Range = 30
-	Days90 Range = 90
+	Last24Hours Range = -2
+	Custom      Range = -1
+	Today       Range = 1
+	Days3       Range = 3
+	Days7       Range = 7
+	Days14      Range = 14
+	Days30      Range = 30
+	Days90      Range = 90
 )
 
 // Window is the resolved half-open [FromMS, ToMS) interval for a Range in Location.
@@ -65,6 +65,8 @@ type AIBucket struct {
 	Requests      int64
 	CostUSDMicros int64
 	Events        int64
+	PricedEvents  int64
+	CountedEvents int64
 }
 
 // Bucket aggregates Activity, Keyboard, AI, and sampled SystemPoint for an hour or day slot.
@@ -81,27 +83,34 @@ type Bucket struct {
 // AITotal aggregates AI usage metrics per AIGroup across the selected Window.
 type AITotal struct {
 	AIGroup
-	InputTokens   *int64
-	OutputTokens  *int64
-	CachedTokens  *int64
-	Requests      *int64
-	Sessions      *int64
-	CostUSDMicros *int64
-	Estimated     bool
-	Partial       bool
+	InputTokens      *int64
+	OutputTokens     *int64
+	CachedTokens     *int64
+	Credits          *float64
+	CacheWriteTokens *int64
+	ReasoningTokens  *int64 // Included in OutputTokens when reported.
+	Requests         *int64
+	Sessions         *int64
+	CostUSDMicros    *int64
+	Estimated        bool
+	Partial          bool
+	PartialCost      bool
+	PartialRequests  bool
 }
 
 // History holds all persisted aggregates for the selected Window.
 type History struct {
 	Window Window
 	Activity
-	Apps    []AppTotal
-	SysApps []AppResource
-	Keys    Keyboard
-	Hours   []Bucket
-	Days    []Bucket
-	AI      []AITotal
-	Quotas  []Quota
+	Apps       []AppTotal
+	SysApps    []AppResource
+	Keys       Keyboard
+	Hours      []Bucket
+	Days       []Bucket
+	AI         []AITotal
+	AISessions map[string]int64 // Distinct sessions by agent across models.
+	Quotas     []Quota
+	LiveQuotas []Quota `json:"-"`
 }
 
 // Snapshot is an immutable frame pushed from the service engine to the UI.

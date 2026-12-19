@@ -266,10 +266,10 @@ func ptMemPct(pt *domain.SystemPoint) *float64 {
 }
 
 func snapAIPct(snap *domain.Snapshot) *float64 {
-	if snap == nil || snap.History == nil || len(snap.History.Quotas) == 0 {
+	if snap == nil || snap.History == nil || len(snap.History.LiveQuotas) == 0 {
 		return nil
 	}
-	for _, q := range snap.History.Quotas {
+	for _, q := range snap.History.LiveQuotas {
 		if q.Remaining != nil && q.Unit != nil && *q.Unit == "percent" {
 			return q.Remaining
 		}

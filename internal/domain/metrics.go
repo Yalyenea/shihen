@@ -175,38 +175,45 @@ type AIGroup struct {
 // Usage is an idempotent AI usage record keyed by (Source, EventID).
 type Usage struct {
 	AIGroup
-	EventID       string
-	AtMS          int64
-	SessionHash   *string
-	InputTokens   *int64
-	OutputTokens  *int64
-	CachedTokens  *int64
-	Requests      *int64
-	CostUSDMicros *int64
-	CostKind      *string
+	EventID          string
+	AtMS             int64
+	SessionHash      *string
+	InputTokens      *int64
+	OutputTokens     *int64
+	CachedTokens     *int64
+	Credits          *float64
+	CacheWriteTokens *int64
+	ReasoningTokens  *int64 // Included in OutputTokens when reported.
+	Requests         *int64
+	CostUSDMicros    *int64
+	CostKind         *string
 }
 
 // Quota holds the latest known balance or rate-limit window for a provider scope.
 type Quota struct {
-	Source        string
-	Provider      string
-	Account       string
-	Scope         string
-	AtMS          int64
-	BalanceMicros *int64
-	Currency      *string
-	Remaining     *float64
-	Capacity      *float64
-	UsedPct       *float64
-	Unit          *string
-	ResetMS       *int64
+	Source                   string
+	Provider                 string
+	Account                  string
+	Scope                    string
+	AtMS                     int64
+	BalanceMicros            *int64
+	Currency                 *string
+	Remaining                *float64
+	Capacity                 *float64
+	UsedPct                  *float64
+	Unit                     *string
+	ResetMS                  *int64
+	CreditLimit, CreditsLeft *float64
+	StartRemaining           *float64
+	StartMS                  int64
 }
 
-// AIPage groups usage records, latest quotas, and updated cursors for atomic persistence.
+// AIPage groups usage, quota samples, and cursor updates for atomic persistence.
 type AIPage struct {
-	Usage   []Usage
-	Quotas  []Quota
-	Cursors []Cursor
+	Usage            []Usage
+	ReplacedCodexIDs []string // Superseded counter rows during the one-time replay.
+	Quotas           []Quota
+	Cursors          []Cursor
 }
 
 // Session represents a continuous app_usage interval in SQLite.

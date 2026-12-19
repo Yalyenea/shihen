@@ -20,6 +20,9 @@ func window(now time.Time, r domain.Range, customFromMS, customToMS int64) domai
 		}
 		return domain.Window{Range: domain.Custom, FromMS: customFromMS, ToMS: to, Location: now.Location()}
 	}
+	if r == domain.Last24Hours {
+		return domain.Window{Range: r, FromMS: now.Add(-24 * time.Hour).UnixMilli(), ToMS: now.UnixMilli(), Location: now.Location()}
+	}
 	if r <= 0 {
 		r = domain.Today
 	}
@@ -89,19 +92,32 @@ func cloneHistory(src *domain.History) *domain.History {
 	h.SysApps = slices.Clone(h.SysApps)
 	h.Hours = cloneBuckets(h.Hours)
 	h.Days = cloneBuckets(h.Days)
+	h.AISessions = maps.Clone(h.AISessions)
 	h.AI = slices.Clone(h.AI)
 	for i := range h.AI {
 		a := &h.AI[i]
 		a.InputTokens = copyPtr(a.InputTokens)
 		a.OutputTokens = copyPtr(a.OutputTokens)
 		a.CachedTokens = copyPtr(a.CachedTokens)
+		a.ReasoningTokens = copyPtr(a.ReasoningTokens)
+		a.Credits = copyPtr(a.Credits)
+		a.CacheWriteTokens = copyPtr(a.CacheWriteTokens)
 		a.Requests = copyPtr(a.Requests)
 		a.Sessions = copyPtr(a.Sessions)
 		a.CostUSDMicros = copyPtr(a.CostUSDMicros)
 	}
-	h.Quotas = slices.Clone(h.Quotas)
-	for i := range h.Quotas {
-		q := &h.Quotas[i]
+	h.Quotas = cloneQuotas(h.Quotas)
+	h.LiveQuotas = cloneQuotas(h.LiveQuotas)
+	return &h
+}
+
+func cloneQuotas(src []domain.Quota) []domain.Quota {
+	qs := slices.Clone(src)
+	for i := range qs {
+		q := &qs[i]
+		q.StartRemaining = copyPtr(q.StartRemaining)
+		q.CreditLimit = copyPtr(q.CreditLimit)
+		q.CreditsLeft = copyPtr(q.CreditsLeft)
 		q.BalanceMicros = copyPtr(q.BalanceMicros)
 		q.Currency = copyPtr(q.Currency)
 		q.Remaining = copyPtr(q.Remaining)
@@ -110,7 +126,7 @@ func cloneHistory(src *domain.History) *domain.History {
 		q.UsedPct = copyPtr(q.UsedPct)
 		q.ResetMS = copyPtr(q.ResetMS)
 	}
-	return &h
+	return qs
 }
 
 func cloneSnapshot(s domain.Snapshot) *domain.Snapshot {

@@ -188,7 +188,7 @@ func TestAIFlushSchedule(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		db := new(testStore)
 		ai := testSource{"ai:test", func(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
-			page := domain.AIPage{Usage: make([]domain.Usage, 256), Cursors: []domain.Cursor{{Position: 8}}, Quotas: []domain.Quota{{Scope: "weekly"}}}
+			page := domain.AIPage{Usage: make([]domain.Usage, 256), Cursors: []domain.Cursor{{Position: 8}}, Quotas: []domain.Quota{{Scope: "weekly", AtMS: time.Now().UnixMilli()}}}
 			for i := range page.Usage {
 				page.Usage[i].AtMS = time.Now().UnixMilli()
 			}

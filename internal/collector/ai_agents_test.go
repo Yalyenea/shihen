@@ -103,3 +103,70 @@ func TestAgyUsage(t *testing.T) {
 		t.Fatal("response identity", more, err)
 	}
 }
+
+func TestPiAndQoderCNUsage(t *testing.T) {
+	home := t.TempDir()
+	now := time.Now()
+	from := startDay(now)
+	stamp := now.Format(time.RFC3339Nano)
+	path := filepath.Join(home, ".pi/agent/sessions/project/chat.jsonl")
+	line := fmt.Sprintf(`{"type":"message","id":"private-marker","timestamp":%q,"message":{"role":"assistant","provider":"openai","model":"gpt-6.3-astra","responseId":"private-marker","usage":{"input":3,"cacheRead":22923,"cacheWrite":173,"output":128,"reasoning":50}}}`+"\n", stamp)
+	writeLog(t, path, line+line)
+	pages := scanPages(t, newScanner("pi", home, nil), from)
+	if len(pages) != 1 || len(pages[0].Usage) != 1 {
+		t.Fatal("Pi request not deduplicated")
+	}
+	u := pages[0].Usage[0]
+	if *u.InputTokens != 23099 || *u.CachedTokens != 22923 || *u.CacheWriteTokens != 173 || *u.OutputTokens != 128 || *u.ReasoningTokens != 50 || *u.CostUSDMicros != 16043 {
+		t.Fatal(u)
+	}
+
+	path = filepath.Join(home, ".qoder-cn/projects/project/chat/subagents/child.jsonl")
+	line = fmt.Sprintf(`{"type":"assistant","timestamp":%q,"message":{"model":"abc","usage":{"request_id":"private-marker","input_tokens":0,"output_tokens":0,"credits":3.75}}}`+"\n", stamp)
+	writeLog(t, path, line+line+fmt.Sprintf(`{"type":"assistant","timestamp":%q,"uuid":"private-marker","isApiErrorMessage":true}`+"\n", stamp))
+	pages = scanPages(t, newScanner("qoder-cn", home, nil), from)
+	if len(pages) != 1 || len(pages[0].Usage) != 1 {
+		t.Fatal("Qoder CN requests")
+	}
+	u = pages[0].Usage[0]
+	if *u.Credits != 3.75 || u.InputTokens != nil || u.CostUSDMicros != nil {
+		t.Fatal(pages)
+	}
+}
+
+func TestQuotaProjection(t *testing.T) {
+	c := checkpoint{Salt: "salt"}
+	now := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
+	agy := c.agyQuotas([]byte(`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"buckets":[{"id":"gemini-weekly","remaining_fraction":0.625794,"reset_time":"2026-12-23T01:35:09Z"},{"id":"gemini-5h","remaining_fraction":0},{"id":"3p-weekly","remaining_fraction":2}]}]}}}`), "private-marker", now)
+	if len(agy) != 2 || *agy[0].Remaining != 62.58 || agy[0].ResetMS == nil || *agy[1].Remaining != 0 || agy[1].ResetMS != nil {
+		t.Fatal(agy)
+	}
+	claude := c.claudeQuotas([]byte(`[{"type":"assistant","usage_report":{"rate_limits":{"limits":[{"kind":"weekly_all","percent":23,"resets_at":"2026-12-26T00:00:00Z"},{"kind":"session","percent":100},{"kind":"session"}]}}}]`), "private-marker", now)
+	if len(claude) != 2 || *claude[0].Remaining != 77 || claude[0].ResetMS == nil || *claude[1].Remaining != 0 || claude[0].Account == "private-marker" {
+		t.Fatal(claude)
+	}
+}
+
+func TestQoderQuotaControlOnly(t *testing.T) {
+	var sent strings.Builder
+	replies := strings.NewReader(`{"type":"control_response","response":{"request_id":"init","subtype":"success"}}
+{"type":"control_response","response":{"request_id":"quota","subtype":"success","response":{"usage":{"userId":"private-marker","expiresAt":1799596800000,"userQuota":{"total":3000,"remaining":1362}}}}}`)
+	c := checkpoint{Salt: "salt"}
+	qs := c.qoderFrames(&sent, replies, "qoder-cn")
+	if len(qs) != 1 || *qs[0].Remaining != 45.4 || *qs[0].CreditsLeft != 1362 || qs[0].Account == "private-marker" {
+		t.Fatal(qs)
+	}
+	lines := strings.Split(strings.TrimSpace(sent.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatal(sent.String())
+	}
+	for i, method := range []string{"daemon.initialize", "daemon.get_usage_info"} {
+		var f struct {
+			Type    string
+			Request struct{ Subtype string }
+		}
+		if json.Unmarshal([]byte(lines[i]), &f) != nil || f.Type != "control_request" || f.Request.Subtype != method {
+			t.Fatal(lines[i])
+		}
+	}
+}

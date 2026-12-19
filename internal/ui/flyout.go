@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"math/bits"
 
 	"shihen/internal/domain"
@@ -143,7 +142,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 						return
 					}
 					h := cur.History
-					if len(h.Quotas) > 0 {
+					if len(h.LiveQuotas) > 0 {
 						ui.Column().Style(
 							s.Width(s.Fill),
 							s.Padding(6, 6),
@@ -154,8 +153,8 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 						).Label(locales.QuickAI()).OnClick(func() {
 							jump(PageAI)
 						}).Children(func() {
-							for i := 0; i < len(h.Quotas) && i < 2; i++ {
-								renderInlineQuotaRow(h.Quotas[i], cur.AsOfMS)
+							for i := 0; i < len(h.LiveQuotas) && i < 2; i++ {
+								renderInlineQuotaRow(h.LiveQuotas[i], cur.AsOfMS)
 							}
 						})
 						return
@@ -163,7 +162,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 					if len(h.AI) == 0 {
 						return
 					}
-					summary := formatFlyoutAISummary(h.AI)
+					summary := formatFlyoutAISummary(h)
 					if summary == "" {
 						return
 					}
@@ -275,43 +274,10 @@ func flyoutApps(snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, onS
 	})
 }
 
-func formatFlyoutAISummary(items []domain.AITotal) string {
-	var totalTok, costMicros int64
-	hasCost := false
-	estimated := false
-	for _, a := range items {
-		var inTok, cacheTok, outTok int64
-		if a.InputTokens != nil {
-			inTok = *a.InputTokens
-		}
-		if a.CachedTokens != nil {
-			cacheTok = *a.CachedTokens
-		}
-		if a.OutputTokens != nil {
-			outTok = *a.OutputTokens
-		}
-		totalTok += inTok + outTok
-		if a.CostUSDMicros != nil {
-			costMicros += *a.CostUSDMicros
-			hasCost = true
-			if a.Estimated {
-				estimated = true
-			}
-		} else if est, _, ok := domain.EstimateAICost(a.Model, inTok, cacheTok, outTok, 0, 0); ok && (inTok > 0 || outTok > 0) {
-			costMicros += est
-			hasCost = true
-			estimated = true
-		}
+func formatFlyoutAISummary(h *domain.History) string {
+	a := summarizeAI(h, "all")
+	if a.priced {
+		return a.volume() + " · " + a.costLabel()
 	}
-	if totalTok == 0 && !hasCost {
-		return ""
-	}
-	if hasCost {
-		prefix := ""
-		if estimated {
-			prefix = "~"
-		}
-		return fmt.Sprintf("%s · %s%s", fmtCount(totalTok), prefix, fmtUSD(&costMicros))
-	}
-	return fmtCount(totalTok) + " Token"
+	return a.volume()
 }

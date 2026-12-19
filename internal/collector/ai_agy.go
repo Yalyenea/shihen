@@ -27,7 +27,7 @@ func newAgy() source {
 		dir := filepath.Join(home, ".gemini", "antigravity-cli", "conversations")
 		seen := map[string]time.Time{}
 		h := health{}
-		return poll(ctx, 10*time.Second, func() error {
+		return s.pollUsage(ctx, 10*time.Second, emit, func() error {
 			st := status(agySource, "usage", domain.Unsupported)
 			st.Detail = "no_sessions"
 			entries, err := os.ReadDir(dir)
@@ -95,10 +95,15 @@ func (s *scanner) scanAgy(ctx context.Context, path string, from time.Time) (dom
 		return page, err
 	}
 	defer db.Close()
-	c := checkpoint{Salt: s.salt}
+	c := checkpoint{Salt: s.salt, UsageVersion: 1}
 	key := c.hash(agySource, filepath.Base(path))
 	c.Session = c.hash("stream", key)
-	start := s.cursors[key].Position
+	cur := s.cursors[key]
+	var saved checkpoint
+	var start int64
+	if json.Unmarshal([]byte(cur.Generation), &saved) == nil && saved.UsageVersion == c.UsageVersion {
+		start = cur.Position
+	}
 	pos := start
 	next := start
 	// Every generation links to a trajectory step. Only the timestamp prefix

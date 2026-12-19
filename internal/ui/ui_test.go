@@ -100,7 +100,7 @@ func (f *fakeDashboard) Export(_ context.Context, _ domain.Window, format, path 
 func ptr[T any](v T) *T { return &v }
 
 func sampleSnapshot(nowMS int64) *domain.Snapshot {
-	return &domain.Snapshot{
+	snap := &domain.Snapshot{
 		AsOfMS:          nowMS,
 		LastCommitMS:    nowMS - 3000,
 		Selected:        domain.Today,
@@ -195,6 +195,9 @@ func sampleSnapshot(nowMS int64) *domain.Snapshot {
 			},
 		},
 	}
+	snap.History.LiveQuotas = snap.History.Quotas
+	snap.History.AISessions = map[string]int64{"codex": 4, "opencode": 2}
+	return snap
 }
 
 func waitForText(t *testing.T, tt *ui.Tester, text string) {
@@ -271,6 +274,9 @@ func TestRootNavigationAndLayouts(t *testing.T) {
 	if err := tt.Click("AI"); err != nil {
 		t.Fatalf("click AI: %v", err)
 	}
+	if !tt.HasText("总 Token") || !tt.HasText("524.0K") || !tt.HasText("不含缓存 154.0K") {
+		t.Fatal("missing total or uncached token count", tt.Texts())
+	}
 	if !tt.HasText("缓存命中") || !tt.HasText("OpenCode") {
 		t.Fatalf("expected AI cache metrics and OpenCode filter, got texts: %v", tt.Texts())
 	}
@@ -299,6 +305,17 @@ func TestRootNavigationAndLayouts(t *testing.T) {
 	}
 
 	// Verify range picker presets, stepping, and custom calendar.
+	for _, label := range []string{"时间范围", "过去 24 小时", "上一时段", "下一时段"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		if label == "上一时段" && (dash.selected != domain.Custom || dash.customToMS-dash.customFromMS != (24*time.Hour).Milliseconds()) {
+			t.Fatal("not a 24h period")
+		}
+	}
+	if dash.selected != domain.Last24Hours {
+		t.Fatal("failed to resume rolling range")
+	}
 	if err := tt.Click("时间范围"); err != nil {
 		t.Fatalf("open range dropdown: %v", err)
 	}
@@ -547,7 +564,7 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 		}
 	}
 
-	if !tt.HasText("Google Chrome") || !tt.HasText("15.2%") || !tt.HasText("21.2%") || !tt.HasText("活跃 · 1 天") {
+	if !tt.HasText("Google Chrome") || !tt.HasText("15.2%") || !tt.HasText("21.2%") || !tt.HasText("活跃 · 今天") {
 		t.Fatalf("expected live metrics and range badge in flyout, got %v", tt.Texts())
 	}
 	if !tt.HasText("电量") || !tt.HasText("82%") || !tt.HasText("已接电源") {
@@ -580,6 +597,7 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 	// Verify 1-line AI summary fallback when quotas are absent.
 	noQuota := sampleSnapshot(nowMS)
 	noQuota.History.Quotas = nil
+	noQuota.History.LiveQuotas = nil
 	sig.Set(noQuota)
 	tt.Frame()
 	if !tt.HasText("524.0K") {
@@ -698,7 +716,7 @@ func TestAISettingsKeepAgentChoices(t *testing.T) {
 	dash := newFakeDashboard()
 	dash.ch <- sampleSnapshot(time.Now().UnixMilli())
 	var cfg domain.AISettings
-	host := HostActions{AIAgents: []string{"codex", "claude", "opencode", "qoder", "agy"}, SetAI: func(next domain.AISettings) { cfg = next }}
+	host := HostActions{AIAgents: []string{"codex", "claude", "opencode", "qoder", "qoder-cn", "pi", "agy"}, SetAI: func(next domain.AISettings) { cfg = next }}
 	tt := ui.NewTester(RootWithHost(dash, host), 1200, 1100)
 	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-Hans")
@@ -710,6 +728,11 @@ func TestAISettingsKeepAgentChoices(t *testing.T) {
 		}
 	}
 	click("设置")
+	click("采集 Pi 用量")
+	click("采集 Qoder CN 用量")
+	if cfg.Selected("pi") || cfg.Selected("qoder-cn") || !cfg.Selected("qoder") {
+		t.Fatal(cfg)
+	}
 	click("采集 Qoder 用量")
 	if cfg.Selected("qoder") || !cfg.Selected("agy") {
 		t.Fatal(cfg)
@@ -720,7 +743,7 @@ func TestAISettingsKeepAgentChoices(t *testing.T) {
 	}
 	tt.SetLocale("en")
 	click("Track AI usage")
-	if cfg.Disabled || tt.Checked("Track Qoder usage") || !tt.Checked("Track Antigravity CLI (agy) usage") {
+	if cfg.Disabled || cfg.Selected("pi") || cfg.Selected("qoder-cn") || tt.Checked("Track Qoder usage") || !tt.Checked("Track Antigravity CLI (agy) usage") {
 		t.Fatal(cfg, tt.Texts())
 	}
 	click("Track Qoder usage")

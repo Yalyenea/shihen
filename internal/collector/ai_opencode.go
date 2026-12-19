@@ -197,13 +197,17 @@ func parseOpenCodeMessage(cur *openCodeCursor, id, sessID string, created int64,
 			Agent:    "opencode",
 			Model:    modelName(m.ModelID),
 		},
-		EventID:      cur.hash("opencode", id),
-		AtMS:         created,
-		SessionHash:  new(cur.hash("session", sessID)),
-		InputTokens:  new(inTotal),
-		CachedTokens: new(t.Cache.Read),
-		OutputTokens: new(outTotal),
-		Requests:     new(int64(1)),
+		EventID:         cur.hash("opencode", id),
+		AtMS:            created,
+		SessionHash:     new(cur.hash("session", sessID)),
+		InputTokens:     new(inTotal),
+		CachedTokens:    new(t.Cache.Read),
+		OutputTokens:    new(outTotal),
+		ReasoningTokens: new(t.Reasoning),
+		Requests:        new(int64(1)),
+	}
+	if t.Cache.Write > 0 {
+		u.CacheWriteTokens = new(t.Cache.Write)
 	}
 	if m.Cost > 0 && !math.IsNaN(m.Cost) && !math.IsInf(m.Cost, 0) {
 		u.CostUSDMicros = new(int64(math.Round(m.Cost * 1e6)))

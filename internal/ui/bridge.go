@@ -167,7 +167,7 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		sysTab:         ui.NewSignal(SysTabCompute),
 		sysMode:        ui.NewSignal(SysModeLive),
 		aiAgent:        ui.NewSignal("all"),
-		aiChartMode:    ui.NewSignal("tokens"),
+		aiChartMode:    ui.NewSignal("total"),
 		trayCfg:        ui.NewSignal(initialTray.normalized()),
 		onTrayChange:   onTrayChange,
 		sidebarOpen:    ui.NewSignal(host.SidebarOpen),
@@ -235,6 +235,8 @@ func (st *appState) rangeLabel() string {
 
 func formatRangeLabel(r domain.Range, from, to int64) string {
 	switch r {
+	case domain.Last24Hours:
+		return locales.Last24Hours()
 	case domain.Today:
 		return locales.DayOne()
 	case domain.Days3:
@@ -250,6 +252,9 @@ func formatRangeLabel(r domain.Range, from, to int64) string {
 	case domain.Custom:
 		if from > 0 && to > from {
 			s := time.UnixMilli(from).Local()
+			if isHourlyPeriod(from, to) {
+				return s.Format("01/02 15:04") + " – " + time.UnixMilli(to).Local().Format("01/02 15:04")
+			}
 			// End bound is exclusive midnight of next day, so subtract 1ms for display date.
 			e := time.UnixMilli(to - 1).Local()
 			if s.Format("2006-01-02") == e.Format("2006-01-02") {
@@ -347,6 +352,9 @@ func (st *appState) currentWindow() domain.Window {
 	}
 	now := time.Now()
 	r := st.selectedRange.Peek()
+	if r == domain.Last24Hours {
+		return domain.Window{Range: r, FromMS: now.Add(-24 * time.Hour).UnixMilli(), ToMS: now.UnixMilli(), Location: now.Location()}
+	}
 	if r == domain.Custom {
 		from := st.customFromMS.Peek()
 		to := st.customToMS.Peek()

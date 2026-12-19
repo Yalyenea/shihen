@@ -222,7 +222,7 @@ func (s *store) readHours(ctx context.Context, hours []domain.Bucket) error {
 			}
 		}
 		rows, err = s.db.Query(ctx, sql+`SELECT i,agent,coalesce(sum(input_tokens),0),coalesce(sum(cached_tokens),0),
-   coalesce(sum(output_tokens),0),coalesce(sum(requests),0),coalesce(sum(cost_usd_micros),0),count(*)
+   coalesce(sum(output_tokens),0),coalesce(sum(requests),0),coalesce(sum(cost_usd_micros),0),count(*),count(cost_usd_micros),count(requests)
    FROM slots JOIN ai_usage ON at_ms>=lo AND at_ms<hi JOIN ai_series ON series=ai_series.id GROUP BY i,agent`, args...)
 		if err != nil {
 			return err
@@ -237,6 +237,7 @@ func (s *store) readHours(ctx context.Context, hours []domain.Bucket) error {
 				Requests:      r[5].(int64),
 				CostUSDMicros: r[6].(int64),
 				Events:        r[7].(int64),
+				PricedEvents:  r[8].(int64), CountedEvents: r[9].(int64),
 			}
 			addAIBucket(&slot.AI, ab)
 			if slot.AIByAgent == nil {
@@ -340,6 +341,8 @@ func addAIBucket(dst *domain.AIBucket, src domain.AIBucket) {
 	dst.Requests += src.Requests
 	dst.CostUSDMicros += src.CostUSDMicros
 	dst.Events += src.Events
+	dst.PricedEvents += src.PricedEvents
+	dst.CountedEvents += src.CountedEvents
 }
 
 type floatAcc struct {
@@ -446,7 +449,7 @@ func (s *store) readAI(ctx context.Context, h *domain.History) error {
   sum(input_tokens),sum(output_tokens),sum(cached_tokens),sum(requests),sum(cost_usd_micros),
   nullif(count(DISTINCT nullif(session_hash,'')),0),count(*) FILTER(WHERE cost_kind='estimated'),
   count(*), count(input_tokens),count(output_tokens),count(cached_tokens),count(requests),
-  count(cost_usd_micros),count(nullif(session_hash,''))
+  count(cost_usd_micros),count(nullif(session_hash,'')),sum(reasoning_tokens),sum(credits),sum(cache_write_tokens)
   FROM ai_usage JOIN ai_series ON series=ai_series.id WHERE at_ms>=? AND at_ms<? GROUP BY 1,2,3,4,5 ORDER BY 1,2,3,4,5`, h.Window.FromMS, h.Window.ToMS)
 	if err != nil {
 		return err
@@ -456,26 +459,67 @@ func (s *store) readAI(ctx context.Context, h *domain.History) error {
 			AIGroup:     domain.AIGroup{Source: r[0].(string), Provider: r[1].(string), Account: r[2].(string), Agent: r[3].(string), Model: r[4].(string)},
 			InputTokens: optional[int64](r[5]), OutputTokens: optional[int64](r[6]), CachedTokens: optional[int64](r[7]),
 			Requests: optional[int64](r[8]), CostUSDMicros: optional[int64](r[9]), Sessions: optional[int64](r[10]), Estimated: r[11].(int64) > 0,
+			CacheWriteTokens: optional[int64](r[21]), Credits: optionalFloat(r[20]), ReasoningTokens: optional[int64](r[19]),
+			PartialRequests: r[16] != r[12], PartialCost: r[17] != r[12],
 		}
-		for _, n := range r[13:] {
+		for _, n := range r[13:19] {
 			if n.(int64) > 0 && n != r[12] {
 				a.Partial = true
 			}
 		}
 		h.AI = append(h.AI, a)
 	}
-	rows, err = s.db.Query(ctx, `SELECT source,provider,account,scope,at_ms,balance_micros,currency,
- remaining,capacity,unit,used_pct,reset_ms FROM ai_quota ORDER BY 1,2,3,4`)
+	rows, err = s.db.Query(ctx, `SELECT agent,count(DISTINCT nullif(session_hash,''))
+ FROM ai_usage JOIN ai_series ON series=ai_series.id WHERE at_ms>=? AND at_ms<? GROUP BY agent`, h.Window.FromMS, h.Window.ToMS)
+	if err != nil {
+		return err
+	}
+	h.AISessions = make(map[string]int64, len(rows.Values))
+	for _, r := range rows.Values {
+		h.AISessions[r[0].(string)] = r[1].(int64)
+	}
+	return s.readQuotas(ctx, h)
+}
+
+// Keep the menu bar live even when the dashboard is viewing an earlier period.
+// If the last snapshot predates the start by over an hour, compare the actual
+// samples inside the range instead of charging earlier usage to this period.
+func (s *store) readQuotas(ctx context.Context, h *domain.History) error {
+	rows, err := s.db.Query(ctx, `WITH bounds AS (
+ SELECT source,provider,account,scope,max(at_ms) live,
+  max(at_ms) FILTER(WHERE at_ms<?2) last,
+  coalesce(max(at_ms) FILTER(WHERE at_ms BETWEEN ?1-3600000 AND ?1 AND at_ms<?2),
+           min(at_ms) FILTER(WHERE at_ms>=?1 AND at_ms<?2)) baseline
+ FROM ai_quota GROUP BY 1,2,3,4)
+ SELECT x.source,x.provider,x.account,x.scope,q.at_ms,q.balance_micros,q.currency,
+  q.remaining,q.capacity,q.unit,q.used_pct,q.reset_ms,live,last,b.remaining,b.reset_ms,baseline,q.credit_limit,q.credits_left
+ FROM bounds x JOIN ai_quota q USING(source,provider,account,scope)
+ LEFT JOIN ai_quota b ON (b.source,b.provider,b.account,b.scope,b.at_ms)=(x.source,x.provider,x.account,x.scope,baseline)
+ WHERE q.at_ms IN (live,last)
+ ORDER BY x.source!='ai:codex',x.source='ai:agy',1,2,3,4`, h.Window.FromMS, h.Window.ToMS)
 	if err != nil {
 		return err
 	}
 	for _, r := range rows.Values {
 		q := domain.Quota{Source: r[0].(string), Provider: r[1].(string), Account: r[2].(string), Scope: r[3].(string),
 			AtMS: r[4].(int64), BalanceMicros: optional[int64](r[5]), Currency: optional[string](r[6]), Remaining: optional[float64](r[7]),
-			Capacity: optional[float64](r[8]), Unit: optional[string](r[9]), UsedPct: optional[float64](r[10]), ResetMS: optional[int64](r[11])}
+			Capacity: optional[float64](r[8]), Unit: optional[string](r[9]), UsedPct: optional[float64](r[10]), ResetMS: optional[int64](r[11]), CreditLimit: optionalFloat(r[17]), CreditsLeft: optionalFloat(r[18])}
 		if q.UsedPct == nil && q.Remaining != nil && q.Capacity != nil && *q.Capacity > 0 {
-			pct := 100 * (1 - *q.Remaining / *q.Capacity)
-			q.UsedPct = &pct
+			q.UsedPct = new(100 * (1 - *q.Remaining / *q.Capacity))
+		}
+		if q.AtMS == r[12] && (q.ResetMS == nil || *q.ResetMS > time.Now().UnixMilli()) {
+			h.LiveQuotas = append(h.LiveQuotas, q)
+		}
+		if q.AtMS != r[13] || (q.ResetMS != nil && *q.ResetMS < h.Window.ToMS) {
+			continue
+		}
+		// Reset timestamps inferred from relative headers can drift by a few seconds.
+		reset, hasReset := r[15].(int64)
+		start, hasStart := r[14].(float64)
+		if hasReset && hasStart && q.Remaining != nil && q.ResetMS != nil && reset > q.AtMS && r[16] != q.AtMS &&
+			math.Abs(float64(reset-*q.ResetMS)) <= 5000 && q.AtMS >= h.Window.FromMS && *q.Remaining <= start+5 {
+			q.StartRemaining = &start
+			q.StartMS = r[16].(int64)
 		}
 		h.Quotas = append(h.Quotas, q)
 	}

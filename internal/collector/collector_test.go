@@ -18,7 +18,7 @@ import (
 
 func TestCollectors(t *testing.T) {
 	got := New(0).Sources()
-	want := []string{"app_usage", "key_stats", "sys_metrics", "ai:codex", "ai:claude", "ai:opencode", "ai:qoder", "ai:agy"}
+	want := []string{"app_usage", "key_stats", "sys_metrics", "ai:codex", "ai:claude", "ai:opencode", "ai:qoder", "ai:qoder-cn", "ai:pi", "ai:agy"}
 	if len(got) != len(want) {
 		t.Fatal("collector count")
 	}
@@ -243,7 +243,9 @@ func TestClaudePages(t *testing.T) {
 func TestCodexMixedCounters(t *testing.T) {
 	c := checkpoint{Model: "unknown"}
 	read := func(info string) (*domain.Usage, []domain.Quota) {
-		return c.codex([]byte(`{"timestamp":"2026-12-18T10:00:00Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"other","secondary":{"window_minutes":10080,"used_percent":23}},"info":`+info+`}}`), time.Time{}, 0)
+		var page domain.AIPage
+		u := c.codex([]byte(`{"timestamp":"2026-12-18T10:00:00Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"other","secondary":{"window_minutes":10080,"used_percent":23}},"info":`+info+`}}`), time.Time{}, 0, &page)
+		return u, page.Quotas
 	}
 	u, _ := read(`{"total_token_usage":{"input_tokens":20}}`)
 	if u == nil || u.CostKind != nil || u.CostUSDMicros != nil {
@@ -340,5 +342,44 @@ func TestDisabledNetworkKeepsDisk(t *testing.T) {
 	p = b.sample(0)
 	if p.RxBPS != nil || p.TxBPS != nil {
 		t.Fatal("new baseline must skip traffic during pause")
+	}
+}
+
+func TestCodexNativeReplay(t *testing.T) {
+	home := t.TempDir()
+	now := time.Now()
+	from := startDay(now)
+	path := filepath.Join(home, ".codex/sessions", now.Format("2006/01/02"), "rollout-chat.jsonl")
+	stamp := now.Format(time.RFC3339Nano)
+	record := func(id string) string {
+		return fmt.Sprintf(`{"type":"token_usage_record","timestamp":%q,"payload":{"model":"gpt-6.3-astra","session_id":"private-marker","response_id":%q,"usage":{"input_tokens":448961,"cached_input_tokens":448665,"output_tokens":3483,"reasoning_output_tokens":30}}}`+"\n", stamp, id)
+	}
+	counter := func(at time.Time) string {
+		return fmt.Sprintf(`{"type":"event_msg","timestamp":%q,"payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":448961,"cached_input_tokens":448665,"output_tokens":3483}},"rate_limits":{"primary":{"used_percent":30,"window_minutes":10080}}}}`+"\n", at.Format(time.RFC3339Nano))
+	}
+	writeLog(t, path, record("private-marker")+counter(now)+record("compaction")+record("compaction"))
+	s := newScanner("codex", home, nil)
+	key := checkpoint{Salt: s.salt}
+	stream := key.hash(s.source, filepath.Base(path))
+	key.Session = key.hash("stream", stream)
+	legacy := key.codex([]byte(counter(now)), from, 0, &domain.AIPage{})
+	gen, _ := json.Marshal(key)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resume := []domain.Cursor{{Source: s.source, StreamHash: stream, Generation: string(gen), Position: info.Size()}}
+	p := scanPages(t, newScanner("codex", home, resume), from)[0]
+	if len(p.Usage) != 2 || len(p.Quotas) != 1 || len(p.ReplacedCodexIDs) != 1 || p.ReplacedCodexIDs[0] != legacy.EventID {
+		t.Fatal(p)
+	}
+	u := p.Usage[0]
+	if *u.CostUSDMicros != 572648 || *u.ReasoningTokens != 30 || *u.OutputTokens != 3483 || *u.Requests != 1 {
+		t.Fatal(u)
+	}
+	writeLog(t, path, counter(now.Add(time.Second))+counter(now.Add(2*time.Second)))
+	p = scanPages(t, newScanner("codex", home, p.Cursors), from)[0]
+	if len(p.Usage)+len(p.ReplacedCodexIDs) != 0 || len(p.Quotas) != 2 {
+		t.Fatal("resumed counters must only emit quotas")
 	}
 }

@@ -98,19 +98,7 @@ func viewOverview(st *appState, off domain.ResourceMask) {
 						if snap == nil || snap.History == nil {
 							return "—"
 						}
-						var tok int64
-						for _, a := range snap.History.AI {
-							if a.InputTokens != nil {
-								tok += *a.InputTokens
-							}
-							if a.OutputTokens != nil {
-								tok += *a.OutputTokens
-							}
-						}
-						if tok == 0 {
-							return "0"
-						}
-						return fmtCount(tok)
+						return summarizeAI(snap.History, "all").volume()
 					}, func() { st.page.Set(PageAI) })
 				}
 			})
@@ -312,17 +300,12 @@ func overviewAISummary(st *appState) {
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
 			for i := 0; i < len(h.Quotas) && i < 2; i++ {
-				renderInlineQuotaRow(h.Quotas[i], snap.AsOfMS)
+				renderInlineQuotaRow(h.Quotas[i], h.Window.ToMS)
 			}
 			for i := 0; i < len(h.AI) && i < 5; i++ {
 				a := h.AI[i]
-				var inTok, outTok int64
-				if a.InputTokens != nil {
-					inTok = *a.InputTokens
-				}
-				if a.OutputTokens != nil {
-					outTok = *a.OutputTokens
-				}
+				inTok := number(a.InputTokens)
+				outTok := number(a.OutputTokens)
 				ui.Box().Style(
 					s.Width(s.Fill),
 					s.Columns(s.Tracks(s.Fixed(64), s.Fr(1), s.Fixed(124))),
@@ -332,7 +315,11 @@ func overviewAISummary(st *appState) {
 				).Children(func() {
 					ui.Text(friendlyAgent(a.Agent, a.Source)).Style(stMuted, s.FontWeight(s.Medium))
 					ui.Text(a.Model).Style(stBody, s.SingleLine(true))
-					ui.Text(fmt.Sprintf("%s / %s", fmtCount(inTok), fmtCount(outTok))).Style(stNumMuted, s.TextAlign(s.End))
+					label := fmt.Sprintf("%s / %s", fmtCount(inTok), fmtCount(outTok))
+					if a.InputTokens == nil && a.Credits != nil {
+						label = fmt.Sprintf("%.2f %s", *a.Credits, locales.CreditsLabel())
+					}
+					ui.Text(label).Style(stNumMuted, s.TextAlign(s.End))
 				})
 			}
 		})
