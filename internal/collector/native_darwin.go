@@ -3,10 +3,28 @@
 package collector
 
 import (
+	"runtime"
 	"sync"
 
 	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
 )
+
+var poolClass = sync.OnceValue(func() objc.Class {
+	if framework("Foundation") == 0 {
+		return 0
+	}
+	return objc.GetClass("NSAutoreleasePool")
+})
+
+func withAutoreleasePool(fn func()) {
+	// Cocoa keeps a separate pool stack on each thread. Drain before unlocking.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	pool := objc.ID(poolClass()).Send(objc.RegisterName("new"))
+	defer pool.Send(objc.RegisterName("drain"))
+	fn()
+}
 
 func framework(name string) uintptr {
 	lib, _ := purego.Dlopen("/System/Library/Frameworks/"+name+".framework/"+name, purego.RTLD_LAZY|purego.RTLD_LOCAL)

@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/png"
 	"math"
+	"runtime"
 	"sync"
 	"unsafe"
 
@@ -73,14 +74,6 @@ func bindSyms(lib uintptr, fns map[string]any) bool {
 	return true
 }
 
-func dlsymPtrVal(lib uintptr, name string) (uintptr, bool) {
-	addr, err := purego.Dlsym(lib, name)
-	if err != nil || addr == 0 {
-		return 0, false
-	}
-	return *(*uintptr)(unsafe.Pointer(addr)), true
-}
-
 var hasTrayCG = sync.OnceValue(func() bool {
 	cfLib := dlOpenFramework("CoreFoundation")
 	cgLib := dlOpenFramework("CoreGraphics")
@@ -122,16 +115,18 @@ var hasTrayCG = sync.OnceValue(func() bool {
 	if trayCG.cfValCB, err = purego.Dlsym(cfLib, "kCFTypeDictionaryValueCallBacks"); err != nil {
 		return false
 	}
-	var ok bool
-	if trayCG.cfBoolTrue, ok = dlsymPtrVal(cfLib, "kCFBooleanTrue"); !ok {
+	// These symbols export pointers, unlike the inline callback structs above.
+	var lookup func(uintptr, string) *uintptr
+	if !bindSyms(purego.RTLD_DEFAULT, map[string]any{"dlsym": &lookup}) {
 		return false
 	}
-	if trayCG.ctFontAttrKey, ok = dlsymPtrVal(ctLib, "kCTFontAttributeName"); !ok {
+	boolTrue := lookup(cfLib, "kCFBooleanTrue")
+	fontKey := lookup(ctLib, "kCTFontAttributeName")
+	colorKey := lookup(ctLib, "kCTForegroundColorFromContextAttributeName")
+	if boolTrue == nil || fontKey == nil || colorKey == nil {
 		return false
 	}
-	if trayCG.ctCtxColorKey, ok = dlsymPtrVal(ctLib, "kCTForegroundColorFromContextAttributeName"); !ok {
-		return false
-	}
+	trayCG.cfBoolTrue, trayCG.ctFontAttrKey, trayCG.ctCtxColorKey = *boolTrue, *fontKey, *colorKey
 
 	makeDict := func(uiType uint32, size float64) uintptr {
 		font := trayCG.ctUIFont(uiType, size, 0)
@@ -258,6 +253,10 @@ func RenderTrayStacked(cols []TrayColumn) ([]byte, int, int, bool) {
 	}
 	defer trayCG.cgSpaceRel(space)
 
+	// Core Graphics retains the pixel buffer until CGContextRelease.
+	var pixels runtime.Pinner
+	pixels.Pin(&buf[0])
+	defer pixels.Unpin()
 	ctx := trayCG.cgBmpCreate(unsafe.Pointer(&buf[0]), uintptr(pxW), uintptr(pxH), 8, uintptr(pxW*4), space, cgAlphaPremulLast)
 	if ctx == 0 {
 		return nil, 0, 0, false

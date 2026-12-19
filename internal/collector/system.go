@@ -71,11 +71,9 @@ func (prev *baseline) sample(off domain.ResourceMask) domain.SystemPoint {
 	}
 	if off&domain.CPU == 0 {
 		p.CPUCores = runtime.NumCPU()
-		if t, err := cpu.Times(false); err == nil && len(t) > 0 {
-			next.cpu = &t[0]
-			if seconds > 0 && seconds <= 6 {
-				p.CPUPct, p.CPUUserPct, p.CPUSysPct = cpuBreakdown(prev.cpu, next.cpu)
-			}
+		next.cpu = cpuTimes()
+		if seconds > 0 && seconds <= 6 {
+			p.CPUPct, p.CPUUserPct, p.CPUSysPct = cpuBreakdown(prev.cpu, next.cpu)
 		}
 		if a, err := load.Avg(); err == nil {
 			p.Load1 = &a.Load1
@@ -121,6 +119,11 @@ type appSampler interface {
 	sample(now time.Time, p *domain.SystemPoint) *domain.AppResourceFrame
 }
 
+func startAppSampler(ctx context.Context, off domain.ResourceMask) (appSampler, context.CancelFunc) {
+	child, stop := context.WithCancel(ctx)
+	return newAppSampler(child, off), stop
+}
+
 func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
 	h := health{}
 	var prev baseline
@@ -142,9 +145,7 @@ func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(do
 			apps, stop = nil, nil
 		}
 		if stop == nil && off&domain.AppMetrics != domain.AppMetrics {
-			var child context.Context
-			child, stop = context.WithCancel(ctx)
-			apps = newAppSampler(child, off)
+			apps, stop = startAppSampler(ctx, off)
 		}
 		last = off
 		if off != domain.SystemMetrics {

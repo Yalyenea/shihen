@@ -52,6 +52,8 @@ func (ns *nettopStream) runOnce(ctx context.Context) {
 	cmd := exec.CommandContext(ctx, "/usr/bin/nettop",
 		"-P", "-L", "0", "-s", "2", "-n", "-x", "-t", "external", "-J", "bytes_in,bytes_out",
 	)
+	// macOS stdio otherwise buffers several samples before flushing to the pipe.
+	cmd.Env = append(cmd.Environ(), "STDBUF1=L")
 	// Keep stdin open: macOS nettop -L 0 busy-spins at 100%+ CPU if stdin returns immediate EOF (/dev/null).
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -66,8 +68,6 @@ func (ns *nettopStream) runOnce(ctx context.Context) {
 	if err := cmd.Start(); err != nil {
 		return
 	}
-	defer func() { _ = cmd.Wait() }()
-
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 
@@ -93,11 +93,14 @@ func (ns *nettopStream) runOnce(ctx context.Context) {
 			frame[pid] = c
 		}
 	}
-	if len(frame) > 0 {
-		ns.mu.Lock()
-		ns.latest = frame
-		ns.mu.Unlock()
+	// A scanner error can leave nettop blocked writing to an unread pipe.
+	if scanner.Err() != nil {
+		_ = cmd.Process.Kill()
 	}
+	_ = cmd.Wait()
+	ns.mu.Lock()
+	ns.latest = nil
+	ns.mu.Unlock()
 }
 
 // parseNettopLine parses lines formatted as "<name>.<pid>,<bytes_in>,<bytes_out>,".

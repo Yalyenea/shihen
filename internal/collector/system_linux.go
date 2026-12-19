@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/shirou/gopsutil/v4/net"
 	"golang.org/x/sys/unix"
@@ -16,6 +17,14 @@ import (
 )
 
 func newAppSampler(context.Context, domain.ResourceMask) appSampler { return nil }
+
+func cpuTimes() *cpu.TimesStat {
+	times, err := cpu.Times(false)
+	if err != nil || len(times) == 0 {
+		return nil
+	}
+	return &times[0]
+}
 
 func memoryStats(p *domain.SystemPoint) {
 	if m, err := mem.VirtualMemory(); err == nil && m.Total >= m.Available {

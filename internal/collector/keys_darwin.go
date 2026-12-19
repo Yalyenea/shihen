@@ -147,6 +147,9 @@ func (d *desktop) runTap(ctx context.Context, h health, emit func(domain.Event) 
 	}
 	defer cf.release(src)
 	loop, mode := tap.loop(), cfString("ShihenKeyStats")
+	if mode == 0 {
+		return h.report(emit, status("key_stats", "keyboard", domain.Error))
+	}
 	defer cf.release(mode)
 	tap.add(loop, src, mode)
 	defer tap.remove(loop, src, mode)

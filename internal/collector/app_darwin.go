@@ -12,8 +12,6 @@ import (
 )
 
 func foreground() domain.Foreground {
-	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(objc.RegisterName("new"))
-	defer pool.Send(objc.RegisterName("drain"))
 	ws := objc.ID(objc.GetClass("NSWorkspace")).Send(objc.RegisterName("sharedWorkspace"))
 	app := ws.Send(objc.RegisterName("frontmostApplication"))
 	f := domain.Foreground{ObservedAt: time.Now(), IdleMS: new(mygo.Power.IdleTime().Milliseconds())}
@@ -31,7 +29,7 @@ func foreground() domain.Foreground {
 }
 
 func (d *desktop) runApp(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
-	if coreFoundation() == 0 {
+	if coreFoundation() == 0 || poolClass() == 0 {
 		return waitStatus(ctx, emit, status("app_usage", "foreground", domain.Unsupported))
 	}
 	paused := &d.paused
@@ -64,7 +62,7 @@ func (d *desktop) runApp(ctx context.Context, _ []domain.Cursor, emit func(domai
 			defer close(ready)
 			mygo.RunOnMain(func() {
 				if ctx.Err() == nil && paused.Load() == 0 {
-					ready <- foreground()
+					withAutoreleasePool(func() { ready <- foreground() })
 				}
 			})
 		}()

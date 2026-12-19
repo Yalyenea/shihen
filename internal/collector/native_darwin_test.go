@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ import (
 
 // Resolve signatures only. Do not request access or create a global tap.
 func TestPlatformBindings(t *testing.T) {
-	if !hasTap() || !hasSysctl() || !hasPower() || !hasProcessInfo() || !hasIOGPU() || !hasLibproc() || !hasMachVM() || callback() == 0 {
+	if !hasTap() || !hasSysctl() || !hasPower() || !hasProcessInfo() || !hasIOGPU() || !hasLibproc() || !hasMachHost() || callback() == 0 {
 		t.Fatal("unavailable system symbols")
 	}
 	v := cfString("示例")
@@ -41,6 +42,9 @@ func TestDarwinPerAppParsingAndSample(t *testing.T) {
 		t.Fatalf("appIdentityFromPath: id=%q name=%q", id, name)
 	}
 
+	if times := cpuTimes(); times == nil || times.Idle+times.User+times.System <= 0 {
+		t.Fatalf("invalid macOS CPU times: %+v", times)
+	}
 	var pt domain.SystemPoint
 	memoryStats(&pt)
 	diskSpace(&pt)
@@ -91,6 +95,24 @@ func TestDarwinPerAppParsingAndSample(t *testing.T) {
 	if f2 == nil || f2.IntervalMS <= 0 || len(f2.Apps) == 0 {
 		t.Fatalf("expected delta sample, got %+v", f2)
 	}
+}
+
+func TestConcurrentProcessState(t *testing.T) {
+	// Exercise thread changes between native calls, including pool cleanup.
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 1000 {
+				var pt domain.SystemPoint
+				processState(&pt, 0)
+				if pt.Thermal == nil || pt.LowPower == nil {
+					t.Error("missing process state")
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func TestDarwinThermalAndPower(t *testing.T) {

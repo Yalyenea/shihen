@@ -13,6 +13,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/shirou/gopsutil/v4/cpu"
 	"golang.org/x/sys/unix"
 	"shihen/internal/domain"
 )
@@ -46,21 +47,46 @@ type vmStatistics64Rev1 struct {
 }
 
 const (
+	hostCPULoadInfo   = 3
 	hostVMInfo64      = 4
 	hostVMInfo64Count = uint32(unsafe.Sizeof(vmStatistics64Rev1{}) / 4)
 )
 
-var machVM struct {
-	hostSelf func() uint32
+var machHost struct {
+	host     uint32
 	hostStat func(uint32, int32, unsafe.Pointer, *uint32) int32
 }
 
-var hasMachVM = sync.OnceValue(func() bool {
-	return bind(purego.RTLD_DEFAULT, map[string]any{
-		"mach_host_self":    &machVM.hostSelf,
-		"host_statistics64": &machVM.hostStat,
-	})
+var hasMachHost = sync.OnceValue(func() bool {
+	var hostSelf func() uint32
+	if !bind(purego.RTLD_DEFAULT, map[string]any{
+		"mach_host_self":    &hostSelf,
+		"host_statistics64": &machHost.hostStat,
+	}) {
+		return false
+	}
+	// Each mach_host_self call adds a send right. Keep one for the process.
+	machHost.host = hostSelf()
+	return machHost.host != 0
 })
+
+func cpuTimes() *cpu.TimesStat {
+	if !hasMachHost() {
+		return nil
+	}
+	// HOST_CPU_LOAD_INFO returns user, system, idle and nice ticks, in that order.
+	var ticks [4]uint32
+	count := uint32(len(ticks))
+	if machHost.hostStat(machHost.host, hostCPULoadInfo, unsafe.Pointer(&ticks), &count) != 0 || count != uint32(len(ticks)) {
+		return nil
+	}
+	return &cpu.TimesStat{
+		User:   float64(ticks[0]) / cpu.ClocksPerSec,
+		System: float64(ticks[1]) / cpu.ClocksPerSec,
+		Idle:   float64(ticks[2]) / cpu.ClocksPerSec,
+		Nice:   float64(ticks[3]) / cpu.ClocksPerSec,
+	}
+}
 
 var totalRAMBytes = sync.OnceValue(func() int64 {
 	v, err := unix.SysctlUint64("hw.memsize")
@@ -74,12 +100,12 @@ var totalRAMBytes = sync.OnceValue(func() int64 {
 // Used = App (internal - purgeable) + Wired + Compressed; Cached = external + purgeable.
 func memoryStats(p *domain.SystemPoint) {
 	total := totalRAMBytes()
-	if total <= 0 || !hasMachVM() {
+	if total <= 0 || !hasMachHost() {
 		return
 	}
 	var st vmStatistics64Rev1
 	count := hostVMInfo64Count
-	if machVM.hostStat(machVM.hostSelf(), hostVMInfo64, unsafe.Pointer(&st), &count) != 0 {
+	if machHost.hostStat(machHost.host, hostVMInfo64, unsafe.Pointer(&st), &count) != 0 {
 		return
 	}
 	pageSize := int64(os.Getpagesize())
@@ -203,36 +229,23 @@ var hasPower = sync.OnceValue(func() bool {
 	})
 })
 
-var hasFoundation = sync.OnceValue(func() bool {
-	return framework("Foundation") != 0
-})
-
 var procInfo struct {
-	once        sync.Once
-	poolCls     objc.Class
 	infoCls     objc.Class
-	selNew      objc.SEL
-	selDrain    objc.SEL
 	selInfo     objc.SEL
 	selThermal  objc.SEL
 	selLowPower objc.SEL
 }
 
-func hasProcessInfo() bool {
-	procInfo.once.Do(func() {
-		if !hasFoundation() {
-			return
-		}
-		procInfo.poolCls = objc.GetClass("NSAutoreleasePool")
-		procInfo.infoCls = objc.GetClass("NSProcessInfo")
-		procInfo.selNew = objc.RegisterName("new")
-		procInfo.selDrain = objc.RegisterName("drain")
-		procInfo.selInfo = objc.RegisterName("processInfo")
-		procInfo.selThermal = objc.RegisterName("thermalState")
-		procInfo.selLowPower = objc.RegisterName("isLowPowerModeEnabled")
-	})
-	return procInfo.poolCls != 0 && procInfo.infoCls != 0
-}
+var hasProcessInfo = sync.OnceValue(func() bool {
+	if poolClass() == 0 {
+		return false
+	}
+	procInfo.infoCls = objc.GetClass("NSProcessInfo")
+	procInfo.selInfo = objc.RegisterName("processInfo")
+	procInfo.selThermal = objc.RegisterName("thermalState")
+	procInfo.selLowPower = objc.RegisterName("isLowPowerModeEnabled")
+	return procInfo.infoCls != 0
+})
 
 func thermalStateName(state int64) string {
 	switch state {
@@ -253,20 +266,20 @@ func processState(p *domain.SystemPoint, off domain.ResourceMask) {
 	if !hasProcessInfo() {
 		return
 	}
-	pool := objc.ID(procInfo.poolCls).Send(procInfo.selNew)
-	defer pool.Send(procInfo.selDrain)
-	info := objc.ID(procInfo.infoCls).Send(procInfo.selInfo)
-	if info == 0 {
-		return
-	}
-	if off&domain.Thermal == 0 {
-		if name := thermalStateName(objc.Send[int64](info, procInfo.selThermal)); name != "" {
-			p.Thermal = new(name)
+	withAutoreleasePool(func() {
+		info := objc.ID(procInfo.infoCls).Send(procInfo.selInfo)
+		if info == 0 {
+			return
 		}
-	}
-	if off&domain.Power == 0 {
-		p.LowPower = new(objc.Send[bool](info, procInfo.selLowPower))
-	}
+		if off&domain.Thermal == 0 {
+			if name := thermalStateName(objc.Send[int64](info, procInfo.selThermal)); name != "" {
+				p.Thermal = new(name)
+			}
+		}
+		if off&domain.Power == 0 {
+			p.LowPower = new(objc.Send[bool](info, procInfo.selLowPower))
+		}
+	})
 }
 
 func batteryMinutes(v float64) *int {
@@ -308,6 +321,9 @@ func power(p *domain.SystemPoint, off domain.ResourceMask) {
 		}
 		lookup := func(name string) uintptr {
 			key := cfString(name)
+			if key == 0 {
+				return 0
+			}
 			defer cf.release(key)
 			return iops.value(desc, key)
 		}
