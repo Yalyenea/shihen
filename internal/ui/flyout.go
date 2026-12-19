@@ -15,6 +15,25 @@ func FormatTrayTitle(snap *domain.Snapshot) string {
 	return FormatTrayTitleWithConfig(snap, DefaultTrayConfig())
 }
 
+// Keep the tooltip anchor mounted while the pointer is on its reading.
+// Returning the same pointer keeps the memo's subscribers from rebuilding.
+func hoverFrame(read func() *domain.Snapshot) (*ui.Memo[*domain.Snapshot], func(bool)) {
+	held := ui.NewSignal[*domain.Snapshot](nil)
+	frame := ui.NewMemo(func() *domain.Snapshot {
+		if frozen := held.Get(); frozen != nil {
+			return frozen
+		}
+		return read()
+	})
+	return frame, func(inside bool) {
+		if inside {
+			held.Set(frame.Peek())
+		} else {
+			held.Set(nil)
+		}
+	}
+}
+
 // Flyout returns the borderless native view for the menu bar popover panel.
 func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMain func(), onNavigate func(page string), onQuit func()) func() {
 	jump := func(page string) {
@@ -135,9 +154,9 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 				})
 			}
 			if off&domain.AIMonitor == 0 {
-				// AI Quota or compact 1-line AI summary when quotas are absent (clicks to AI).
+				frame, hover := hoverFrame(snap.Get)
 				ui.Dynamic(func() {
-					cur := snap.Get()
+					cur := frame.Get()
 					if cur == nil || cur.History == nil {
 						return
 					}
@@ -150,12 +169,10 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 							s.Gap(8),
 							s.Cursor(s.CursorPointer),
 							s.Hover(s.Background(colHover)),
-						).Label(locales.QuickAI()).OnClick(func() {
+						).OnHover(hover).Label(locales.QuickAI()).OnClick(func() {
 							jump(PageAI)
 						}).Children(func() {
-							for i := 0; i < len(h.LiveQuotas) && i < 2; i++ {
-								renderInlineQuotaRow(h.LiveQuotas[i], cur.AsOfMS)
-							}
+							compactQuotas(h.LiveQuotas, cur.AsOfMS)
 						})
 						return
 					}
@@ -244,9 +261,10 @@ func flyoutApps(snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, onS
 			).Label(locales.SortBy(m.label)).Tooltip(m.hint).OnClick(func() { sortBy.Set(i) })
 		}
 	})
+	frame, hover := hoverFrame(snap.Get)
 	ui.Column().Style(s.Width(s.Fill), s.MinHeight(124)).Children(func() {
 		ui.Dynamic(func() {
-			cur := snap.Get()
+			cur := frame.Get()
 			m := metrics[sortBy.Get()]
 			if cur == nil || len(cur.LiveApps) == 0 {
 				ui.Text(locales.WaitingForApps()).Style(stMuted, s.Padding(6))
@@ -264,7 +282,7 @@ func flyoutApps(snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, onS
 				for _, a := range apps {
 					v := m.value(a)
 					ui.Box().Style(s.Width(s.Fill), s.Columns(s.Tracks(s.Fr(1), s.Fixed(70), s.Fixed(82))), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Text(a.Name).Style(stBody, s.SingleLine(true)).Tooltip(a.Name)
+						ui.Text(a.Name).Style(stBody, s.SingleLine(true)).OnHover(hover).Tooltip(a.Name)
 						slimBar(v*100/m.value(apps[0]), colAccent, 4)
 						ui.Text(m.format(v)).Style(stNum, s.TextAlign(s.End))
 					})

@@ -180,6 +180,24 @@ func main() {
 		showMain()
 	})
 
+	var quickKey ui.KeyShortcut
+	bindQuickView := func(next ui.KeyShortcut) error {
+		if next == quickKey {
+			return nil
+		}
+		// Register before releasing the old binding so conflicts are non-destructive.
+		if !next.IsZero() {
+			if err := mygo.GlobalShortcut.Register(next.Accelerator(), toggleFlyout); err != nil {
+				return err
+			}
+		}
+		if !quickKey.IsZero() {
+			mygo.GlobalShortcut.Unregister(quickKey.Accelerator())
+		}
+		quickKey = next
+		return nil
+	}
+
 	mygo.App.WhenReady(func() {
 		if base, err := mygo.App.Path(mygo.PathUserData); err == nil {
 			dir := filepath.Join(base, "telemetry")
@@ -197,6 +215,7 @@ func main() {
 			trayOpts.Icon = trayIcon
 		}
 		var makeMenu func() *mygo.Menu
+
 		tr, err := mygo.NewTray(trayOpts)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "shihen: tray unavailable: %v\n", err)
@@ -205,13 +224,24 @@ func main() {
 			tray = tr
 			mu.Unlock()
 
+			key, keyErr := ui.ParseKeyShortcut(prefs.QuickViewKey)
+			if keyErr == nil {
+				keyErr = bindQuickView(key)
+			}
+			if keyErr != nil {
+				log.Printf("quick view shortcut: %v", keyErr)
+			}
 			makeMenu = func() *mygo.Menu {
 				mu.Lock()
 				hideSystem := prefs.disabled()&domain.SystemMetrics == domain.SystemMetrics
 				mu.Unlock()
+				quick := locales.QuickView()
+				if !quickKey.IsZero() {
+					quick += "    " + quickKey.String()
+				}
 				return mygo.NewMenu([]*mygo.MenuItem{
 					{Label: locales.OpenWindow(), Click: func(*mygo.MenuItem, *mygo.Window) { showMain() }},
-					{Label: locales.QuickView(), Click: func(*mygo.MenuItem, *mygo.Window) { toggleFlyout() }},
+					{Label: quick, Click: func(*mygo.MenuItem, *mygo.Window) { toggleFlyout() }},
 					mygo.Separator(),
 					{Label: locales.SystemMonitor(), Hidden: hideSystem, Click: func(*mygo.MenuItem, *mygo.Window) { navigateMain(shihenui.PageSystem) }},
 					{Label: locales.MenuSettings(), Click: func(*mygo.MenuItem, *mygo.Window) { navigateMain(shihenui.PageSettings) }},
@@ -247,6 +277,10 @@ func main() {
 			off := prefs.disabled()
 			mu.Unlock()
 			cfg = cfg.Visible(off)
+			// Replacing a native tooltip dismisses it. Keep the displayed reading
+			// until the pointer leaves, without pausing the menu bar metrics.
+			b, p := tr.Bounds(), mygo.Screen.CursorScreenPoint()
+			hovered := p.X >= b.X && p.X < b.X+b.Width && p.Y >= b.Y && p.Y < b.Y+b.Height
 			tip := shihenui.TrayTooltip(appName, snap, off)
 			if snap == nil {
 				// Show the selected metrics with placeholders until the first sample.
@@ -254,6 +288,9 @@ func main() {
 			}
 			key := cfg.Style + "|" + shihenui.FormatTrayPreview(snap, cfg)
 			mu.Lock()
+			if hovered && lastTrayTip != "" {
+				tip = lastTrayTip
+			}
 			tipChanged, iconChanged := tip != lastTrayTip, key != lastTrayKey
 			lastTrayTip, lastTrayKey = tip, key
 			mu.Unlock()
@@ -357,6 +394,26 @@ func main() {
 			}
 		}
 		host := shihenui.HostActions{
+			QuickViewShortcut: func() (ui.KeyShortcut, bool) {
+				mu.Lock()
+				saved := prefs.QuickViewKey
+				mu.Unlock()
+				k, err := ui.ParseKeyShortcut(saved)
+				return k, err == nil && k == quickKey
+			},
+			SetQuickViewShortcut: func(next ui.KeyShortcut) error {
+				if tr == nil {
+					return errors.New("tray unavailable")
+				}
+				if err := bindQuickView(next); err != nil {
+					return err
+				}
+				updatePrefs(func(p *appPrefs) { p.QuickViewKey = next.Accelerator() })
+				if runtime.GOOS == "linux" {
+					tr.SetMenu(makeMenu())
+				}
+				return nil
+			},
 			HistorySettings: prefs.HistorySettings,
 			SetHistory: func(settings domain.HistorySettings) {
 				updatePrefs(func(p *appPrefs) {
@@ -559,6 +616,9 @@ func main() {
 	})
 
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		if !quickKey.IsZero() {
+			mygo.GlobalShortcut.Unregister(quickKey.Accelerator())
+		}
 		mu.Lock()
 		tr := tray
 		fl := flyout
@@ -676,6 +736,7 @@ func guidePermission(ctx context.Context, kind string) {
 }
 
 type appPrefs struct {
+	QuickViewKey    string                 `json:"quick_view_key,omitempty"`
 	HistorySettings domain.HistorySettings `json:"history,omitzero"`
 	AISettings      domain.AISettings      `json:"ai,omitzero"`
 	Theme           string                 `json:"theme,omitempty"`

@@ -46,6 +46,30 @@ func (msgs Messages) OpenWindow() string {
 	return Catalog.Format(msgs.locale, "openWindow", nil)
 }
 
+// QuickViewShortcut says "速览全局快捷键"
+// in the language the app shows.
+func QuickViewShortcut() string {
+	return Catalog.Say("quickViewShortcut", nil)
+}
+
+// QuickViewShortcut says "速览全局快捷键"
+// in the language of msgs.
+func (msgs Messages) QuickViewShortcut() string {
+	return Catalog.Format(msgs.locale, "quickViewShortcut", nil)
+}
+
+// ShortcutUnavailable says "此快捷键不可用，请换一个组合。"
+// in the language the app shows.
+func ShortcutUnavailable() string {
+	return Catalog.Say("shortcutUnavailable", nil)
+}
+
+// ShortcutUnavailable says "此快捷键不可用，请换一个组合。"
+// in the language of msgs.
+func (msgs Messages) ShortcutUnavailable() string {
+	return Catalog.Format(msgs.locale, "shortcutUnavailable", nil)
+}
+
 // QuickView says "速览面板"
 // in the language the app shows.
 func QuickView() string {

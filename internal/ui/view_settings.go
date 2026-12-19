@@ -144,6 +144,24 @@ func menuBarSettings(st *appState) {
 				}
 			})
 		})
+		if st.host.SetQuickViewShortcut != nil {
+			current, registered := st.host.QuickViewShortcut()
+			shortcut := ui.NewSignal(current)
+			conflict := ui.NewSignal(!registered)
+			settingRow(locales.QuickViewShortcut(), func() {
+				ui.ShortcutRecorder(shortcut).Label(locales.QuickViewShortcut()).Style(s.Width(170)).OnChange(func() {
+					next := shortcut.Peek()
+					if err := st.host.SetQuickViewShortcut(next); err != nil {
+						shortcut.Set(current)
+						conflict.Set(true)
+						return
+					}
+					current = next
+					conflict.Set(false)
+				})
+			})
+			ui.Show(conflict, func() { ui.Text(locales.ShortcutUnavailable()).Style(stMuted, s.TextColor(colRose)) })
+		}
 		settingOptions(locales.DisplayStyle(), func() string { return st.trayCfg.Get().Style }, func(style string) {
 			st.updateTray(func(c *TrayConfig) { c.Style = style })
 		}, locales.StyleLabel,

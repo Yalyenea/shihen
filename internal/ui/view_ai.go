@@ -339,10 +339,9 @@ func legendItem(label, val string, col s.Color) {
 	})
 }
 
-func quotaRings(qs []domain.Quota) {
-	// Keep each pair together on narrow windows and separate different accounts.
-	pools := map[string][]domain.Quota{}
-	var general, agy []string
+func quotaGroups(qs []domain.Quota) (pools map[string][]domain.Quota, general, agy []string) {
+	pools = map[string][]domain.Quota{}
+
 	for _, q := range qs {
 		name, _ := quotaLabels(q)
 		if slices.ContainsFunc(qs, func(other domain.Quota) bool { return other.Source == q.Source && other.Account != q.Account }) {
@@ -357,6 +356,12 @@ func quotaRings(qs []domain.Quota) {
 		}
 		pools[name] = append(pools[name], q)
 	}
+	return
+}
+
+func quotaRings(qs []domain.Quota) {
+	// Keep each pair together on narrow windows and separate different accounts.
+	pools, general, agy := quotaGroups(qs)
 	section := func(label string, width float32, names []string) {
 		if len(names) == 0 {
 			return
@@ -414,6 +419,13 @@ func renderQuotaRing(q domain.Quota) {
 	if q.ResetMS != nil {
 		tip += "\n" + fmt.Sprintf(locales.QuotaResetAt(), stamp(*q.ResetMS))
 	}
+	ui.Column().Style(s.Align(s.Center), s.Gap(5)).Tooltip(tip).Children(func() {
+		quotaDial(left, 58, 4, 13)
+		ui.Text(period).Style(stMuted, s.SingleLine(true))
+	})
+}
+
+func quotaDial(left float64, size, stroke, font float32) {
 	color := colTeal
 	if left < 15 {
 		color = colRose
@@ -426,15 +438,50 @@ func renderQuotaRing(q domain.Quota) {
 	} else if left > 99 && left < 100 {
 		text = ">99%"
 	}
-	ui.Column().Style(s.Align(s.Center), s.Gap(3)).Tooltip(tip).Children(func() {
-		ui.Box().Style(s.Width(58), s.Height(58), s.Align(s.Center), s.Justify(s.Center), s.Margin(0, 0, 3, 0)).Draw(func(p *ui.Painter, r ui.Rect) {
-			x, y := r.X+r.W/2, r.Y+r.H/2
-			path := new(ui.Path).Circle(x, y, r.W/2-3)
-			p.StrokePath(path, 4, colTrack)
-			if left > 0 {
-				p.Transform(ui.Rotation(-90).Around(x, y), func() { p.StrokePath(path.Cap(ui.RoundCap).Trim(0, float32(left/100)), 4, color) })
+	ui.Box().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center)).Draw(func(p *ui.Painter, r ui.Rect) {
+		x, y := r.X+r.W/2, r.Y+r.H/2
+		path := new(ui.Path).Circle(x, y, (r.W-stroke)/2-0.5)
+		p.StrokePath(path, stroke, colTrack)
+		if left > 0 {
+			p.Transform(ui.Rotation(-90).Around(x, y), func() { p.StrokePath(path.Cap(ui.RoundCap).Trim(0, float32(left/100)), stroke, color) })
+		}
+	}).Children(func() { ui.Text(text).Style(stNum, s.FontSize(font), s.FontWeight(s.Semibold)) })
+}
+
+func compactQuotas(qs []domain.Quota, nowMS int64) {
+	pools, general, agy := quotaGroups(qs)
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4)).Children(func() {
+		for _, name := range append(general, agy...) {
+			group := pools[name]
+			title := name
+			if group[0].Source == "ai:agy" {
+				title = "agy · " + title
 			}
-		}).Children(func() { ui.Text(text).Style(stNum, s.FontWeight(s.Semibold)) })
-		ui.Text(period).Style(stMuted, s.SingleLine(true))
+			ui.Column().Style(s.Width(float32(max(51, 46*len(group)))), s.Grow(1), s.Align(s.Center), s.Gap(4)).Children(func() {
+				ui.Text(title).Style(stMicroLabel, s.FontSize(10), s.SingleLine(true))
+				ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(len(group), s.Fr(1)))).Children(func() {
+					for _, q := range group {
+						_, period := quotaLabels(q)
+						if q.Scope == "weekly" {
+							period = locales.QuotaWeek()
+						}
+						tip := friendlyQuotaTitle(q)
+						if q.ResetMS != nil {
+							tip += " · " + fmtResetUntil(*q.ResetMS, nowMS)
+						}
+						ui.Column().Style(s.Align(s.Center), s.Gap(2)).Tooltip(tip).Children(func() {
+							if q.Remaining != nil && q.Unit != nil && *q.Unit == "percent" {
+								quotaDial(*q.Remaining, 36, 2.6, 10)
+							} else if q.BalanceMicros != nil && q.Currency != nil {
+								ui.Text(fmtMoney(*q.BalanceMicros, *q.Currency)).Style(stMuted)
+							} else if q.UsedPct != nil {
+								quotaDial(100-*q.UsedPct, 36, 2.6, 10)
+							}
+							ui.Text(period).Style(stMuted, s.FontSize(10), s.SingleLine(true))
+						})
+					}
+				})
+			})
+		}
 	})
 }

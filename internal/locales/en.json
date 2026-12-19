@@ -1,5 +1,7 @@
 {
   "openWindow": "Open Main Window",
+  "quickViewShortcut": "Quick View shortcut",
+  "shortcutUnavailable": "Shortcut unavailable. Try another combination.",
   "quickView": "Quick View",
   "systemMonitor": "System monitor",
   "menuSettings": "Menu Bar Settings…",

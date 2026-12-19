@@ -83,27 +83,29 @@ func navItems(off domain.ResourceMask) []navItem {
 // HostActions connects the pure UI package to OS/host actions owned by cmd/shihen.
 // Zero values are valid for headless tests via Root(dash).
 type HostActions struct {
-	HistorySettings    domain.HistorySettings
-	SetHistory         func(domain.HistorySettings)
-	AIAgents           []string
-	AISettings         domain.AISettings
-	SetAI              func(domain.AISettings)
-	ChosenLocale       func() string
-	SetLocale          func(string)
-	Theme              string
-	SetTheme           func(string)
-	AutostartSupported bool
-	Autostart          bool
-	SetAutostart       func(bool) error
-	StartHidden        bool
-	SetStartHidden     func(bool)
-	SidebarOpen        bool
-	SetSidebarOpen     func(bool)
-	RequestPermission  func(kind string)
-	OpenPermission     func(kind string)
-	ShowDBInFolder     func()
-	ExportData         func(format string, win domain.Window) (string, error)
-	NavSignal          *ui.Signal[string]
+	QuickViewShortcut    func() (ui.KeyShortcut, bool)
+	SetQuickViewShortcut func(ui.KeyShortcut) error
+	HistorySettings      domain.HistorySettings
+	SetHistory           func(domain.HistorySettings)
+	AIAgents             []string
+	AISettings           domain.AISettings
+	SetAI                func(domain.AISettings)
+	ChosenLocale         func() string
+	SetLocale            func(string)
+	Theme                string
+	SetTheme             func(string)
+	AutostartSupported   bool
+	Autostart            bool
+	SetAutostart         func(bool) error
+	StartHidden          bool
+	SetStartHidden       func(bool)
+	SidebarOpen          bool
+	SetSidebarOpen       func(bool)
+	RequestPermission    func(kind string)
+	OpenPermission       func(kind string)
+	ShowDBInFolder       func()
+	ExportData           func(format string, win domain.Window) (string, error)
+	NavSignal            *ui.Signal[string]
 }
 
 // appState owns reactive UI signals for a mounted window.

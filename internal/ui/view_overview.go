@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"math"
 
 	"shihen/internal/domain"
 	"shihen/internal/locales"
@@ -299,8 +298,8 @@ func overviewAISummary(st *appState) {
 			return
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
-			for i := 0; i < len(h.Quotas) && i < 2; i++ {
-				renderInlineQuotaRow(h.Quotas[i], h.Window.ToMS)
+			if len(h.Quotas) > 0 {
+				compactQuotas(h.Quotas, h.Window.ToMS)
 			}
 			for i := 0; i < len(h.AI) && i < 5; i++ {
 				a := h.AI[i]
@@ -323,44 +322,5 @@ func overviewAISummary(st *appState) {
 				})
 			}
 		})
-	})
-}
-
-func renderInlineQuotaRow(q domain.Quota, nowMS int64) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Baseline), s.Gap(10)).Children(func() {
-			ui.Text(friendlyQuotaTitle(q)).Style(stBody, s.FontWeight(s.Medium))
-			ui.Spacer()
-			if q.BalanceMicros != nil && q.Currency != nil {
-				ui.Text(fmtMoney(*q.BalanceMicros, *q.Currency)).Style(stNum)
-			} else if q.Remaining != nil && q.Unit != nil && *q.Unit == "percent" {
-				reset := ""
-				if q.ResetMS != nil {
-					reset = " · " + fmtResetUntil(*q.ResetMS, nowMS)
-				}
-				ui.Text(fmt.Sprintf(locales.Remaining(), *q.Remaining, reset)).Style(stNumMuted)
-			} else if q.UsedPct != nil {
-				ui.Text(fmt.Sprintf(locales.Used(), *q.UsedPct)).Style(stNumMuted)
-			}
-		})
-		if q.Remaining != nil && q.Unit != nil && *q.Unit == "percent" {
-			rem := math.Max(0, math.Min(100, *q.Remaining))
-			barCol := colTeal
-			if rem < 15 {
-				barCol = colRose
-			} else if rem < 35 {
-				barCol = colAmber
-			}
-			slimBar(rem, barCol, 6)
-		} else if q.UsedPct != nil {
-			used := math.Max(0, math.Min(100, *q.UsedPct))
-			barCol := colTeal
-			if used > 90 {
-				barCol = colRose
-			} else if used > 70 {
-				barCol = colAmber
-			}
-			slimBar(used, barCol, 6)
-		}
 	})
 }

@@ -835,3 +835,101 @@ func TestNetworkMonitorControlsSurfaces(t *testing.T) {
 		t.Fatal(panel.Texts())
 	}
 }
+
+func TestTrayQuotaRings(t *testing.T) {
+	now := time.Now().UnixMilli()
+	snap := sampleSnapshot(now)
+	add := func(agent, scope string, left float64) {
+		snap.History.LiveQuotas = append(snap.History.LiveQuotas, domain.Quota{Source: "ai:" + agent, Scope: scope, Remaining: new(left), Unit: new("percent")})
+	}
+	add("qoder-cn", "Credits", 45)
+	add("agy", "3p-5h", 100)
+	add("agy", "3p-weekly", 96)
+	add("agy", "gemini-5h", 100)
+	add("agy", "gemini-weekly", 63)
+	sig := ui.NewSignalFunc[*domain.Snapshot](snap, nil)
+	tt := ui.NewTester(Flyout(sig, 0, func() {}, nil, func() {}), 348, 580)
+	t.Cleanup(tt.Close)
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	for _, label := range []string{"Codex", "Qoder CN", "agy · Claude & GPT", "agy · Gemini", "5 小时", "7 天", "63%"} {
+		if !tt.HasText(label) {
+			t.Fatalf("missing %q: %v", label, tt.Texts())
+		}
+	}
+	if err := tt.Hover("63%"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	const tip = "agy · Gemini · 7 天"
+	if !tt.HasText(tip) {
+		t.Fatal("no quota tooltip", tt.Texts())
+	}
+	for i := range 4 {
+		next := *snap
+		next.AsOfMS += int64(i+1) * 1000
+		sig.Set(&next)
+		tt.Frame()
+		tt.Advance(250 * time.Millisecond)
+		if !tt.HasText(tip) {
+			t.Fatalf("tooltip disappeared on update %d", i)
+		}
+	}
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
+	tt.Frame()
+	if tt.HasText(tip) {
+		t.Fatal("tooltip remained after leaving")
+	}
+}
+
+func TestQuickViewShortcut(t *testing.T) {
+	dash := newFakeDashboard()
+	dash.ch <- sampleSnapshot(time.Now().UnixMilli())
+	var key ui.KeyShortcut
+	host := HostActions{
+		QuickViewShortcut: func() (ui.KeyShortcut, bool) { return key, true },
+		SetQuickViewShortcut: func(next ui.KeyShortcut) error {
+			if next.Key == ui.KeyK {
+				return context.Canceled
+			}
+			key = next
+			return nil
+		},
+	}
+	tt := ui.NewTester(RootWithHost(dash, host), 1200, 1100)
+	defer tt.Close()
+	tt.SetLocale("zh-Hans")
+	waitForText(t, tt, "Terminal")
+	if err := tt.Click("设置"); err != nil {
+		t.Fatal(err)
+	}
+	record := func(mods ui.Modifiers, k ui.Key) {
+		t.Helper()
+		if err := tt.Click("速览全局快捷键"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Key(mods, k)
+		tt.Frame()
+	}
+	record(ui.Cmd|ui.Shift, ui.KeyJ)
+	saved := key
+	if key.Key != ui.KeyJ || key.Mods != ui.Cmd|ui.Shift {
+		t.Fatal(key)
+	}
+	record(ui.Cmd|ui.Shift, ui.KeyK)
+	if key != saved || !tt.HasText("此快捷键不可用，请换一个组合。") {
+		t.Fatal(tt.Texts())
+	}
+	record(ui.Ctrl|ui.Alt, ui.KeyY)
+	if key.Key != ui.KeyY {
+		t.Fatal(key)
+	}
+	record(0, ui.KeyEscape)
+	if key.Key != ui.KeyY {
+		t.Fatal(key)
+	}
+	record(0, ui.KeyBackspace)
+	if !key.IsZero() {
+		t.Fatal(key)
+	}
+}

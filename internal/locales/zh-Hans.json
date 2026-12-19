@@ -1,5 +1,7 @@
 {
   "openWindow": "打开主窗口",
+  "quickViewShortcut": "速览全局快捷键",
+  "shortcutUnavailable": "此快捷键不可用，请换一个组合。",
   "quickView": "速览面板",
   "systemMonitor": "系统监控",
   "menuSettings": "菜单栏设置…",
