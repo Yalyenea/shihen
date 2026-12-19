@@ -65,9 +65,9 @@ func viewSettings(st *appState) {
 }
 
 var (
-	settingsSurface   = s.LightDark(s.Hex("#fffdfc"), s.Hex("#201e27"))
-	settingsSelection = s.LightDark(s.Hex("#ffffff"), s.Hex("#413b53"))
-	settingsRule      = s.LightDark(s.RGBA(56, 48, 74, 0.08), s.RGBA(255, 255, 255, 0.08))
+	settingsSurface   = s.Palette.Surface
+	settingsSelection = s.Palette.SurfacePressed
+	settingsRule      = s.Palette.Border
 	icoStorage        = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><ellipse cx="8" cy="3.75" rx="5.5" ry="2.2"/><path d="M2.5 3.75v8.5c0 3 11 3 11 0v-8.5M2.5 8c0 3 11 3 11 0"/></svg>`))
 )
 
@@ -175,8 +175,8 @@ func menuBarSettings(st *appState) {
 							selected := func() bool { cfg := st.trayCfg.Get(); return *field(&cfg) }
 							ui.Text(label).Style(
 								stRangeTab, s.Padding(5, 8), s.Background(colHover),
-								s.When(selected, s.Background(colAccent), s.TextColor(settingsSurface),
-									s.Hover(s.Background(colAccent), s.TextColor(settingsSurface))),
+								s.When(selected, s.Background(colAccent), s.TextColor(s.Palette.AccentText),
+									s.Hover(s.Background(colAccent), s.TextColor(s.Palette.AccentText))),
 							).Label(locales.MetricLabel(label)).OnClick(func() {
 								st.updateTray(func(c *TrayConfig) { v := field(c); *v = !*v })
 							})
@@ -389,8 +389,8 @@ func historySettings(st *appState) {
 				ui.Show(func() bool { return st.recording.Get().MonitorOff&key == 0 }, func() {
 					selected := func() bool { current := st.recording.Get(); return *mask(&current)&key == 0 }
 					ui.Text(name).Style(stRangeTab, s.Padding(5, 8), s.Background(colHover),
-						s.When(selected, s.Background(colAccent), s.TextColor(settingsSurface),
-							s.Hover(s.Background(colAccent), s.TextColor(settingsSurface))),
+						s.When(selected, s.Background(colAccent), s.TextColor(s.Palette.AccentText),
+							s.Hover(s.Background(colAccent), s.TextColor(s.Palette.AccentText))),
 					).Label(locales.HistoryMetric(title, name)).OnClick(func() {
 						st.updateRecording(func(cfg *domain.HistorySettings) { *mask(cfg) ^= key })
 					})

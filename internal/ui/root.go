@@ -24,8 +24,7 @@ func Boot(
 	state := newWindowState(sharedSnap, initialTray, onTrayChange, host)
 	return func() {
 		c := ui.Current()
-		light, dark := makeThemes()
-		c.SetThemes(light, dark)
+		bindTheme(c)
 		c.Root().Style(s.Background(colCanvas))
 
 		ui.Dynamic(func() {
@@ -70,8 +69,7 @@ func RootWithHost(dash domain.Dashboard, host HostActions) func() {
 	state := newWindowState(nil, DefaultTrayConfig(), nil, host)
 	return func() {
 		c := ui.Current()
-		light, dark := makeThemes()
-		c.SetThemes(light, dark)
+		bindTheme(c)
 		c.Root().Style(s.Background(colCanvas))
 		mountDashboard(c, dash, state, nil, host)
 	}

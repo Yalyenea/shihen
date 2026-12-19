@@ -28,6 +28,8 @@ Shihen 在 macOS、Linux 和 Windows 上统计应用使用时长、键盘活动�
 
 Linux 和 Windows 可查看逐应用 CPU、内存、读写和可用的 GPU 指标。网络流量仅统计整机。GPU、显存、电池和热状态取决于硬件及驱动提供的数据，缺失的读数显示为「—」或隐藏。
 
+在使用 Hyprland 和 Quickshell 状态栏的 Omarchy 上，点击 Shihen 图标会在当前屏幕的状态栏旁打开速览。将「设置 → 外观」设为「跟随系统」，主窗口和速览就会随 Omarchy 主题实时换色。选择「浅色」或「深色」可固定应用外观，托盘图标仍跟随状态栏配色。
+
 ## AI 用量
 
 按 `⌘5` 或 `Ctrl+5` 查看 Codex、Claude Code、OpenCode、Qoder、Qoder CN、Pi 和 Antigravity CLI（`agy`）的用量。「今天」从本地零点开始，「过去 24 小时」随当前时间滚动。设置里可以暂停全部采集或单独关闭某个工具。重新开启后会补读本地记录，可能包含暂停期间的用量。

@@ -64,13 +64,13 @@ func keyboardLayout(platform string) [][]keyCap {
 }
 
 var (
-	colHeat1         = s.LightDark(s.RGBA(94, 82, 140, 0.16), s.RGBA(161, 151, 219, 0.20))
-	colHeat2         = s.LightDark(s.RGBA(94, 82, 140, 0.34), s.RGBA(161, 151, 219, 0.38))
-	colHeat3         = s.LightDark(s.RGBA(196, 124, 36, 0.44), s.RGBA(235, 179, 96, 0.48))
-	colHeat4         = s.LightDark(s.RGBA(196, 73, 104, 0.62), s.RGBA(234, 122, 150, 0.66))
-	colAmberStripBg  = s.LightDark(s.RGBA(196, 124, 36, 0.09), s.RGBA(235, 179, 96, 0.12))
-	colAmberBtnBg    = s.LightDark(s.RGBA(196, 124, 36, 0.14), s.RGBA(235, 179, 96, 0.18))
-	colAmberBtnHover = s.LightDark(s.RGBA(196, 124, 36, 0.22), s.RGBA(235, 179, 96, 0.28))
+	colHeat1         = colAccent.Alpha(.18)
+	colHeat2         = colAccent.Alpha(.36)
+	colHeat3         = colAmber.Alpha(.46)
+	colHeat4         = colRose.Alpha(.64)
+	colAmberStripBg  = colWarnBg
+	colAmberBtnBg    = colAmber.Alpha(.16)
+	colAmberBtnHover = colAmber.Alpha(.25)
 )
 
 func viewKeys(st *appState) {

@@ -33,7 +33,7 @@ func TestOmittedAppReadings(t *testing.T) {
 		{Name: "OnlyCPU", CPUPct: 24, GPUPct: 73, MemBytes: 100, DiskReadBPS: 1, NetTxBPS: 1, Omitted: domain.AppMetrics &^ domain.CPU},
 		{Name: "Missing", Omitted: domain.AppMetrics},
 	}
-	dash.ch <- snap
+	dash.initial = snap
 	tt := ui.NewTester(Root(dash), 940, 940)
 	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-Hans")

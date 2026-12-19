@@ -15,7 +15,7 @@ import (
 
 type fakeDashboard struct {
 	mu            sync.Mutex
-	ch            chan *domain.Snapshot
+	initial       *domain.Snapshot
 	selected      domain.Range
 	customFromMS  int64
 	customToMS    int64
@@ -30,7 +30,6 @@ type fakeDashboard struct {
 
 func newFakeDashboard() *fakeDashboard {
 	return &fakeDashboard{
-		ch:            make(chan *domain.Snapshot, 4),
 		selected:      domain.Today,
 		idleMinutes:   5,
 		retentionDays: 365,
@@ -48,7 +47,17 @@ func newFakeDashboard() *fakeDashboard {
 	}
 }
 
-func (f *fakeDashboard) Updates() <-chan *domain.Snapshot { return f.ch }
+func (f *fakeDashboard) Updates() <-chan *domain.Snapshot {
+	// SetLocale remounts the view. Each subscription needs its own snapshot,
+	// even if the previous view consumed its update just before disposal.
+	ch := make(chan *domain.Snapshot, 1)
+	if f.initial != nil {
+		ch <- f.initial
+	}
+	close(ch)
+	return ch
+}
+
 func (f *fakeDashboard) Select(r domain.Range) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -223,7 +232,7 @@ func TestRootNavigationAndLayouts(t *testing.T) {
 	snap := sampleSnapshot(nowMS)
 	snap.Recent[len(snap.Recent)-1].MemPressure = ptr("warning")
 	snap.LiveApps = append(snap.LiveApps, domain.AppResource{Name: "WindowServer", MemBytes: 120 << 20, IncludesRSS: true})
-	dash.ch <- snap
+	dash.initial = snap
 
 	tt := ui.NewTester(Root(dash), 880, 600)
 	t.Cleanup(tt.Close)
@@ -393,7 +402,7 @@ func TestKeyboardWithoutPermission(t *testing.T) {
 	snap.Status[1] = domain.Status{Source: "key_stats", State: domain.NeedsPermission, Permission: domain.KeyboardDevice}
 	snap.History.Keys = domain.Keyboard{}
 	snap.History.Hours = nil
-	dash.ch <- snap
+	dash.initial = snap
 	tt := ui.NewTester(Root(dash), 880, 600)
 	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-Hans")
@@ -417,7 +426,7 @@ func TestSettingsAndHostActions(t *testing.T) {
 		State:      domain.NeedsPermission,
 		Permission: domain.InputMonitoring,
 	}
-	dash.ch <- snap
+	dash.initial = snap
 
 	var (
 		gotTheme       string
@@ -727,7 +736,7 @@ func TestFlyoutLiveRanking(t *testing.T) {
 func TestLocaleSwitchPreservesSettings(t *testing.T) {
 	dash := newFakeDashboard()
 	snap := sampleSnapshot(time.Now().UnixMilli())
-	dash.ch <- snap
+	dash.initial = snap
 	var chosen string
 	host := HostActions{
 		ChosenLocale: func() string { return chosen },
@@ -774,7 +783,7 @@ func TestLocaleSwitchPreservesSettings(t *testing.T) {
 
 func TestAISettingsKeepAgentChoices(t *testing.T) {
 	dash := newFakeDashboard()
-	dash.ch <- sampleSnapshot(time.Now().UnixMilli())
+	dash.initial = sampleSnapshot(time.Now().UnixMilli())
 	var cfg domain.AISettings
 	host := HostActions{AIAgents: []string{"codex", "claude", "opencode", "qoder", "qoder-cn", "pi", "agy"}, SetAI: func(next domain.AISettings) { cfg = next }}
 	tt := ui.NewTester(RootWithHost(dash, host), 1200, 1100)
@@ -820,7 +829,7 @@ func TestMonitorSwitches(t *testing.T) {
 		{Source: "key_stats", State: domain.NeedsPermission, Permission: domain.KeyboardDevice},
 		{Source: "ai:codex", State: domain.Error},
 	}
-	dash.ch <- snap
+	dash.initial = snap
 	var history domain.HistorySettings
 	var keyboard bool
 	var ai domain.AISettings
@@ -869,7 +878,7 @@ func TestMonitorSwitches(t *testing.T) {
 
 func TestHistoryControls(t *testing.T) {
 	dash := newFakeDashboard()
-	dash.ch <- sampleSnapshot(time.Now().UnixMilli())
+	dash.initial = sampleSnapshot(time.Now().UnixMilli())
 	var config domain.HistorySettings
 	tt := ui.NewTester(RootWithHost(dash, HostActions{SetHistory: func(c domain.HistorySettings) { config = c }}), 1200, 1480)
 	t.Cleanup(tt.Close)
@@ -906,7 +915,7 @@ func TestHistoryControls(t *testing.T) {
 func TestNetworkMonitorControlsSurfaces(t *testing.T) {
 	d := newFakeDashboard()
 	snap := sampleSnapshot(time.Now().UnixMilli())
-	d.ch <- snap
+	d.initial = snap
 	var config domain.HistorySettings
 	tt := ui.NewTester(RootWithHost(d, HostActions{SetHistory: func(s domain.HistorySettings) { config = s }}), 1200, 1480)
 	t.Cleanup(tt.Close)
@@ -1006,7 +1015,7 @@ func TestTrayQuotaRings(t *testing.T) {
 
 func TestQuickViewShortcut(t *testing.T) {
 	dash := newFakeDashboard()
-	dash.ch <- sampleSnapshot(time.Now().UnixMilli())
+	dash.initial = sampleSnapshot(time.Now().UnixMilli())
 	var key ui.KeyShortcut
 	host := HostActions{
 		QuickViewShortcut: func() (ui.KeyShortcut, bool) { return key, true },

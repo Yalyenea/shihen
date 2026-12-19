@@ -13,23 +13,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Calm, airy, borderless palette.
+// Palette tokens are resolved by each window when it paints, including charts.
 var (
-	colCanvas   = s.LightDark(s.Hex("#faf7f5"), s.Hex("#141319"))
-	colHover    = s.LightDark(s.RGBA(56, 48, 74, 0.055), s.RGBA(255, 255, 255, 0.068))
-	colActiveBg = s.LightDark(s.RGBA(79, 68, 112, 0.095), s.RGBA(182, 174, 228, 0.14))
-	colTrack    = s.LightDark(s.RGBA(56, 48, 74, 0.075), s.RGBA(255, 255, 255, 0.085))
-	colInk      = s.LightDark(s.Hex("#322c42"), s.Hex("#efecf6"))
-	colMuted    = s.LightDark(s.Hex("#7b748c"), s.Hex("#938da3"))
-	colSubtle   = s.LightDark(s.Hex("#a69fb6"), s.Hex("#666078"))
-	colAccent   = s.LightDark(s.Hex("#5e528c"), s.Hex("#a197db"))
-	colTeal     = s.LightDark(s.Hex("#2a8c7a"), s.Hex("#4ec7b0"))
-	colAmber    = s.LightDark(s.Hex("#c47c24"), s.Hex("#ebb360"))
-	colRose     = s.LightDark(s.Hex("#c44968"), s.Hex("#ea7a96"))
-	colCyan     = s.LightDark(s.Hex("#3a83a8"), s.Hex("#64b6e0"))
-	colBarIdle  = s.LightDark(s.RGBA(56, 48, 74, 0.16), s.RGBA(255, 255, 255, 0.16))
-	colWarnBg   = s.LightDark(s.RGBA(196, 124, 36, 0.09), s.RGBA(235, 179, 96, 0.13))
-	colDangerBg = s.LightDark(s.RGBA(196, 73, 104, 0.09), s.RGBA(234, 122, 150, 0.14))
+	colCanvas   = s.Palette.Background
+	colInk      = s.Palette.Text
+	colMuted    = s.Palette.TextMuted
+	colSubtle   = colMuted.Alpha(.76)
+	colAccent   = s.Palette.Accent
+	colTeal     = s.Palette.Success
+	colAmber    = s.Palette.Warning
+	colRose     = s.Palette.Danger
+	colCyan     = s.Palette.Focus
+	colHover    = colInk.Alpha(.065)
+	colActiveBg = colAccent.Alpha(.13)
+	colTrack    = colInk.Alpha(.085)
+	colBarIdle  = colInk.Alpha(.16)
+	colWarnBg   = colAmber.Alpha(.11)
+	colDangerBg = colRose.Alpha(.12)
 )
 
 // Pure typographic styles — zero cards, zero borders, zero dividers.
@@ -175,10 +175,89 @@ var (
 	icoSettings = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.3" fill="currentColor"/><circle cx="10.5" cy="8" r="1.3" fill="currentColor"/><circle cx="6.5" cy="11.5" r="1.3" fill="currentColor"/></svg>`))
 )
 
+// DesktopPalette is a snapshot of the desktop's hex colors.
+type DesktopPalette struct {
+	Background, Foreground, Accent string
+	Muted, Selection               string
+	Red, Green, Yellow, Cyan       string
+	Dark                           bool
+}
+
+var desktopPalette = ui.NewSignal(DesktopPalette{})
+
+// SetDesktopPalette runs on the UI thread. Pass nil for Shihen's light/dark pair.
+func SetDesktopPalette(p *DesktopPalette) {
+	if p == nil {
+		desktopPalette.Set(DesktopPalette{})
+		return
+	}
+	desktopPalette.Set(*p)
+}
+
+func bindTheme(c *ui.Context) {
+	light, dark := makeThemes()
+	ui.Watch(desktopPalette.Get, func(p, _ DesktopPalette) {
+		if p.Background == "" {
+			c.SetThemes(light, dark)
+			return
+		}
+		base := light
+		if p.Dark {
+			base = dark
+		}
+		c.SetTheme(p.theme(base))
+	})
+}
+
+func (p DesktopPalette) theme(base *ui.Theme) *ui.Theme {
+	color := func(hex string, def s.Color) s.Color {
+		if v, err := s.ParseHex(hex); err == nil {
+			return v
+		}
+		return def
+	}
+	t := base.WithAccent(color(p.Accent, base.Accent))
+	t.Background = color(p.Background, base.Background)
+	t.Text = color(p.Foreground, base.Text)
+	// Some Omarchy themes use muted for separators, too faint for labels.
+	t.TextMuted = color(p.Muted, t.Background.Mix(t.Text, .78))
+	if textContrast(t.TextMuted, t.Background) < 4.5 {
+		t.TextMuted = t.Background.Mix(t.Text, .78)
+	}
+	t.Surface = t.Background.Mix(t.Text, .045)
+	t.SurfaceHover = t.Background.Mix(t.Text, .09)
+	t.SurfacePressed = t.Surface.Mix(t.Accent, .16)
+	t.Border = t.Text.Alpha(.12)
+	t.Scrollbar = t.Text.Alpha(.35)
+	t.InactiveAccent = t.TextMuted
+	t.Selection = color(p.Selection, t.Selection)
+	t.Danger = color(p.Red, base.Danger)
+	t.Success = color(p.Green, base.Success)
+	t.Warning = color(p.Yellow, base.Warning)
+	t.Focus = color(p.Cyan, base.Focus)
+	return t
+}
+
+func textContrast(a, b s.Color) float64 {
+	linear := func(v uint8) float64 {
+		x := float64(v) / 255
+		if x <= .04045 {
+			return x / 12.92
+		}
+		return math.Pow((x+.055)/1.055, 2.4)
+	}
+	luminance := func(c s.Color) float64 {
+		return .2126*linear(c.R) + .7152*linear(c.G) + .0722*linear(c.B)
+	}
+	x, y := luminance(a), luminance(b)
+	return (max(x, y) + .05) / (min(x, y) + .05)
+}
+
 func makeThemes() (*ui.Theme, *ui.Theme) {
 	light := *ui.LightTheme()
 	light.Background = s.Hex("#faf7f5")
-	light.Surface = s.Hex("#f3efec")
+	light.Surface = s.Hex("#fffdfc")
+	light.SurfacePressed = s.Hex("#ffffff")
 	light.SurfaceHover = s.Hex("#eae5e1")
 	light.Border = s.RGBA(56, 48, 74, 0.08)
 	light.Text = s.Hex("#322c42")
@@ -186,13 +265,18 @@ func makeThemes() (*ui.Theme, *ui.Theme) {
 	light.Accent = s.Hex("#5e528c")
 	light.AccentHover = s.Hex("#4d4375")
 	light.AccentPressed = s.Hex("#3f3661")
+	light.Danger = s.Hex("#c44968")
+	light.Warning = s.Hex("#c47c24")
+	light.Success = s.Hex("#2a8c7a")
+	light.Focus = s.Hex("#3a83a8")
 	light.Radius = 10
 	light.Spacing = 4
 	light.FontSize = 13
 
 	dark := *ui.DarkTheme()
 	dark.Background = s.Hex("#141319")
-	dark.Surface = s.Hex("#1d1b24")
+	dark.Surface = s.Hex("#201e27")
+	dark.SurfacePressed = s.Hex("#413b53")
 	dark.SurfaceHover = s.Hex("#25232e")
 	dark.Border = s.RGBA(255, 255, 255, 0.08)
 	dark.Text = s.Hex("#efecf6")
@@ -200,6 +284,11 @@ func makeThemes() (*ui.Theme, *ui.Theme) {
 	dark.Accent = s.Hex("#a197db")
 	dark.AccentHover = s.Hex("#8e83cc")
 	dark.AccentPressed = s.Hex("#796dbb")
+	dark.AccentText = dark.Surface
+	dark.Danger = s.Hex("#ea7a96")
+	dark.Warning = s.Hex("#ebb360")
+	dark.Success = s.Hex("#4ec7b0")
+	dark.Focus = s.Hex("#64b6e0")
 	dark.Radius = 10
 	dark.Spacing = 4
 	dark.FontSize = 13

@@ -15,8 +15,8 @@ import (
 )
 
 var (
-	colAmberPillBg = s.LightDark(s.RGBA(196, 124, 36, 0.13), s.RGBA(235, 179, 96, 0.17))
-	colRosePillBg  = s.LightDark(s.RGBA(196, 73, 104, 0.13), s.RGBA(234, 122, 150, 0.17))
+	colAmberPillBg = colAmber.Alpha(.15)
+	colRosePillBg  = colRose.Alpha(.15)
 )
 
 type sysTabItem struct {

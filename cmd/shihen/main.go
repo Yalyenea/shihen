@@ -137,15 +137,17 @@ func main() {
 			return
 		}
 		panelSnap := ui.NewSignalFunc[*domain.Snapshot](snap, nil)
+		const panelWidth = 348
+		onResize := prepareTrayFlyout(panelWidth)
 		panel := mygo.NewFlyout(mygo.FlyoutOptions{
 			Tray:       tr,
 			Placement:  mygo.PlacementBottom,
 			Gap:        4,
-			Width:      348,
+			Width:      panelWidth,
 			Height:     460,
 			FitContent: true,
-			MinWidth:   348,
-			MaxWidth:   348,
+			MinWidth:   panelWidth,
+			MaxWidth:   panelWidth,
 			MinHeight:  140,
 			MaxHeight:  580,
 			Focusable:  true,
@@ -157,6 +159,20 @@ func main() {
 		flyout = panel
 		flyoutSnap = panelSnap
 		mu.Unlock()
+		if onResize != nil {
+			panel.OnResize(onResize)
+		}
+		if runtime.GOOS == "linux" {
+			// GTK can report focus loss inside gtk_window_destroy. MyGo
+			// dismisses a focused tray flyout again in that callback.
+			closing := false
+			panel.OnClose(func(e *mygo.CloseEvent) {
+				if closing {
+					e.PreventDefault()
+				}
+				closing = true
+			})
+		}
 		panel.OnClosed(func() {
 			mu.Lock()
 			if flyout == panel {
@@ -213,7 +229,6 @@ func main() {
 			prefs = loadAppPrefs(prefsPath)
 			dbPath = filepath.Join(dir, "shihen.db")
 		}
-		applyThemeSource(prefs.effectiveTheme())
 		appName := mygo.App.Name()
 
 		trayOpts := mygo.TrayOptions{MonospacedTitle: true, ToolTip: appName}
@@ -223,6 +238,7 @@ func main() {
 		var makeMenu func() *mygo.Menu
 
 		tr, err := mygo.NewTray(trayOpts)
+		setTheme := desktopTheme(bootCtx, prefs.effectiveTheme(), tr)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "shihen: tray unavailable: %v\n", err)
 		} else {
@@ -467,7 +483,7 @@ func main() {
 			SetLocale:    mygo.App.SetLocale,
 			Theme:        prefs.effectiveTheme(),
 			SetTheme: func(mode string) {
-				applyThemeSource(mode)
+				setTheme(mode)
 				updatePrefs(func(p *appPrefs) { p.Theme = mode })
 			},
 			AutostartSupported: loginSupported,

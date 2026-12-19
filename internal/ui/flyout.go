@@ -48,8 +48,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 
 	return func() {
 		c := ui.Current()
-		light, dark := makeThemes()
-		c.SetThemes(light, dark)
+		bindTheme(c)
 
 		vibrant := c.Vibrancy()
 		c.Root().Style(s.Dynamic(func() s.Attr {
@@ -262,7 +261,11 @@ func flyoutApps(snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, onS
 		}
 	})
 	frame, hover := hoverFrame(snap.Get)
-	ui.Column().Style(s.Width(s.Fill), s.MinHeight(124)).Children(func() {
+	// Reserve all five rows so the compositor won't recenter a growing panel
+	// when the first process sample arrives or the ranking changes.
+	const rows, rowHeight, gap, pad = 5, 17, 9, 4
+	const listHeight = rows*rowHeight + (rows-1)*gap + 2*pad
+	ui.Column().Style(s.Width(s.Fill), s.MinHeight(listHeight)).Children(func() {
 		ui.Dynamic(func() {
 			cur := frame.Get()
 			m := metrics[sortBy.Get()]
@@ -270,13 +273,13 @@ func flyoutApps(snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, onS
 				ui.Text(locales.WaitingForApps()).Style(stMuted, s.Padding(6))
 				return
 			}
-			apps := m.top(cur.LiveApps, 5)
+			apps := m.top(cur.LiveApps, rows)
 			if len(apps) == 0 {
 				ui.Text(locales.NoUsage(m.label)).Style(stMuted, s.Padding(6))
 				return
 			}
 			ui.Column().Style(
-				s.Width(s.Fill), s.Gap(9), s.Padding(4, 6), s.Radius(8),
+				s.Width(s.Fill), s.Gap(gap), s.Padding(pad, 6), s.Radius(8),
 				s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover)),
 			).Label(locales.QuickUsage()).OnClick(func() { onSystem() }).Children(func() {
 				for _, a := range apps {
