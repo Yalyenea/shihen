@@ -20,6 +20,7 @@ func viewApps(st *appState) {
 	sortCol := ui.NewSignal("active")
 	sortDesc := ui.NewSignal(true)
 	expanded := ui.NewSignal(false)
+	focusHint := locales.FocusHint()
 
 	ui.Column().Style(s.Width(s.Fill), s.Gap(34)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
@@ -27,7 +28,8 @@ func viewApps(st *appState) {
 				rangePicker(st)
 			})
 			metricRow(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(10), s.Gap(6)).Children(func() {
+				currentHint := locales.CurrentAppHint()
+				ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(10), s.Gap(6)).Tooltip(currentHint).Children(func() {
 					ui.Text(locales.Current()).Style(stMicroLabel)
 					ui.Text(func() string {
 						snap := st.historyFrame.Get()
@@ -44,7 +46,7 @@ func viewApps(st *appState) {
 						return "—"
 					}
 					return fmtDurationMS(snap.History.ActiveMS + snap.History.UnfilteredMS)
-				}, nil)
+				}, nil).Tooltip(locales.ActiveTimeHint())
 
 				kpi(locales.Focus(), func() string {
 					snap := st.historyFrame.Get()
@@ -52,7 +54,7 @@ func viewApps(st *appState) {
 						return "—"
 					}
 					return fmtDurationMS(snap.History.FocusMS)
-				}, nil)
+				}, nil).Tooltip(focusHint)
 
 				kpi(locales.Idle(), func() string {
 					snap := st.historyFrame.Get()
@@ -60,7 +62,7 @@ func viewApps(st *appState) {
 						return "—"
 					}
 					return fmtDurationMS(snap.History.IdleMS)
-				}, nil)
+				}, nil).Tooltip(locales.IdleTimeHint())
 			})
 		})
 
@@ -190,7 +192,7 @@ func viewApps(st *appState) {
 								ui.Text(fmt.Sprintf("%2.0f%%", pct)).Style(stSubtle, s.Width(30), s.TextAlign(s.End))
 							})
 							ui.Text(fmtDurationMS(dur)).Style(stNum, s.TextAlign(s.End))
-							ui.Text(fmtDurationMS(a.FocusMS)).Style(stNumMuted, s.TextAlign(s.End))
+							ui.Text(fmtDurationMS(a.FocusMS)).Style(stNumMuted, s.TextAlign(s.End)).Tooltip(focusHint)
 							ui.Text(fmt.Sprintf("%d", a.Switches)).Style(stNumMuted, s.TextAlign(s.End))
 						})
 					}

@@ -32,7 +32,7 @@ func TestFileMigration(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "usage.db")
 	db := openTest(t, path)
-	for q, want := range map[string]any{"PRAGMA user_version": int64(5), "PRAGMA journal_mode": "wal", "PRAGMA foreign_keys": int64(1)} {
+	for q, want := range map[string]any{"PRAGMA user_version": int64(7), "PRAGMA journal_mode": "wal", "PRAGMA foreign_keys": int64(1)} {
 		rows, err := db.db.Query(ctx, q)
 		if err != nil || rows.Values[0][0] != want {
 			t.Fatalf("%s: %v, %v", q, rows, err)
@@ -42,7 +42,7 @@ func TestFileMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	db = openTest(t, path)
-	if _, err := db.db.Execute(ctx, "PRAGMA user_version=6"); err != nil {
+	if _, err := db.db.Execute(ctx, "PRAGMA user_version=8"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -137,10 +137,10 @@ func TestAIAtomicityAndPrune(t *testing.T) {
 	s := openTest(t, ":memory:")
 	ctx := t.Context()
 	w := domain.Window{Location: time.UTC, FromMS: 0, ToMS: 60000}
-	u := domain.Usage{AIGroup: domain.AIGroup{Source: "agent", Provider: "p"}, EventID: "1", AtMS: 1, SessionHash: new("s"), InputTokens: new(int64(42)), CostKind: new("estimated"), CostUSDMicros: new(int64(12))}
+	u := domain.Usage{AIGroup: domain.AIGroup{Source: "agent", Provider: "p"}, EventID: "1", AtMS: 1, SessionHash: new("s"), InputTokens: new(int64(42)), OutputTokens: new(int64(6))}
 	u2 := u
 	u2.EventID = "2"
-	u2.CostKind, u2.CostUSDMicros = nil, nil
+	u2.OutputTokens = nil
 	q := domain.Quota{Source: "agent", Scope: "weekly", AtMS: 5, Remaining: new(25.0), Capacity: new(100.0)}
 	c := domain.Cursor{Source: "agent", StreamHash: "s", UpdatedMS: 5, Position: 9}
 	page := domain.AIPage{Usage: []domain.Usage{u, u2}, Quotas: []domain.Quota{q}, Cursors: []domain.Cursor{c}}
@@ -165,7 +165,7 @@ func TestAIAtomicityAndPrune(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(h.AI) != 1 || *h.AI[0].Sessions != 1 || *h.AI[0].InputTokens != 84 || *h.AI[0].CostUSDMicros != 12 || !h.AI[0].Estimated || !h.AI[0].Partial || h.AI[0].Requests != nil || h.Hours[0].AI.InputTokens != 84 || h.Days[0].AI.CostUSDMicros != 12 {
+	if len(h.AI) != 1 || *h.AI[0].Sessions != 1 || *h.AI[0].InputTokens != 84 || *h.AI[0].OutputTokens != 6 || h.AI[0].Requests != nil || h.Hours[0].AI.InputTokens != 84 || h.Days[0].AI.OutputTokens != 6 {
 		t.Fatalf("usage: %+v hours=%+v", h.AI, h.Hours[0].AI)
 	}
 	if len(h.Quotas) != 1 || h.Quotas[0].AtMS != 5 || *h.Quotas[0].UsedPct != 75 || h.Keys.Total != 1 || h.Keys.Chords[0] != 1 {
@@ -256,8 +256,8 @@ func TestStatsClearExportAndAggregates(t *testing.T) {
 	if h.Hours[0].System == nil || *h.Hours[0].System.CPUPct != 30 || *h.Hours[0].System.MemUsed != 2000 || !*h.Hours[0].System.Charging || *h.Hours[0].System.Thermal != "fair" {
 		t.Fatalf("hour0 system: %+v", h.Hours[0].System)
 	}
-	// Day 0 averages hour0 (30 CPU, 2000 Mem) and hour1 (60 CPU, 4000 Mem) -> 45 CPU, 3000 Mem, thermal=nominal.
-	if h.Days[0].System == nil || *h.Days[0].System.CPUPct != 45 || *h.Days[0].System.MemUsed != 3000 || *h.Days[0].System.Thermal != "nominal" {
+	// Both hours contribute all their samples, including the shorter hour.
+	if h.Days[0].System == nil || *h.Days[0].System.CPUPct != 40 || *h.Days[0].System.MemUsed != 2667 || *h.Days[0].System.Thermal != "nominal" {
 		t.Fatalf("day0 system: %+v", h.Days[0].System)
 	}
 	if h.Hours[0].AIByAgent["codex"].InputTokens != 100 || h.Hours[1].AIByAgent["claude"].InputTokens != 200 ||
@@ -385,7 +385,7 @@ func TestAIWindowSamples(t *testing.T) {
 		return domain.Quota{Source: "ai:codex", Scope: "weekly", AtMS: at, ResetMS: new(reset), Remaining: new(left), Unit: new("percent")}
 	}
 	reset := now + 86400000
-	u := domain.Usage{AIGroup: domain.AIGroup{Agent: "codex", Model: "one"}, EventID: "1", AtMS: start, SessionHash: new("shared")}
+	u := domain.Usage{AIGroup: domain.AIGroup{Agent: "codex", Model: "one"}, EventID: "1", AtMS: start, SessionHash: new("shared"), InputTokens: new(int64(1))}
 	v := u
 	v.Model, v.EventID = "two", "2"
 	page := domain.AIPage{Usage: []domain.Usage{u, v}, Quotas: []domain.Quota{

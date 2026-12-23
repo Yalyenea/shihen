@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -11,9 +13,13 @@ import (
 )
 
 type store struct {
-	db   *sqlite.DB
-	path string
-	file bool
+	// A history read spans multiple SQL statements. Exclude writes until
+	// those statements agree on a single revision, including during export.
+	mu    sync.Mutex
+	hours []domain.Bucket
+	db    *sqlite.DB
+	path  string
+	file  bool
 }
 
 func Open(ctx context.Context, path string) (domain.Store, error) {
@@ -37,19 +43,39 @@ func (s *store) Close() error {
 	return s.db.Close()
 }
 
-func (s *store) Prune(ctx context.Context, beforeMS int64) error {
-	var batch []sqlite.Statement
-	for _, q := range []string{
-		"DELETE FROM app_usage WHERE end_ms <= ?",
-		"DELETE FROM key_stats WHERE minute_ms < ?",
-		"DELETE FROM sys_metrics WHERE minute_ms < ?",
-		"DELETE FROM app_sys_metrics WHERE minute_ms < ?",
-		"DELETE FROM ai_usage WHERE at_ms < ?",
-		"DELETE FROM ai_quota WHERE at_ms < ?",
-		"DELETE FROM ai_cursor WHERE updated_ms < ?",
-	} {
-		batch = append(batch, sqlite.Statement{SQL: q, Args: []any{beforeMS}})
+var retainedTables = []string{
+	"app_usage WHERE end_ms <= ?",
+	"key_stats WHERE minute_ms < ?",
+	"sys_metrics WHERE minute_ms < ?",
+	"app_sys_metrics WHERE minute_ms < ?",
+	"ai_usage WHERE at_ms < ?",
+	"ai_quota WHERE at_ms < ?",
+}
+
+// CountBefore reports deletable history rows, excluding scanner metadata.
+func (s *store) CountBefore(ctx context.Context, beforeMS int64) (int64, error) {
+	counts := make([]string, 0, len(retainedTables))
+	args := make([]any, 0, len(retainedTables))
+	for _, table := range retainedTables {
+		counts = append(counts, "(SELECT count(*) FROM "+table+")")
+		args = append(args, beforeMS)
 	}
+	rows, err := s.db.Query(ctx, "SELECT "+strings.Join(counts, "+"), args...)
+	if err != nil {
+		return 0, err
+	}
+	return rows.Values[0][0].(int64), nil
+}
+
+func (s *store) Prune(ctx context.Context, beforeMS int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hours = nil
+	var batch []sqlite.Statement
+	for _, table := range retainedTables {
+		batch = append(batch, sqlite.Statement{SQL: "DELETE FROM " + table, Args: []any{beforeMS}})
+	}
+	batch = append(batch, sqlite.Statement{SQL: "DELETE FROM ai_cursor WHERE updated_ms < ?", Args: []any{beforeMS}})
 	for _, q := range []string{
 		"DELETE FROM resource_apps WHERE id NOT IN (SELECT app_key FROM app_sys_metrics)",
 		"DELETE FROM ai_series WHERE id NOT IN (SELECT series FROM ai_usage)",

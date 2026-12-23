@@ -1,17 +1,129 @@
 package collector
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"google.golang.org/protobuf/encoding/protowire"
+	"shihen/internal/domain"
 )
+
+func TestOpenCodeLateTokens(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "opencode.db")
+	db, err := sqlite.Open(ctx, path, sqlite.OpenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := db.Execute(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("CREATE TABLE message(id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT)")
+	exec(`INSERT INTO message VALUES
+		('a','s',10,'{"role":"assistant","tokens":{"input":0,"output":0}}'),
+		('b','s',11,'{"role":"assistant","tokens":{"input":3,"output":5}}'),
+		('c','s',11,'{"role":"user"}')`)
+	const salt = "0123456789abcdef0123456789abcdef"
+	cur := restoreOpenCodeCursor([]domain.Cursor{{
+		Source: openCodeSource, StreamHash: openCodeStream,
+		Generation: `{"salt":"` + salt + `","pending":{}}`,
+	}})
+	scan := func() (pages []domain.AIPage) {
+		t.Helper()
+		if err := scanOpenCodeDB(ctx, path, 10, &cur, func(e domain.Event) error {
+			pages = append(pages, *e.AI)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return pages
+	}
+	first := scan()
+	if len(first) != 1 || len(first[0].Usage) != 1 || cur.Salt != salt || cur.Pending["a"] == "" || cur.LastID != "c" {
+		t.Fatal("initial scan failed", cur, first)
+	}
+	cur = restoreOpenCodeCursor(first[0].Cursors)
+	if got := scan(); len(got) != 0 {
+		t.Fatal("unmodified rows replayed", got)
+	}
+	exec(`UPDATE message SET data='{"role":"assistant","time":{"created":10},"tokens":{"input":7,"output":1}}' WHERE id='a'`)
+	partial := scan()
+	if len(partial) != 1 || len(partial[0].Usage) != 1 || *partial[0].Usage[0].OutputTokens != 1 || len(scan()) != 0 {
+		t.Fatal("missing or repeated partial usage", partial)
+	}
+	exec(`UPDATE message SET data='{"role":"assistant","time":{"created":10,"completed":20},"tokens":{"input":7,"output":5,"cache":{"read":2,"write":1}}}' WHERE id='a'`)
+	stop := errors.New("cancel")
+	if err := scanOpenCodeDB(ctx, path, 10, &cur, func(domain.Event) error { return stop }); err != stop || cur.Pending["a"] == "" {
+		t.Fatal("lost pending message on failed emission", err)
+	}
+	next := scan()
+	if len(next) != 1 || len(next[0].Usage) != 1 || len(cur.Pending) != 0 || cur.LastID != "c" {
+		t.Fatal("missing completion", next)
+	}
+	u := next[0].Usage[0]
+	if u.AtMS != 10 || u.EventID != partial[0].Usage[0].EventID || *u.InputTokens != 10 || *u.OutputTokens != 5 || *u.CacheWriteTokens != 1 {
+		t.Fatal(u)
+	}
+	if got := scan(); len(got) != 0 {
+		t.Fatal("duplicate completion", got)
+	}
+}
+
+func TestQuotaRefreshStatus(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell fixture")
+	}
+	home := t.TempDir()
+	t.Setenv("PATH", home)
+	for _, tc := range []struct {
+		auth  string
+		prior bool
+		want  domain.State
+	}{
+		{`{"loggedIn":false}`, true, domain.Unsupported},
+		{`{"loggedIn":true,"authMethod":"claude.ai"}`, true, domain.Error},
+		{`{"loggedIn":true,"authMethod":"claude.ai"}`, false, domain.Unsupported},
+	} {
+		script := "#!/bin/sh\nif [ \"$1\" = auth ]; then echo '" + tc.auth + "'; else exit 1; fi\n"
+		if err := os.WriteFile(filepath.Join(home, "claude"), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if findCLI(home, "claude") != filepath.Join(home, "claude") {
+			t.Skip("temporary directory does not allow executing the test fixture")
+		}
+		s := newScanner("claude", home, nil)
+		if tc.prior {
+			c := checkpoint{Salt: s.salt}
+			s.cursors[c.hash("quota")] = domain.Cursor{UpdatedMS: time.Now().Add(-time.Hour).UnixMilli()}
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		var got domain.Status
+		err := s.pollUsage(ctx, time.Millisecond, func(e domain.Event) error {
+			if e.Status != nil {
+				got = *e.Status
+				cancel()
+			}
+			return nil
+		}, func() error { return nil })
+		cancel()
+		if err != nil || got.Capability != "quota" || got.State != tc.want {
+			t.Fatal(got, err)
+		}
+	}
+}
 
 func TestQoderUsage(t *testing.T) {
 	home := t.TempDir()
@@ -117,7 +229,7 @@ func TestPiAndQoderCNUsage(t *testing.T) {
 		t.Fatal("Pi request not deduplicated")
 	}
 	u := pages[0].Usage[0]
-	if *u.InputTokens != 23099 || *u.CachedTokens != 22923 || *u.CacheWriteTokens != 173 || *u.OutputTokens != 128 || *u.ReasoningTokens != 50 || *u.CostUSDMicros != 16043 {
+	if *u.InputTokens != 23099 || *u.CachedTokens != 22923 || *u.CacheWriteTokens != 173 || *u.OutputTokens != 128 || *u.ReasoningTokens != 50 {
 		t.Fatal(u)
 	}
 
@@ -125,12 +237,8 @@ func TestPiAndQoderCNUsage(t *testing.T) {
 	line = fmt.Sprintf(`{"type":"assistant","timestamp":%q,"message":{"model":"abc","usage":{"request_id":"private-marker","input_tokens":0,"output_tokens":0,"credits":3.75}}}`+"\n", stamp)
 	writeLog(t, path, line+line+fmt.Sprintf(`{"type":"assistant","timestamp":%q,"uuid":"private-marker","isApiErrorMessage":true}`+"\n", stamp))
 	pages = scanPages(t, newScanner("qoder-cn", home, nil), from)
-	if len(pages) != 1 || len(pages[0].Usage) != 1 {
-		t.Fatal("Qoder CN requests")
-	}
-	u = pages[0].Usage[0]
-	if *u.Credits != 3.75 || u.InputTokens != nil || u.CostUSDMicros != nil {
-		t.Fatal(pages)
+	if len(pages) != 1 || len(pages[0].Usage) != 0 || len(pages[0].Cursors) != 1 {
+		t.Fatal("credit-only messages should advance the cursor without recording usage", pages)
 	}
 }
 

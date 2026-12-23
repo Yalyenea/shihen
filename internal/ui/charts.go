@@ -34,167 +34,96 @@ func slimBar(pct float64, fillColor s.Color, height float32) {
 	})
 }
 
-// sparklineSeries draws a pure floating GPU curve directly embedded on the canvas (zero lines or borders).
-func sparklineSeries(
-	snap *ui.Signal[*domain.Snapshot],
-	label string,
-	height float32,
-	fixedMax float64,
-	color s.Color,
-	extract func(domain.SystemPoint) (float64, bool),
-) {
-	var area ui.Element
-	area = ui.Box().Label(label).Style(
-		s.Width(s.Fill),
-		s.Height(height),
-	).Draw(func(p *ui.Painter, r ui.Rect) {
-		cur := snap.Peek()
-		if cur == nil || len(cur.Recent) == 0 {
-			return
-		}
-		pts := cur.Recent
-		n := len(pts)
-
-		vals := make([]float64, n)
-		maxV := fixedMax
-		valid := 0
-		for i, pt := range pts {
-			if v, ok := extract(pt); ok && !math.IsNaN(v) && !math.IsInf(v, 0) {
-				vals[i] = v
-				valid++
-				if fixedMax <= 0 && v > maxV {
-					maxV = v
-				}
-			} else {
-				vals[i] = math.NaN()
-			}
-		}
-		if valid == 0 {
-			return
-		}
-		if maxV <= 0 {
-			maxV = 1
-		}
-		if fixedMax <= 0 {
-			maxV *= 1.15
-		}
-
-		plotRect := ui.Rect{X: r.X, Y: r.Y + 2, W: max(r.W, 1), H: max(r.H-4, 1)}
-		yScale := chart.NewLinear(0, maxV)
-		yScale.Clamp = true
-		xs := make([]float32, n)
-		ys := make([]float32, n)
-		for i := range n {
-			if n == 1 {
-				xs[i] = 1
-			} else {
-				xs[i] = float32(i) / float32(n-1)
-			}
-			if math.IsNaN(vals[i]) {
-				ys[i] = float32(math.NaN())
-			} else {
-				ys[i] = yScale.At(vals[i])
-			}
-		}
-
-		resolved := p.Theme().Resolve(color)
-		p.FillPath(chart.Area(plotRect, xs, nil, ys, chart.CurveMonotone), resolved.Alpha(0.11))
-		p.StrokePath(chart.Line(plotRect, xs, ys, chart.CurveMonotone), 1.6, resolved)
-	})
-
-	ui.Effect(func() {
-		snap.Get()
-		area.Repaint()
-	})
+type liveSeries struct {
+	color s.Color
+	value func(*domain.SystemPoint) *float64
 }
 
-// dualSparkline draws two overlaid floating live curves directly on the canvas (zero baseline).
-func dualSparkline(
-	snap *ui.Signal[*domain.Snapshot],
-	label string,
-	height float32,
-	c1, c2 s.Color,
-	ext1, ext2 func(domain.SystemPoint) (float64, bool),
-) {
-	var area ui.Element
-	area = ui.Box().Label(label).Style(
-		s.Width(s.Fill),
-		s.Height(height),
-	).Draw(func(p *ui.Painter, r ui.Rect) {
+var (
+	cpuUsage  = liveSeries{colAccent, ptCPU}
+	gpuUsage  = liveSeries{colTeal, ptGPU}
+	ramUsage  = liveSeries{colCyan, ptMemPct}
+	cpuSystem = liveSeries{colRose, func(p *domain.SystemPoint) *float64 { return p.CPUSysPct }}
+	diskRead  = liveSeries{colAccent, func(p *domain.SystemPoint) *float64 { return p.ReadBPS }}
+	diskWrite = liveSeries{colRose, func(p *domain.SystemPoint) *float64 { return p.WriteBPS }}
+	netDown   = liveSeries{colCyan, func(p *domain.SystemPoint) *float64 { return p.RxBPS }}
+	netUp     = liveSeries{colAmber, func(p *domain.SystemPoint) *float64 { return p.TxBPS }}
+)
+
+type livePlot struct {
+	height   s.Attr
+	fixedMax float64
+	grid     bool
+}
+
+func (plot livePlot) draw(snap *ui.Signal[*domain.Snapshot], label string, series ...liveSeries) {
+	area := ui.Box().Label(label).Style(s.Width(s.Fill), plot.height).Draw(func(p *ui.Painter, r ui.Rect) {
+		r.Y += 2
+		r.H = max(1, r.H-4)
+		if plot.grid {
+			grid := p.Theme().Resolve(colInk).Alpha(.09)
+			for i := range 13 {
+				x := r.X + r.W*float32(i)/12
+				p.Line(x, r.Y, x, r.Y+r.H, 1, grid)
+			}
+			for i := range 5 {
+				y := r.Y + r.H*float32(i)/4
+				p.Line(r.X, y, r.X+r.W, y, 1, grid)
+			}
+		}
 		cur := snap.Peek()
 		if cur == nil || len(cur.Recent) == 0 {
 			return
 		}
 		pts := cur.Recent
-		n := len(pts)
-
-		v1 := make([]float64, n)
-		v2 := make([]float64, n)
-		maxV := 0.0
-		valid := 0
-		for i, pt := range pts {
-			if v, ok := ext1(pt); ok && !math.IsNaN(v) && !math.IsInf(v, 0) {
-				v1[i] = v
-				valid++
-				if v > maxV {
-					maxV = v
+		ceiling := plot.fixedMax
+		if ceiling <= 0 {
+			for _, line := range series {
+				for i := range pts {
+					if v := line.value(&pts[i]); v != nil && *v > ceiling && !math.IsInf(*v, 0) {
+						ceiling = *v
+					}
 				}
-			} else {
-				v1[i] = math.NaN()
 			}
-			if v, ok := ext2(pt); ok && !math.IsNaN(v) && !math.IsInf(v, 0) {
-				v2[i] = v
-				valid++
-				if v > maxV {
-					maxV = v
+			ceiling = max(1, ceiling*1.15)
+		}
+		scale := chart.NewLinear(0, ceiling)
+		scale.Clamp = true
+		xs := make([]float32, 0, len(pts))
+		ys := make([]float32, 0, len(pts))
+		gap := float32(math.NaN())
+		for j, line := range series {
+			xs, ys = xs[:0], ys[:0]
+			for i := range pts {
+				pt := &pts[i]
+				x := float32(1)
+				if plot.grid {
+					// Use wall time so different resources stay aligned through
+					// a short gap in sampling or after resuming from sleep.
+					x = 1 - float32(cur.AsOfMS-pt.AtMS)/float32(domain.RecentSpan.Milliseconds())
+					if i > 0 && pt.AtMS-pts[i-1].AtMS > 6000 {
+						xs, ys = append(xs, gap), append(ys, gap)
+					}
+				} else if len(pts) > 1 {
+					x = float32(i) / float32(len(pts)-1)
 				}
-			} else {
-				v2[i] = math.NaN()
+				y := gap
+				if v := line.value(pt); v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) {
+					y = scale.At(*v)
+				}
+				xs, ys = append(xs, min(1, max(0, x))), append(ys, y)
+			}
+			color := p.Theme().Resolve(line.color)
+			if j == 0 {
+				p.FillPath(chart.Area(r, xs, nil, ys, chart.CurveMonotone), color.Alpha(.11))
+			}
+			p.StrokePath(chart.Line(r, xs, ys, chart.CurveMonotone), 1.6, color)
+			if i := len(xs) - 1; plot.grid && !math.IsNaN(float64(ys[i])) {
+				p.Fill(ui.Rect{X: chart.X(r, xs[i]) - 2.5, Y: chart.Y(r, ys[i]) - 2.5, W: 5, H: 5}, color, 2.5)
 			}
 		}
-		if valid == 0 {
-			return
-		}
-		if maxV <= 0 {
-			maxV = 1
-		}
-		maxV *= 1.15
-
-		plotRect := ui.Rect{X: r.X, Y: r.Y + 2, W: max(r.W, 1), H: max(r.H-4, 1)}
-		yScale := chart.NewLinear(0, maxV)
-		yScale.Clamp = true
-		xs := make([]float32, n)
-		y1 := make([]float32, n)
-		y2 := make([]float32, n)
-		for i := range n {
-			if n == 1 {
-				xs[i] = 1
-			} else {
-				xs[i] = float32(i) / float32(n-1)
-			}
-			if math.IsNaN(v1[i]) {
-				y1[i] = float32(math.NaN())
-			} else {
-				y1[i] = yScale.At(v1[i])
-			}
-			if math.IsNaN(v2[i]) {
-				y2[i] = float32(math.NaN())
-			} else {
-				y2[i] = yScale.At(v2[i])
-			}
-		}
-
-		rc1 := p.Theme().Resolve(c1)
-		rc2 := p.Theme().Resolve(c2)
-		p.FillPath(chart.Area(plotRect, xs, nil, y1, chart.CurveMonotone), rc1.Alpha(0.1))
-		p.StrokePath(chart.Line(plotRect, xs, y1, chart.CurveMonotone), 1.5, rc1)
-		p.StrokePath(chart.Line(plotRect, xs, y2, chart.CurveMonotone), 1.5, rc2)
 	})
-
-	ui.Effect(func() {
-		snap.Get()
-		area.Repaint()
-	})
+	ui.Effect(func() { snap.Get(); area.Repaint() })
 }
 
 type barDatum struct {

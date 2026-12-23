@@ -284,9 +284,7 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 			if i < 0 {
 				page.Usage = append(page.Usage, *u)
 			} else {
-				if u.InputTokens != nil || page.Usage[i].InputTokens == nil {
-					page.Usage[i] = *u
-				}
+				page.Usage[i] = *u
 			}
 		}
 		pos += n

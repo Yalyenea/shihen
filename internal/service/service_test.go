@@ -23,6 +23,7 @@ type testStore struct {
 func (s *testStore) LoadCursors(_ context.Context, source string) ([]domain.Cursor, error) {
 	return []domain.Cursor{{Source: source, Position: 7}}, nil
 }
+func (s *testStore) CountBefore(context.Context, int64) (int64, error) { return 0, nil }
 func (s *testStore) Prune(_ context.Context, beforeMS int64) error {
 	s.prunes = append(s.prunes, beforeMS)
 	return nil
@@ -100,13 +101,13 @@ func TestDashboard(t *testing.T) {
 		if s.LastCommitMS == 0 || *s.History.AI[0].Requests != 1 || s.Current.AppID != "A" || s.Status[0].Source != "app_usage" {
 			t.Fatalf("first commit: %+v", s)
 		}
-		*s.History.AI[0].Requests = 22
+		previousHistory := s.History
 		*s.Recent[0].Load1 = 9
 		s.Current.AppID = "altered"
 		s.Status[0].Source = "altered"
 		time.Sleep(time.Second)
 		next := latest(t, e)
-		if next.Current.AppID != "A" || *next.Recent[0].Load1 != 2 || *next.History.AI[0].Requests != 1 || next.Status[0].Source != "app_usage" {
+		if next.History != previousHistory || next.Current.AppID != "A" || *next.Recent[0].Load1 != 2 || *next.History.AI[0].Requests != 1 || next.Status[0].Source != "app_usage" {
 			t.Fatal("snapshots alias engine memory")
 		}
 		time.Sleep(time.Second)
@@ -316,7 +317,7 @@ func TestWriteFailureVisible(t *testing.T) {
 		if f.Status[0].State != domain.Error || f.LastCommitMS != 0 {
 			t.Fatalf("failed commit: %+v", f)
 		}
-		if err := e.Shutdown(t.Context()); !errors.Is(err, db.fail) || len(db.writes) != 1 || db.closed != 1 {
+		if err := e.Shutdown(t.Context()); !errors.Is(err, db.fail) || len(db.writes) != 2 || db.closed != 1 {
 			t.Fatalf("shutdown: %v %+v", err, db)
 		}
 	})
@@ -516,4 +517,39 @@ func TestRecordingKeepsLiveData(t *testing.T) {
 	if k.Counts.Alpha != 2 || len(k.KeyCodes)+len(k.Combos) != 0 || k.Chords[0] != 0 {
 		t.Fatal(k)
 	}
+}
+
+func TestWriteRetryResumesWithoutRestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := &testStore{fail: errors.New("busy")}
+		src := testSource{"sys_metrics", func(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
+			return emit(domain.Event{System: &domain.SystemPoint{AtMS: time.Now().UnixMilli(), CPUPct: new(60.0)}})
+		}}
+		e := New(db, []domain.Collector{src})
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		if latest(t, e).LastCommitMS != 0 || len(db.writes) != 1 {
+			t.Fatal("failed commit marked successful")
+		}
+		db.fail = nil
+		time.Sleep(restartBackoffs[0] - time.Second)
+		if stats, err := e.Stats(t.Context()); err != nil || stats.AppRows != 1 {
+			t.Fatal("retried early", err, stats)
+		}
+		time.Sleep(time.Second)
+		f := latest(t, e)
+		if f.LastCommitMS == 0 || len(db.writes) != 2 || len(db.writes[1].System) != 1 || *db.writes[1].System[0].CPUPct != 60 {
+			t.Fatal("failed batch was lost")
+		}
+		for _, s := range f.Status {
+			if s.State == domain.Error {
+				t.Fatal("stale failure", s)
+			}
+		}
+		if err := e.Shutdown(t.Context()); err != nil || len(db.writes) != 2 {
+			t.Fatal(err, "repeated commit")
+		}
+	})
 }

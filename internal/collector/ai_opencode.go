@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
+	"maps"
 	"os"
 	"path/filepath"
 	"time"
@@ -23,9 +23,10 @@ const (
 )
 
 type openCodeCursor struct {
-	Salt        string `json:"salt"`
-	LastCreated int64  `json:"last_created"`
-	LastID      string `json:"last_id"`
+	Salt        string            `json:"salt"`
+	LastCreated int64             `json:"last_created"`
+	LastID      string            `json:"last_id"`
+	Pending     map[string]string `json:"pending"`
 }
 
 func (c openCodeCursor) hash(values ...string) string {
@@ -91,7 +92,23 @@ func restoreOpenCodeCursor(resume []domain.Cursor) openCodeCursor {
 	}
 	var salt [16]byte
 	_, _ = rand.Read(salt[:])
-	return openCodeCursor{Salt: hex.EncodeToString(salt[:])}
+	return openCodeCursor{Salt: hex.EncodeToString(salt[:]), Pending: make(map[string]string)}
+}
+
+func (cur *openCodeCursor) publish(next openCodeCursor, page domain.AIPage, emit func(domain.Event) error) error {
+	gen, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	page.Cursors = []domain.Cursor{{
+		Source: openCodeSource, StreamHash: openCodeStream, Generation: string(gen),
+		Position: next.LastCreated, UpdatedMS: time.Now().UnixMilli(),
+	}}
+	if err := emit(domain.Event{AI: &page}); err != nil {
+		return err
+	}
+	*cur = next
+	return nil
 }
 
 func scanOpenCodeDB(ctx context.Context, dbPath string, fromMS int64, cur *openCodeCursor, emit func(domain.Event) error) error {
@@ -101,11 +118,37 @@ func scanOpenCodeDB(ctx context.Context, dbPath string, fromMS int64, cur *openC
 	}
 	defer func() { _ = db.Close() }()
 
-	since := max(cur.LastCreated, fromMS)
+	// An assistant message can acquire tokens in place after newer messages
+	// have arrived. Recheck just the unfinished IDs, dropping deleted or
+	// expired messages without moving the creation cursor backwards.
+	if len(cur.Pending) > 0 {
+		ids, err := json.Marshal(cur.Pending)
+		if err != nil {
+			return err
+		}
+		rows, err := db.Query(ctx, `SELECT id,session_id,time_created,data FROM message
+   WHERE id IN (SELECT key FROM json_each(?)) AND time_created>=?`, string(ids), fromMS)
+		if err != nil {
+			return err
+		}
+		next := *cur
+		next.Pending = make(map[string]string)
+		var page domain.AIPage
+		for _, r := range rows.Values {
+			if err := next.consume(r, &page); err != nil {
+				return err
+			}
+		}
+		if !maps.Equal(cur.Pending, next.Pending) {
+			if err := cur.publish(next, page, emit); err != nil {
+				return err
+			}
+		}
+	}
 	for ctx.Err() == nil {
 		rows, err := db.Query(ctx, `SELECT id, session_id, time_created, data FROM message
-   WHERE (time_created > ? OR (time_created = ? AND id > ?))
-   ORDER BY time_created ASC, id ASC LIMIT 256`, since, cur.LastCreated, cur.LastID)
+   WHERE time_created >= ? AND (time_created,id) > (?,?)
+   ORDER BY time_created ASC, id ASC LIMIT 256`, fromMS, cur.LastCreated, cur.LastID)
 		if err != nil {
 			return err
 		}
@@ -114,42 +157,18 @@ func scanOpenCodeDB(ctx context.Context, dbPath string, fromMS int64, cur *openC
 		}
 
 		var page domain.AIPage
-		lastCreated := cur.LastCreated
-		lastID := cur.LastID
+		next := *cur
+		next.Pending = make(map[string]string, len(cur.Pending))
+		maps.Copy(next.Pending, cur.Pending)
 		for _, r := range rows.Values {
-			id, ok1 := r[0].(string)
-			sessID, ok2 := r[1].(string)
-			created, ok3 := r[2].(int64)
-			raw, ok4 := r[3].(string)
-			if !ok1 || !ok2 || !ok3 || !ok4 {
-				continue
+			if err := next.consume(r, &page); err != nil {
+				return err
 			}
-			lastCreated = created
-			lastID = id
-			if u := parseOpenCodeMessage(cur, id, sessID, created, raw); u != nil {
-				page.Usage = append(page.Usage, *u)
-			}
+			next.LastCreated, next.LastID = r[2].(int64), r[0].(string)
 		}
-
-		nextCur := *cur
-		nextCur.LastCreated = lastCreated
-		nextCur.LastID = lastID
-		gen, err := json.Marshal(nextCur)
-		if err != nil {
+		if err := cur.publish(next, page, emit); err != nil {
 			return err
 		}
-		page.Cursors = []domain.Cursor{{
-			Source:     openCodeSource,
-			StreamHash: openCodeStream,
-			Generation: string(gen),
-			Position:   lastCreated,
-			UpdatedMS:  time.Now().UnixMilli(),
-		}}
-		if err := emit(domain.Event{AI: &page}); err != nil {
-			return err
-		}
-		*cur = nextCur
-		since = max(cur.LastCreated, fromMS)
 		if len(rows.Values) < 256 {
 			return nil
 		}
@@ -157,12 +176,20 @@ func scanOpenCodeDB(ctx context.Context, dbPath string, fromMS int64, cur *openC
 	return ctx.Err()
 }
 
-func parseOpenCodeMessage(cur *openCodeCursor, id, sessID string, created int64, raw string) *domain.Usage {
+func (cur *openCodeCursor) consume(row []any, page *domain.AIPage) error {
+	id, ok1 := row[0].(string)
+	sessID, ok2 := row[1].(string)
+	created, ok3 := row[2].(int64)
+	raw, ok4 := row[3].(string)
+	if !ok1 || !ok2 || !ok3 || !ok4 {
+		return errors.New("invalid OpenCode message row")
+	}
 	var m struct {
-		Role       string  `json:"role"`
-		ProviderID string  `json:"providerID"`
-		ModelID    string  `json:"modelID"`
-		Cost       float64 `json:"cost"`
+		Role       string                             `json:"role"`
+		ProviderID string                             `json:"providerID"`
+		ModelID    string                             `json:"modelID"`
+		Error      json.RawMessage                    `json:"error"`
+		Time       struct{ Created, Completed int64 } `json:"time"`
 		Tokens     *struct {
 			Input     int64 `json:"input"`
 			Output    int64 `json:"output"`
@@ -173,18 +200,28 @@ func parseOpenCodeMessage(cur *openCodeCursor, id, sessID string, created int64,
 			} `json:"cache"`
 		} `json:"tokens"`
 	}
-	if json.Unmarshal([]byte(raw), &m) != nil || m.Role != "assistant" || m.Tokens == nil {
+	if json.Unmarshal([]byte(raw), &m) != nil || m.Role != "assistant" {
 		return nil
 	}
 	t := m.Tokens
-	if t.Input < 0 || t.Output < 0 || t.Reasoning < 0 || t.Cache.Read < 0 || t.Cache.Write < 0 {
+	unfinished := m.Time.Completed == 0 && (len(m.Error) == 0 || string(m.Error) == "null")
+	if t == nil || (t.Input == 0 && t.Output == 0 && t.Reasoning == 0 && t.Cache.Read == 0 && t.Cache.Write == 0) {
+		if unfinished {
+			cur.Pending[id] = "waiting"
+		}
 		return nil
+	}
+	for _, n := range []int64{t.Input, t.Output, t.Reasoning, t.Cache.Read, t.Cache.Write} {
+		if n < 0 || n > 1e12 {
+			return nil
+		}
+	}
+	if unfinished && m.Time.Created > 0 {
+		// Streaming counters can be nonzero before the final update.
+		cur.Pending[id] = cur.hash(fmt.Sprint(*t))
 	}
 	inTotal := t.Input + t.Cache.Read + t.Cache.Write
 	outTotal := t.Output + t.Reasoning
-	if inTotal == 0 && outTotal == 0 {
-		return nil
-	}
 	provider := m.ProviderID
 	if provider == "" {
 		provider = "opencode"
@@ -209,11 +246,6 @@ func parseOpenCodeMessage(cur *openCodeCursor, id, sessID string, created int64,
 	if t.Cache.Write > 0 {
 		u.CacheWriteTokens = new(t.Cache.Write)
 	}
-	if m.Cost > 0 && !math.IsNaN(m.Cost) && !math.IsInf(m.Cost, 0) {
-		u.CostUSDMicros = new(int64(math.Round(m.Cost * 1e6)))
-		u.CostKind = new("reported")
-	} else {
-		estimate(&u, t.Cache.Write, 0)
-	}
-	return &u
+	page.Usage = append(page.Usage, u)
+	return nil
 }

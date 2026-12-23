@@ -17,15 +17,34 @@ func (s *store) Read(ctx context.Context, w domain.Window) (domain.History, erro
 	if w.Location == nil || w.ToMS < w.FromMS {
 		return domain.History{}, fmt.Errorf("invalid history window")
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	h := domain.History{Window: w}
 	h.Hours, h.Days = buckets(w)
+	// Reuse the finished hours of the last range until a late write
+	// invalidates them. Sessions crossing a boundary are resolved afresh.
+	cached := 0
+	for cached < min(len(s.hours), len(h.Hours)-1) {
+		old, next := s.hours[cached], h.Hours[cached]
+		if old.StartMS != next.StartMS || old.EndMS != next.EndMS {
+			break
+		}
+		cached++
+	}
+	copy(h.Hours, s.hours[:cached])
+	if err := s.readHours(ctx, h.Hours[cached:]); err != nil {
+		return domain.History{}, err
+	}
+	if len(h.Hours) > 1 {
+		s.hours = append(s.hours[:cached], h.Hours[cached:len(h.Hours)-1]...)
+	} else {
+		s.hours = nil
+	}
 	if err := s.readSessions(ctx, &h); err != nil {
 		return domain.History{}, err
 	}
-	if err := s.readHours(ctx, h.Hours); err != nil {
-		return domain.History{}, err
-	}
-	daySys := make([]daySystemAcc, len(h.Days))
+	daySys := make([]*domain.SystemSummary, len(h.Days))
+	var system *domain.SystemSummary
 	for _, hour := range h.Hours {
 		idx := bucketIndex(h.Days, hour.StartMS)
 		day := &h.Days[idx]
@@ -43,13 +62,23 @@ func (s *store) Read(ctx context.Context, w domain.Window) (domain.History, erro
 			}
 		}
 		if hour.System != nil {
-			daySys[idx].add(hour.System)
+			if daySys[idx] == nil {
+				daySys[idx] = &domain.SystemSummary{AtMS: hour.System.AtMS}
+			}
+			daySys[idx].Add(*hour.System)
 		}
 	}
 	for i := range h.Days {
-		if daySys[i].has {
-			h.Days[i].System = daySys[i].build()
+		if daySys[i] != nil {
+			h.Days[i].System = daySys[i].Point()
+			if system == nil {
+				system = &domain.SystemSummary{AtMS: daySys[i].AtMS}
+			}
+			system.Add(*h.Days[i].System)
 		}
+	}
+	if system != nil {
+		h.System = system.Point()
 	}
 	if err := s.readKeyDetails(ctx, &h); err != nil {
 		return domain.History{}, err
@@ -131,9 +160,6 @@ func (s *store) readSessions(ctx context.Context, h *domain.History) error {
 	slices.SortFunc(h.Apps, func(a, b domain.AppTotal) int {
 		return cmp.Or(cmp.Compare(b.ActiveMS, a.ActiveMS), cmp.Compare(b.UnfilteredMS, a.UnfilteredMS), cmp.Compare(a.AppID, b.AppID))
 	})
-	if len(h.Apps) > 200 {
-		h.Apps = h.Apps[:200]
-	}
 	return nil
 }
 
@@ -198,31 +224,15 @@ func (s *store) readHours(ctx context.Context, hours []domain.Bucket) error {
 		for _, r := range rows.Values {
 			slots[r[0].(int64)].Keys.Chords[r[1].(int64)-1] = r[2].(int64)
 		}
-		rows, err = s.db.Query(ctx, sql+`SELECT i,max(m.at_ms),
-   avg(m.cpu_pct),avg(m.gpu_pct),avg(m.gpu_mem_used),avg(m.load1),
-   avg(m.mem_used),avg(m.mem_total),avg(m.swap_used),avg(m.swap_total),
-   avg(m.disk_used),avg(m.disk_total),avg(m.read_bps),avg(m.write_bps),
-   avg(m.rx_bps),avg(m.tx_bps),avg(m.battery_pct),
-   (SELECT m2.charging FROM sys_metrics m2 WHERE m2.minute_ms>lo-60000 AND m2.minute_ms<hi AND m2.at_ms>=lo AND m2.at_ms<hi AND m2.charging IS NOT NULL ORDER BY m2.at_ms DESC LIMIT 1),
-   (SELECT m2.on_ac FROM sys_metrics m2 WHERE m2.minute_ms>lo-60000 AND m2.minute_ms<hi AND m2.at_ms>=lo AND m2.at_ms<hi AND m2.on_ac IS NOT NULL ORDER BY m2.at_ms DESC LIMIT 1),
-   (SELECT m2.thermal FROM sys_metrics m2 WHERE m2.minute_ms>lo-60000 AND m2.minute_ms<hi AND m2.at_ms>=lo AND m2.at_ms<hi AND m2.thermal IS NOT NULL ORDER BY m2.at_ms DESC LIMIT 1)
-   FROM slots JOIN sys_metrics m ON m.minute_ms>lo-60000 AND m.minute_ms<hi AND m.at_ms>=lo AND m.at_ms<hi
-   GROUP BY i`, args...)
+		rows, err = s.db.Query(ctx, sql+readSystemSQL, args...)
 		if err != nil {
 			return err
 		}
 		for _, r := range rows.Values {
-			slots[r[0].(int64)].System = &domain.SystemPoint{
-				AtMS: r[1].(int64), CPUPct: optionalFloat(r[2]), GPUPct: optionalFloat(r[3]), GPUMemUsed: optionalRoundInt64(r[4]),
-				Load1: optionalFloat(r[5]), MemUsed: optionalRoundInt64(r[6]), MemTotal: optionalRoundInt64(r[7]),
-				SwapUsed: optionalRoundInt64(r[8]), SwapTotal: optionalRoundInt64(r[9]),
-				DiskUsed: optionalRoundInt64(r[10]), DiskTotal: optionalRoundInt64(r[11]), ReadBPS: optionalFloat(r[12]), WriteBPS: optionalFloat(r[13]),
-				RxBPS: optionalFloat(r[14]), TxBPS: optionalFloat(r[15]), BatteryPct: optionalFloat(r[16]),
-				Charging: flag(r[17]), OnAC: flag(r[18]), Thermal: optional[string](r[19]),
-			}
+			slots[r[0].(int64)].System = systemHour(r)
 		}
 		rows, err = s.db.Query(ctx, sql+`SELECT i,agent,coalesce(sum(input_tokens),0),coalesce(sum(cached_tokens),0),
-   coalesce(sum(output_tokens),0),coalesce(sum(requests),0),coalesce(sum(cost_usd_micros),0),count(*),count(cost_usd_micros),count(requests)
+   coalesce(sum(output_tokens),0),coalesce(sum(requests),0),count(*),count(requests)
    FROM slots JOIN ai_usage ON at_ms>=lo AND at_ms<hi JOIN ai_series ON series=ai_series.id GROUP BY i,agent`, args...)
 		if err != nil {
 			return err
@@ -235,9 +245,8 @@ func (s *store) readHours(ctx context.Context, hours []domain.Bucket) error {
 				CachedTokens:  r[3].(int64),
 				OutputTokens:  r[4].(int64),
 				Requests:      r[5].(int64),
-				CostUSDMicros: r[6].(int64),
-				Events:        r[7].(int64),
-				PricedEvents:  r[8].(int64), CountedEvents: r[9].(int64),
+				Events:        r[6].(int64),
+				CountedEvents: r[7].(int64),
 			}
 			addAIBucket(&slot.AI, ab)
 			if slot.AIByAgent == nil {
@@ -264,7 +273,7 @@ func (s *store) readKeyDetails(ctx context.Context, h *domain.History) error {
 		}
 	}
 	rows, err = s.db.Query(ctx, `SELECT combo, sum(hits) FROM key_combo_stats
-   WHERE minute_ms>=? AND minute_ms<? GROUP BY combo ORDER BY sum(hits) DESC, combo ASC LIMIT 16`, h.Window.FromMS, h.Window.ToMS)
+   WHERE minute_ms>=? AND minute_ms<? GROUP BY combo ORDER BY sum(hits) DESC, combo ASC`, h.Window.FromMS, h.Window.ToMS)
 	if err != nil {
 		return err
 	}
@@ -320,120 +329,13 @@ func optionalFloat(v any) *float64 {
 	}
 }
 
-func optionalRoundInt64(v any) *int64 {
-	switch x := v.(type) {
-	case nil:
-		return nil
-	case int64:
-		return &x
-	case float64:
-		n := int64(math.Round(x))
-		return &n
-	default:
-		return nil
-	}
-}
-
 func addAIBucket(dst *domain.AIBucket, src domain.AIBucket) {
 	dst.InputTokens += src.InputTokens
 	dst.CachedTokens += src.CachedTokens
 	dst.OutputTokens += src.OutputTokens
 	dst.Requests += src.Requests
-	dst.CostUSDMicros += src.CostUSDMicros
 	dst.Events += src.Events
-	dst.PricedEvents += src.PricedEvents
 	dst.CountedEvents += src.CountedEvents
-}
-
-type floatAcc struct {
-	sum float64
-	n   int64
-}
-
-func (a *floatAcc) add(p *float64) {
-	if p != nil {
-		a.sum += *p
-		a.n++
-	}
-}
-
-func (a floatAcc) avg() *float64 {
-	if a.n == 0 {
-		return nil
-	}
-	v := a.sum / float64(a.n)
-	return &v
-}
-
-type intAcc struct {
-	sum int64
-	n   int64
-}
-
-func (a *intAcc) add(p *int64) {
-	if p != nil {
-		a.sum += *p
-		a.n++
-	}
-}
-
-func (a intAcc) avg() *int64 {
-	if a.n == 0 {
-		return nil
-	}
-	v := int64(math.Round(float64(a.sum) / float64(a.n)))
-	return &v
-}
-
-type daySystemAcc struct {
-	has                                                    bool
-	atMS                                                   int64
-	cpu, gpu, load1, readBPS, writeBPS, rxBPS, txBPS, batt floatAcc
-	gpuMem, memUsed, memTotal, swapUsed, swapTotal, dU, dT intAcc
-	charging, onAC                                         *bool
-	thermal                                                *string
-}
-
-func (a *daySystemAcc) add(p *domain.SystemPoint) {
-	a.has = true
-	if p.AtMS > a.atMS {
-		a.atMS = p.AtMS
-	}
-	a.cpu.add(p.CPUPct)
-	a.gpu.add(p.GPUPct)
-	a.gpuMem.add(p.GPUMemUsed)
-	a.load1.add(p.Load1)
-	a.memUsed.add(p.MemUsed)
-	a.memTotal.add(p.MemTotal)
-	a.swapUsed.add(p.SwapUsed)
-	a.swapTotal.add(p.SwapTotal)
-	a.dU.add(p.DiskUsed)
-	a.dT.add(p.DiskTotal)
-	a.readBPS.add(p.ReadBPS)
-	a.writeBPS.add(p.WriteBPS)
-	a.rxBPS.add(p.RxBPS)
-	a.txBPS.add(p.TxBPS)
-	a.batt.add(p.BatteryPct)
-	if p.Charging != nil {
-		a.charging = p.Charging
-	}
-	if p.OnAC != nil {
-		a.onAC = p.OnAC
-	}
-	if p.Thermal != nil {
-		a.thermal = p.Thermal
-	}
-}
-
-func (a *daySystemAcc) build() *domain.SystemPoint {
-	return &domain.SystemPoint{
-		AtMS: a.atMS, CPUPct: a.cpu.avg(), GPUPct: a.gpu.avg(), GPUMemUsed: a.gpuMem.avg(),
-		Load1: a.load1.avg(), MemUsed: a.memUsed.avg(), MemTotal: a.memTotal.avg(),
-		SwapUsed: a.swapUsed.avg(), SwapTotal: a.swapTotal.avg(),
-		DiskUsed: a.dU.avg(), DiskTotal: a.dT.avg(), ReadBPS: a.readBPS.avg(), WriteBPS: a.writeBPS.avg(),
-		RxBPS: a.rxBPS.avg(), TxBPS: a.txBPS.avg(), BatteryPct: a.batt.avg(),
-		Charging: a.charging, OnAC: a.onAC, Thermal: a.thermal,
-	}
 }
 
 func flag(v any) *bool {
@@ -446,10 +348,9 @@ func flag(v any) *bool {
 
 func (s *store) readAI(ctx context.Context, h *domain.History) error {
 	rows, err := s.db.Query(ctx, `SELECT source,provider,account,agent,model,
-  sum(input_tokens),sum(output_tokens),sum(cached_tokens),sum(requests),sum(cost_usd_micros),
-  nullif(count(DISTINCT nullif(session_hash,'')),0),count(*) FILTER(WHERE cost_kind='estimated'),
-  count(*), count(input_tokens),count(output_tokens),count(cached_tokens),count(requests),
-  count(cost_usd_micros),count(nullif(session_hash,'')),sum(reasoning_tokens),sum(credits),sum(cache_write_tokens)
+  sum(input_tokens),sum(output_tokens),sum(cached_tokens),sum(requests),
+  nullif(count(DISTINCT nullif(session_hash,'')),0),
+  count(*) != count(requests),sum(reasoning_tokens),sum(cache_write_tokens)
   FROM ai_usage JOIN ai_series ON series=ai_series.id WHERE at_ms>=? AND at_ms<? GROUP BY 1,2,3,4,5 ORDER BY 1,2,3,4,5`, h.Window.FromMS, h.Window.ToMS)
 	if err != nil {
 		return err
@@ -458,14 +359,9 @@ func (s *store) readAI(ctx context.Context, h *domain.History) error {
 		a := domain.AITotal{
 			AIGroup:     domain.AIGroup{Source: r[0].(string), Provider: r[1].(string), Account: r[2].(string), Agent: r[3].(string), Model: r[4].(string)},
 			InputTokens: optional[int64](r[5]), OutputTokens: optional[int64](r[6]), CachedTokens: optional[int64](r[7]),
-			Requests: optional[int64](r[8]), CostUSDMicros: optional[int64](r[9]), Sessions: optional[int64](r[10]), Estimated: r[11].(int64) > 0,
-			CacheWriteTokens: optional[int64](r[21]), Credits: optionalFloat(r[20]), ReasoningTokens: optional[int64](r[19]),
-			PartialRequests: r[16] != r[12], PartialCost: r[17] != r[12],
-		}
-		for _, n := range r[13:19] {
-			if n.(int64) > 0 && n != r[12] {
-				a.Partial = true
-			}
+			Requests: optional[int64](r[8]), Sessions: optional[int64](r[9]),
+			CacheWriteTokens: optional[int64](r[12]), ReasoningTokens: optional[int64](r[11]),
+			PartialRequests: r[10].(int64) != 0,
 		}
 		h.AI = append(h.AI, a)
 	}

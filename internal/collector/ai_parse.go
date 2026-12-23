@@ -149,7 +149,6 @@ func (c *checkpoint) codex(line []byte, from time.Time, pos int64, page *domain.
 			u.ReasoningTokens = n
 		}
 		u.Requests = new(int64(1))
-		estimate(&u, 0, 0)
 		return &u
 	case "event_msg":
 		if p.Type != "token_count" {
@@ -219,7 +218,6 @@ func (c *checkpoint) codex(line []byte, from time.Time, pos int64, page *domain.
 	if p.Info.Last != nil && *p.Info.Last == delta {
 		u.Requests = new(int64(1))
 	}
-	estimate(&u, 0, 0)
 	return &u
 }
 
@@ -231,15 +229,11 @@ func (c *checkpoint) assistant(agent string, line []byte, from time.Time) *domai
 		Message                                 struct {
 			ID, Model string
 			Usage     *struct {
-				RequestID string   `json:"request_id"`
-				Credits   *float64 `json:"credits"`
-				Input     *int64   `json:"input_tokens"`
-				Output    *int64   `json:"output_tokens"`
-				Read      int64    `json:"cache_read_input_tokens"`
-				Write     int64    `json:"cache_creation_input_tokens"`
-				Creation  struct {
-					Hour int64 `json:"ephemeral_1h_input_tokens"`
-				} `json:"cache_creation"`
+				RequestID string `json:"request_id"`
+				Input     *int64 `json:"input_tokens"`
+				Output    *int64 `json:"output_tokens"`
+				Read      int64  `json:"cache_read_input_tokens"`
+				Write     int64  `json:"cache_creation_input_tokens"`
 			}
 		}
 	}
@@ -258,13 +252,9 @@ func (c *checkpoint) assistant(agent string, line []byte, from time.Time) *domai
 	provider := "anthropic"
 	t := tokens{*v.Input + v.Read + v.Write, v.Read, *v.Output}
 	if qoder {
-		// Qoder reports total input including cache reads. Some accounts
-		// report credits alone with zero token counters.
+		// Qoder reports total input including cache reads.
 		provider = agent
 		t.Input = *v.Input
-		if t == (tokens{}) && (v.Credits == nil || *v.Credits <= 0 || *v.Credits > 1e12) {
-			return nil
-		}
 		m.Model = cmp.Or(m.Model, e.Model)
 		e.RequestID = cmp.Or(v.RequestID, e.RequestID, m.ID, e.UUID)
 		m.ID = ""
@@ -272,7 +262,7 @@ func (c *checkpoint) assistant(agent string, line []byte, from time.Time) *domai
 	if m.ID == "" && e.RequestID == "" {
 		return nil
 	}
-	if !t.valid() {
+	if !t.valid() || t == (tokens{}) {
 		return nil
 	}
 	if e.SessionID != "" {
@@ -280,13 +270,8 @@ func (c *checkpoint) assistant(agent string, line []byte, from time.Time) *domai
 	}
 	u := c.usage(agent, provider, m.Model, c.hash("request", e.RequestID, m.ID), e.Timestamp, t)
 	u.Requests = new(int64(1))
-	if qoder && v.Credits != nil && *v.Credits >= 0 && *v.Credits <= 1e12 {
-		u.Credits = v.Credits
-		if t == (tokens{}) {
-			u.InputTokens, u.OutputTokens, u.CachedTokens = nil, nil, nil
-			return &u
-		}
+	if v.Write > 0 {
+		u.CacheWriteTokens = new(v.Write)
 	}
-	estimate(&u, v.Write, v.Creation.Hour)
 	return &u
 }

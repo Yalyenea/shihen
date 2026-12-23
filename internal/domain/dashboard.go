@@ -27,6 +27,31 @@ type Window struct {
 	Location *time.Location
 }
 
+// ResolveWindow applies the same local calendar and rolling bounds to views and exports.
+func ResolveWindow(now time.Time, r Range, customFromMS, customToMS int64) Window {
+	if r == Custom && customToMS > customFromMS {
+		to := min(customToMS, now.UnixMilli())
+		if to <= customFromMS {
+			to = customToMS
+		}
+		return Window{Range: Custom, FromMS: customFromMS, ToMS: to, Location: now.Location()}
+	}
+	if r == Last24Hours {
+		return Window{Range: r, FromMS: now.Add(-24 * time.Hour).UnixMilli(), ToMS: now.UnixMilli(), Location: now.Location()}
+	}
+	if r <= 0 {
+		r = Today
+	}
+	return Window{Range: r, FromMS: RetentionCutoff(now, int(r)), ToMS: now.UnixMilli(), Location: now.Location()}
+}
+
+func RetentionCutoff(now time.Time, retentionDays int) int64 {
+	if retentionDays <= 0 {
+		return 0
+	}
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -(retentionDays - 1)).UnixMilli()
+}
+
 // Activity summarizes foreground active, idle, unfiltered, switch, and focus metrics.
 type Activity struct {
 	ActiveMS     int64
@@ -57,15 +82,13 @@ type Keyboard struct {
 	Combos        []KeyCombo
 }
 
-// AIBucket aggregates AI token, request, and cost totals for an hour or day slot.
+// AIBucket aggregates AI token and request totals for an hour or day slot.
 type AIBucket struct {
 	InputTokens   int64
 	CachedTokens  int64
 	OutputTokens  int64
 	Requests      int64
-	CostUSDMicros int64
 	Events        int64
-	PricedEvents  int64
 	CountedEvents int64
 }
 
@@ -86,24 +109,20 @@ type AITotal struct {
 	InputTokens      *int64
 	OutputTokens     *int64
 	CachedTokens     *int64
-	Credits          *float64
 	CacheWriteTokens *int64
 	ReasoningTokens  *int64 // Included in OutputTokens when reported.
 	Requests         *int64
 	Sessions         *int64
-	CostUSDMicros    *int64
-	Estimated        bool
-	Partial          bool
-	PartialCost      bool
 	PartialRequests  bool
 }
 
-// History holds all persisted aggregates for the selected Window.
+// History is read-only and shared by all snapshots of one query revision.
 type History struct {
 	Window Window
 	Activity
 	Apps       []AppTotal
 	SysApps    []AppResource
+	System     *SystemPoint
 	Keys       Keyboard
 	Hours      []Bucket
 	Days       []Bucket
@@ -112,6 +131,9 @@ type History struct {
 	Quotas     []Quota
 	LiveQuotas []Quota `json:"-"`
 }
+
+// RecentSpan is the shared time axis for the live system readings.
+const RecentSpan = 2 * time.Minute
 
 // Snapshot is an immutable frame pushed from the service engine to the UI.
 type Snapshot struct {
@@ -139,6 +161,7 @@ type Dashboard interface {
 	SetKeyboard(bool)
 	SetIdleMinutes(int)
 	SetRetentionDays(int)
+	CountBefore(context.Context, int64) (int64, error)
 	Stats(context.Context) (DBStats, error)
 	Clear(context.Context, string) error
 	Export(context.Context, Window, string, string) error

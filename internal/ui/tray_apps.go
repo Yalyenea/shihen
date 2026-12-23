@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"shihen/internal/domain"
 	"shihen/internal/locales"
@@ -69,12 +70,30 @@ func (m resourceMetric) top(apps []domain.AppResource, limit int) []domain.AppRe
 	return top
 }
 
+func writeWarning(snap *domain.Snapshot) string {
+	if snap != nil {
+		for _, s := range snap.Status {
+			if s.Source == "storage" && s.Capability == "write" && s.State == domain.Error {
+				msg := locales.WriteRetry()
+				if snap.LastCommitMS > 0 {
+					msg += " · " + fmt.Sprintf(locales.LastSaved(), time.UnixMilli(snap.LastCommitMS).Format("01/02 15:04:05"))
+				}
+				return msg
+			}
+		}
+	}
+	return ""
+}
+
 func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask) string {
 	if snap == nil {
 		return appName
 	}
 	var b strings.Builder
 	b.WriteString(appName)
+	if msg := writeWarning(snap); msg != "" {
+		b.WriteString("\n" + msg + "\n")
+	}
 	pt := latestSystem(snap)
 	if pt != nil {
 		if off&domain.CPU == 0 {

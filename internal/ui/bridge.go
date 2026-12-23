@@ -26,10 +26,11 @@ const (
 )
 
 const (
-	SysTabCompute = "compute"
-	SysTabMem     = "mem"
-	SysTabDisk    = "disk"
-	SysTabNet     = "net"
+	SysTabOverview = "overview"
+	SysTabCompute  = "compute"
+	SysTabMem      = "mem"
+	SysTabDisk     = "disk"
+	SysTabNet      = "net"
 )
 
 const (
@@ -170,7 +171,7 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		aiEnabled:      ui.NewSignal(!host.AISettings.Disabled),
 		snap:           snap,
 		page:           ui.NewSignal(PageOverview),
-		sysTab:         ui.NewSignal(SysTabCompute),
+		sysTab:         ui.NewSignal(SysTabOverview),
 		sysMode:        ui.NewSignal(SysModeLive),
 		aiAgent:        ui.NewSignal("all"),
 		aiChartMode:    ui.NewSignal("total"),
@@ -284,6 +285,20 @@ func (st *appState) setSidebarOpen(on bool) {
 	}
 }
 
+func (st *appState) openLiveSystem(tab string) {
+	st.sysMode.Set(SysModeLive)
+	st.sysTab.Set(tab)
+	st.page.Set(PageSystem)
+}
+
+func (st *appState) navigate(page string) {
+	if page == PageSystem {
+		st.openLiveSystem(SysTabOverview)
+		return
+	}
+	st.page.Set(page)
+}
+
 func (st *appState) toggleSidebar() {
 	st.setSidebarOpen(!st.sidebarOpen.Peek())
 }
@@ -336,7 +351,6 @@ func (st *appState) setIdleMinutes(mins int) {
 }
 
 func (st *appState) setRetentionDays(days int) {
-	st.retentionDays.Set(days)
 	if st.dash != nil {
 		st.dash.SetRetentionDays(days)
 	}
@@ -355,26 +369,7 @@ func (st *appState) showDBInFolder() {
 }
 
 func (st *appState) currentWindow() domain.Window {
-	if snap := st.snap.Peek(); snap != nil && snap.History != nil && snap.History.Window.ToMS > snap.History.Window.FromMS {
-		return snap.History.Window
-	}
-	now := time.Now()
-	r := st.selectedRange.Peek()
-	if r == domain.Last24Hours {
-		return domain.Window{Range: r, FromMS: now.Add(-24 * time.Hour).UnixMilli(), ToMS: now.UnixMilli(), Location: now.Location()}
-	}
-	if r == domain.Custom {
-		from := st.customFromMS.Peek()
-		to := st.customToMS.Peek()
-		if to > from {
-			return domain.Window{Range: domain.Custom, FromMS: from, ToMS: to, Location: now.Location()}
-		}
-	}
-	if r <= 0 {
-		r = domain.Today
-	}
-	from := localDayStart(now).AddDate(0, 0, 1-int(r)).UnixMilli()
-	return domain.Window{Range: r, FromMS: from, ToMS: now.UnixMilli(), Location: now.Location()}
+	return domain.ResolveWindow(time.Now(), st.selectedRange.Peek(), st.customFromMS.Peek(), st.customToMS.Peek())
 }
 
 func (st *appState) refreshDBStats() {
@@ -493,7 +488,12 @@ func (st *appState) startBridge(c *ui.Context, onSnapshot func(*domain.Snapshot)
 						}
 						if cur.IdleMinutes > 0 {
 							st.idleMinutes.Set(cur.IdleMinutes)
-							st.retentionDays.Set(cur.RetentionDays)
+							if st.retentionDays.Peek() != cur.RetentionDays {
+								st.retentionDays.Set(cur.RetentionDays)
+								if st.page.Peek() == PageSettings {
+									st.refreshDBStats()
+								}
+							}
 						}
 						if onSnapshot != nil {
 							onSnapshot(cur)

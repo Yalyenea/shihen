@@ -87,6 +87,7 @@ func (f *fakeDashboard) SetRetentionDays(d int) {
 	defer f.mu.Unlock()
 	f.retentionDays = d
 }
+func (f *fakeDashboard) CountBefore(context.Context, int64) (int64, error) { return 10, nil }
 func (f *fakeDashboard) Stats(context.Context) (domain.DBStats, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -169,19 +170,17 @@ func sampleSnapshot(nowMS int64) *domain.Snapshot {
 				},
 			},
 			Hours: []domain.Bucket{
-				{StartMS: nowMS - 3600_000*2, EndMS: nowMS - 3600_000, Activity: domain.Activity{ActiveMS: 2400_000}, Keys: domain.Keyboard{ObservedMS: 1800_000, Total: 1500}, AI: domain.AIBucket{InputTokens: 200_000, CachedTokens: 150_000, OutputTokens: 8_000, Requests: 5, CostUSDMicros: 500_000, Events: 5}},
-				{StartMS: nowMS - 3600_000, EndMS: nowMS, Activity: domain.Activity{ActiveMS: 3000_000}, Keys: domain.Keyboard{ObservedMS: 1800_000, Total: 2145}, AI: domain.AIBucket{InputTokens: 220_000, CachedTokens: 160_000, OutputTokens: 10_000, Requests: 7, CostUSDMicros: 750_000, Events: 7}},
+				{StartMS: nowMS - 3600_000*2, EndMS: nowMS - 3600_000, Activity: domain.Activity{ActiveMS: 2400_000}, Keys: domain.Keyboard{ObservedMS: 1800_000, Total: 1500}, AI: domain.AIBucket{InputTokens: 200_000, CachedTokens: 150_000, OutputTokens: 8_000, Requests: 5, CountedEvents: 5, Events: 5}},
+				{StartMS: nowMS - 3600_000, EndMS: nowMS, Activity: domain.Activity{ActiveMS: 3000_000}, Keys: domain.Keyboard{ObservedMS: 1800_000, Total: 2145}, AI: domain.AIBucket{InputTokens: 220_000, CachedTokens: 160_000, OutputTokens: 10_000, Requests: 7, CountedEvents: 7, Events: 7}},
 			},
 			AI: []domain.AITotal{
 				{
-					AIGroup:       domain.AIGroup{Source: "ai:codex", Provider: "openai", Account: "local", Agent: "codex", Model: "gpt-6.3-astra"},
-					InputTokens:   ptr(int64(420_000)),
-					CachedTokens:  ptr(int64(310_000)),
-					OutputTokens:  ptr(int64(18_000)),
-					Requests:      ptr(int64(12)),
-					Sessions:      ptr(int64(4)),
-					CostUSDMicros: ptr(int64(1_250_000)),
-					Estimated:     true,
+					AIGroup:      domain.AIGroup{Source: "ai:codex", Provider: "openai", Account: "local", Agent: "codex", Model: "gpt-6.3-astra"},
+					InputTokens:  ptr(int64(420_000)),
+					CachedTokens: ptr(int64(310_000)),
+					OutputTokens: ptr(int64(18_000)),
+					Requests:     ptr(int64(12)),
+					Sessions:     ptr(int64(4)),
 				},
 				{
 					AIGroup:      domain.AIGroup{Source: "ai:opencode", Provider: "deepseek", Account: "local", Agent: "opencode", Model: "deepseek-v4"},
@@ -256,6 +255,12 @@ func TestRootNavigationAndLayouts(t *testing.T) {
 	if err := tt.Click("系统实时"); err != nil {
 		t.Fatalf("click overview live system strip: %v", err)
 	}
+	if !tt.HasText("近 2 分钟") || !tt.HasText("内存曲线") || !tt.HasText("网络曲线") {
+		t.Fatal("expected system performance overview", tt.Texts())
+	}
+	if err := tt.Click("性能总览 · GPU"); err != nil {
+		t.Fatal(err)
+	}
 	if !tt.HasText("Google Chrome") || !tt.HasText("14.5%") {
 		t.Fatalf("expected live system per-app content, got texts: %v", tt.Texts())
 	}
@@ -305,8 +310,11 @@ func TestRootNavigationAndLayouts(t *testing.T) {
 	if err := tt.Click("AI来源:Codex"); err != nil {
 		t.Fatalf("filter AI by Codex: %v", err)
 	}
-	if err := tt.Click("AI趋势:费用"); err != nil {
-		t.Fatalf("switch AI trend chart to cost: %v", err)
+	if !tt.HasText("438.0K") || !tt.HasText("gpt-6.3-astra") || !tt.HasExactText("12") {
+		t.Fatalf("missing filtered token count, model or requests: %v", tt.Texts())
+	}
+	if err := tt.Click("AI趋势:请求"); err != nil {
+		t.Fatalf("switch AI trend chart to requests: %v", err)
 	}
 	if err := tt.Click("AI来源:全部"); err != nil {
 		t.Fatalf("reset AI filter to all: %v", err)
@@ -486,8 +494,8 @@ func TestSettingsAndHostActions(t *testing.T) {
 	} else if len(requests) != 0 {
 		t.Fatalf("unexpected permission requests on %s: %v", runtime.GOOS, requests)
 	}
-	if tt.HasText("时间范围") {
-		t.Fatalf("settings view should not render historical range dropdown")
+	if !tt.HasText("导出时段") {
+		t.Fatal("missing export range")
 	}
 
 	// Verify DBStats loaded asynchronously on Settings mount.
@@ -528,7 +536,21 @@ func TestSettingsAndHostActions(t *testing.T) {
 		t.Fatalf("idle explanation did not update: %v", tt.Texts())
 	}
 	tt.Scroll(ui.Point{X: 600, Y: 850}, 0, 180)
-	if err := tt.Click("数据保留:90 天"); err != nil || dash.retentionDays != 90 {
+	if err := tt.Click("数据保留:90 天"); err != nil {
+		t.Fatal(err)
+	}
+	waitForText(t, tt, "删除旧记录")
+	if dash.retentionDays != 365 || !tt.HasText("10 条") {
+		t.Fatal("retention changed before confirmation", tt.Texts())
+	}
+	if err := tt.Click("取消"); err != nil || dash.retentionDays != 365 {
+		t.Fatal("cancel failed", err)
+	}
+	if err := tt.Click("数据保留:90 天"); err != nil {
+		t.Fatal(err)
+	}
+	waitForText(t, tt, "删除旧记录")
+	if err := tt.Click("删除旧记录"); err != nil || dash.retentionDays != 90 {
 		t.Fatalf("set retention days: err=%v got=%d", err, dash.retentionDays)
 	}
 
@@ -942,7 +964,7 @@ func TestNetworkMonitorControlsSurfaces(t *testing.T) {
 		t.Fatal(config, tt.Texts())
 	}
 	click("系统")
-	if tt.HasText("网络") || !tt.HasText("Google Chrome") {
+	if tt.HasText("网络") || !tt.HasText("CPU 曲线") || !tt.HasText("磁盘 I/O 曲线") {
 		t.Fatal(tt.Texts())
 	}
 	click("总览")
@@ -1062,5 +1084,18 @@ func TestQuickViewShortcut(t *testing.T) {
 	record(0, ui.KeyBackspace)
 	if !key.IsZero() {
 		t.Fatal(key)
+	}
+}
+
+func TestExportUsesSelectedRangeWhileLoading(t *testing.T) {
+	st := &appState{windowState: newWindowState(nil, DefaultTrayConfig(), nil, HostActions{})}
+	st.snap.Set(sampleSnapshot(time.Now().UnixMilli()))
+	st.selectCustom(1000, 2000)
+	if w := st.currentWindow(); w.Range != domain.Custom || w.FromMS != 1000 || w.ToMS != 2000 {
+		t.Fatal(w)
+	}
+	st.selectPreset(domain.Last24Hours)
+	if w := st.currentWindow(); w.Range != domain.Last24Hours || w.ToMS-w.FromMS != 86400_000 {
+		t.Fatal(w)
 	}
 }

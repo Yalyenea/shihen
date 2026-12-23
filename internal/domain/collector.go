@@ -64,8 +64,10 @@ type Store interface {
 	Write(ctx context.Context, batch Batch) error
 	Read(ctx context.Context, window Window) (History, error)
 	Prune(ctx context.Context, beforeMS int64) error
+	CountBefore(ctx context.Context, beforeMS int64) (int64, error)
 	Stats(ctx context.Context) (DBStats, error)
 	Clear(ctx context.Context, scope string) error
+	// Export may run concurrently with collection.
 	Export(ctx context.Context, window Window, format, path string) error
 	Close() error
 }

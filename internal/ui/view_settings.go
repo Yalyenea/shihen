@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -283,12 +284,17 @@ func aiCollectionSettings(st *appState) {
 						return
 					}
 					if snap := st.historyFrame.Get(); snap != nil {
-						for _, cs := range snap.Status {
-							if cs.Source == "ai:"+agent {
-								_, col, text := collectorStatus(cs, snap.AsOfMS)
-								ui.Text(text).Style(stMuted, s.TextColor(col), s.SingleLine(true))
-								return
+						var selected *domain.Status
+						for i := range snap.Status {
+							cs := &snap.Status[i]
+							if cs.Source == "ai:"+agent && (selected == nil || statusSortRank(cs.State) < statusSortRank(selected.State)) {
+								selected = cs
 							}
+						}
+						if selected != nil {
+							_, col, text := collectorStatus(*selected, snap.AsOfMS)
+							ui.Text(text).Style(stMuted, s.TextColor(col), s.SingleLine(true)).Tooltip(text)
+							return
 						}
 					}
 					ui.Text("—").Style(stSubtle)
@@ -430,8 +436,77 @@ func historySettings(st *appState) {
 	})
 }
 
+func retentionOptions(st *appState) {
+	confirm := ui.NewSignal(false)
+	message := ui.NewSignal("")
+	var pending int
+	var cutoff int64
+	var request int
+	ui.OnCleanup(func() { request++ })
+	ui.AlertDialog(confirm, locales.ShortenRetention(), message.Get,
+		ui.AlertButton{Label: locales.Cancel()},
+		ui.AlertButton{Label: locales.DeleteOlder(), Destructive: true, OnClick: func() {
+			if domain.RetentionCutoff(time.Now(), pending) != cutoff {
+				st.settingsNotice.Set(locales.RetentionDateChanged())
+				return
+			}
+			st.setRetentionDays(pending)
+		}})
+	choose := func(days int) {
+		request++
+		current := st.retentionDays.Peek()
+		st.settingsNotice.Set("")
+		if days == current {
+			return
+		}
+		if days == 0 || (current > 0 && days > current) {
+			st.setRetentionDays(days)
+			return
+		}
+		if st.dash == nil {
+			return
+		}
+		id := request
+		before := domain.RetentionCutoff(time.Now(), days)
+		st.settingsNotice.Set(locales.CheckingRetention())
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			count, err := st.dash.CountBefore(ctx, before)
+			st.post(func() {
+				if request != id {
+					return
+				}
+				if err != nil {
+					st.settingsNotice.Set(locales.RetentionCheckFailed())
+					return
+				}
+				st.settingsNotice.Set("")
+				if domain.RetentionCutoff(time.Now(), days) != before {
+					st.settingsNotice.Set(locales.RetentionDateChanged())
+					return
+				}
+				if count == 0 {
+					st.setRetentionDays(days)
+					return
+				}
+				pending, cutoff = days, before
+				message.Set(fmt.Sprintf(locales.RetentionWarning(), days, time.UnixMilli(before).Format(time.DateOnly), count))
+				confirm.Set(true)
+			})
+		}()
+	}
+	settingOptions(locales.Retention(), st.retentionDays.Get, choose, locales.RetentionLabel,
+		choice[int]{30, locales.DaysThirty()}, choice[int]{90, locales.DaysNinety()}, choice[int]{365, locales.YearOne()}, choice[int]{0, locales.Forever()})
+}
+
 func storageSettings(st *appState, confirm func()) {
 	settingsGroup(locales.Storage(), icoStorage, func() {
+		ui.Dynamic(func() {
+			if msg := writeWarning(st.snap.Get()); msg != "" {
+				ui.Text(msg).Style(stMuted, s.TextColor(colRose), s.Width(s.Fill))
+			}
+		})
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Gap(4)).Children(func() {
 				ui.Text(func() string {
@@ -461,8 +536,13 @@ func storageSettings(st *appState, confirm func()) {
 			}
 		})
 		settingsDivider()
-		settingOptions(locales.Retention(), st.retentionDays.Get, st.setRetentionDays, locales.RetentionLabel,
-			choice[int]{30, locales.DaysThirty()}, choice[int]{90, locales.DaysNinety()}, choice[int]{365, locales.YearOne()}, choice[int]{0, locales.Forever()})
+		retentionOptions(st)
+		if st.host.ExportData != nil {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true)).Children(func() {
+				ui.Text(locales.ExportRange()).Style(stBody, s.FontWeight(s.Medium))
+				rangePicker(st)
+			})
+		}
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(6, 0, 2, 0)).Children(func() {
 			if st.host.ExportData != nil {
 				ui.Text(locales.ExportJSON()).Style(stActionBtn).OnClick(func() { st.exportData("json") })
@@ -475,6 +555,20 @@ func storageSettings(st *appState, confirm func()) {
 			ui.Text(st.settingsNotice.Get).Style(stMuted, s.SingleLine(true))
 		})
 	})
+}
+
+func statusDetail(cs domain.Status) string {
+	switch cs.Detail {
+	case "commit_failed":
+		return locales.WriteRetry()
+	case "prune_failed":
+		return locales.RetentionFailed()
+	case "quota_refresh":
+		return locales.QuotaFailed()
+	case "read_failed":
+		return locales.HistoryReadFailed()
+	}
+	return cs.Detail
 }
 
 func collectorStatus(cs domain.Status, nowMS int64) (s.Color, s.Color, string) {
@@ -503,7 +597,7 @@ func collectorStatus(cs domain.Status, nowMS int64) (s.Color, s.Color, string) {
 		dotCol = colRose
 		stateCol = colRose
 		if cs.Detail != "" {
-			stateText = locales.StatusError(cs.Detail)
+			stateText = locales.StatusError(statusDetail(cs))
 		} else {
 			stateText = locales.ErrorState()
 		}

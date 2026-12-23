@@ -66,6 +66,9 @@ type KeyMinute struct {
 // Optional fields use pointers so missing readings stay distinct from zero.
 type SystemPoint struct {
 	AtMS          int64
+	Samples       *SystemSummary `json:"-"`
+	PeakCPU       *float64       `json:",omitempty"`
+	PeakMemory    *int64         `json:",omitempty"`
 	CPUPct        *float64
 	CPUUserPct    *float64
 	CPUSysPct     *float64
@@ -182,12 +185,9 @@ type Usage struct {
 	InputTokens      *int64
 	OutputTokens     *int64
 	CachedTokens     *int64
-	Credits          *float64
 	CacheWriteTokens *int64
 	ReasoningTokens  *int64 // Included in OutputTokens when reported.
 	Requests         *int64
-	CostUSDMicros    *int64
-	CostKind         *string
 }
 
 // Quota holds the latest known balance or rate-limit window for a provider scope.

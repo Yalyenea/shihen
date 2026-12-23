@@ -2,7 +2,7 @@ package storage
 
 import (
 	"context"
-	"time"
+	"slices"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"shihen/internal/domain"
@@ -16,6 +16,17 @@ func value[T any](p *T) any {
 }
 
 func (s *store) Write(ctx context.Context, b domain.Batch) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.hours) > 0 {
+		end := s.hours[len(s.hours)-1].EndMS
+		if len(b.AI.ReplacedCodexIDs) > 0 ||
+			slices.ContainsFunc(b.AI.Usage, func(u domain.Usage) bool { return u.AtMS < end }) ||
+			slices.ContainsFunc(b.Keys, func(k domain.KeyMinute) bool { return k.MinuteMS < end }) ||
+			slices.ContainsFunc(b.System, func(p domain.SystemPoint) bool { return p.AtMS < end }) {
+			s.hours = nil
+		}
+	}
 	return s.db.TransactionFunc(ctx, func(tx *sqlite.Tx) error {
 		for _, a := range b.Sessions {
 			_, err := tx.Execute(`INSERT INTO app_usage(session_id,start_ms,end_ms,kind,app_id,app_name,switched)
@@ -85,22 +96,6 @@ func writeKeys(tx *sqlite.Tx, m domain.KeyMinute) error {
 	return nil
 }
 
-func writeSystem(tx *sqlite.Tx, p domain.SystemPoint) error {
-	minute := time.UnixMilli(p.AtMS).Truncate(time.Minute).UnixMilli()
-	_, err := tx.Execute(`INSERT INTO sys_metrics(minute_ms,at_ms,cpu_pct,gpu_pct,gpu_mem_used,load1,mem_used,mem_total,swap_used,swap_total,
- disk_used,disk_total,read_bps,write_bps,rx_bps,tx_bps,battery_pct,charging,on_ac,thermal)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(minute_ms) DO UPDATE SET
- at_ms=excluded.at_ms,cpu_pct=excluded.cpu_pct,gpu_pct=excluded.gpu_pct,gpu_mem_used=excluded.gpu_mem_used,load1=excluded.load1,
- mem_used=excluded.mem_used,mem_total=excluded.mem_total,swap_used=excluded.swap_used,swap_total=excluded.swap_total,
- disk_used=excluded.disk_used,disk_total=excluded.disk_total,read_bps=excluded.read_bps,write_bps=excluded.write_bps,
- rx_bps=excluded.rx_bps,tx_bps=excluded.tx_bps,battery_pct=excluded.battery_pct,charging=excluded.charging,
- on_ac=excluded.on_ac,thermal=excluded.thermal WHERE excluded.at_ms>=sys_metrics.at_ms`,
-		minute, p.AtMS, value(p.CPUPct), value(p.GPUPct), value(p.GPUMemUsed), value(p.Load1), value(p.MemUsed), value(p.MemTotal),
-		value(p.SwapUsed), value(p.SwapTotal), value(p.DiskUsed), value(p.DiskTotal), value(p.ReadBPS),
-		value(p.WriteBPS), value(p.RxBPS), value(p.TxBPS), value(p.BatteryPct), value(p.Charging), value(p.OnAC), value(p.Thermal))
-	return err
-}
-
 func writeAppResource(tx *sqlite.Tx, r domain.AppResourceMinute) error {
 	if _, err := tx.Execute("INSERT INTO resource_apps(app_id,app_name) VALUES(?,?) ON CONFLICT DO NOTHING", r.AppID, r.Name); err != nil {
 		return err
@@ -134,27 +129,41 @@ func writeAppResource(tx *sqlite.Tx, r domain.AppResourceMinute) error {
 }
 
 func writeAI(tx *sqlite.Tx, page domain.AIPage) error {
+	var cleared int64
+	if len(page.Usage)+len(page.Quotas) > 0 {
+		rows, err := tx.Query("SELECT cleared_ms FROM ai_history WHERE id=1")
+		if err != nil {
+			return err
+		}
+		cleared = rows.Values[0][0].(int64)
+	}
 	for _, id := range page.ReplacedCodexIDs {
 		if _, err := tx.Execute("DELETE FROM ai_usage WHERE source='ai:codex' AND event_id=unhex(?)", id); err != nil {
 			return err
 		}
 	}
 	for _, u := range page.Usage {
+		if cleared > 0 && u.AtMS <= cleared {
+			continue
+		}
 		if _, err := tx.Execute(`INSERT INTO ai_series(provider,account,agent,model,session_hash)
  VALUES(?,?,?,?,coalesce(?,'')) ON CONFLICT DO NOTHING`, u.Provider, u.Account, u.Agent, u.Model, value(u.SessionHash)); err != nil {
 			return err
 		}
 		_, err := tx.Execute(`INSERT OR REPLACE INTO ai_usage(source,event_id,at_ms,series,
- input_tokens,output_tokens,cached_tokens,requests,cost_usd_micros,cost_kind,reasoning_tokens,credits,cache_write_tokens)
+ input_tokens,output_tokens,cached_tokens,requests,reasoning_tokens,cache_write_tokens)
  VALUES(?1,CASE WHEN length(?2)=64 AND lower(hex(unhex(?2)))=?2 THEN unhex(?2) ELSE ?2 END,?3,
  (SELECT id FROM ai_series WHERE provider=?4 AND account=?5 AND agent=?6 AND model=?7 AND session_hash=coalesce(?8,'')),
- ?9,?10,?11,?12,?13,?14,?15,?16,?17)`, u.Source, u.EventID, u.AtMS, u.Provider, u.Account, u.Agent, u.Model,
-			value(u.SessionHash), value(u.InputTokens), value(u.OutputTokens), value(u.CachedTokens), value(u.Requests), value(u.CostUSDMicros), value(u.CostKind), value(u.ReasoningTokens), value(u.Credits), value(u.CacheWriteTokens))
+ ?9,?10,?11,?12,?13,?14)`, u.Source, u.EventID, u.AtMS, u.Provider, u.Account, u.Agent, u.Model,
+			value(u.SessionHash), value(u.InputTokens), value(u.OutputTokens), value(u.CachedTokens), value(u.Requests), value(u.ReasoningTokens), value(u.CacheWriteTokens))
 		if err != nil {
 			return err
 		}
 	}
 	for _, q := range page.Quotas {
+		if cleared > 0 && q.AtMS <= cleared {
+			continue
+		}
 		_, err := tx.Execute(`INSERT OR REPLACE INTO ai_quota(source,provider,account,scope,at_ms,balance_micros,currency,
   remaining,capacity,unit,used_pct,reset_ms,credit_limit,credits_left) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, q.Source, q.Provider, q.Account, q.Scope, q.AtMS, value(q.BalanceMicros),
 			value(q.Currency), value(q.Remaining), value(q.Capacity), value(q.Unit), value(q.UsedPct), value(q.ResetMS), value(q.CreditLimit), value(q.CreditsLeft))

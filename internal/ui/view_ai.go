@@ -17,12 +17,11 @@ import (
 )
 
 type aiAggregate struct {
-	rows                                                     []domain.AITotal
-	quotas                                                   []domain.Quota
-	input, cached, writes, output, reasoning                 int64
-	requests, sessions, cost                                 int64
-	credits                                                  float64
-	priced, estimated, partialCost, counted, partialRequests bool
+	rows                                     []domain.AITotal
+	quotas                                   []domain.Quota
+	input, cached, writes, output, reasoning int64
+	requests, sessions                       int64
+	counted, partialRequests                 bool
 }
 
 func number[T int64 | float64](p *T) T {
@@ -55,22 +54,14 @@ func summarizeAI(h *domain.History, agent string) aiAggregate {
 		a.output += number(r.OutputTokens)
 		a.reasoning += number(r.ReasoningTokens)
 		a.requests += number(r.Requests)
-		a.credits += number(r.Credits)
-		a.cost += number(r.CostUSDMicros)
-
-		a.priced = a.priced || r.CostUSDMicros != nil
-		a.estimated = a.estimated || r.Estimated
-		a.partialCost = a.partialCost || r.PartialCost
 		a.counted = a.counted || r.Requests != nil
 		a.partialRequests = a.partialRequests || r.PartialRequests
 	}
 	return a
 }
 
-func marked(value string, estimated, partial bool) string {
-	if estimated {
-		value = "~" + value
-	}
+func requestCount(n int64, partial bool) string {
+	value := fmtCount(n)
 	if partial {
 		value += "+"
 	}
@@ -78,17 +69,7 @@ func marked(value string, estimated, partial bool) string {
 }
 
 func (a aiAggregate) volume() string {
-	if a.input+a.output == 0 && a.credits > 0 {
-		return fmt.Sprintf("%.2f %s", a.credits, locales.CreditsLabel())
-	}
 	return fmtCount(a.input + a.output)
-}
-
-func (a aiAggregate) costLabel() string {
-	if !a.priced {
-		return "—"
-	}
-	return marked(fmtUSD(&a.cost), a.estimated, a.partialCost)
 }
 
 func viewAI(st *appState) {
@@ -144,15 +125,13 @@ func viewAI(st *appState) {
 				return
 			}
 			aiTrend(st, snap.History, agent, a)
-			if len(a.rows) > 1 {
-				ui.Dynamic(func() { aiModels(a.rows, sortCol, desc) })
-			}
+			ui.Dynamic(func() { aiModels(a.rows, sortCol, desc) })
 		})
 	})
 }
 
 func aiMetrics(a aiAggregate) {
-	ui.Box().Style(s.Width(s.Fill), metricGrid()).Children(func() {
+	ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(16), s.When(narrowWindow(), s.Gap(8))).Children(func() {
 		metric := func(name, value, detail, tip string) {
 			ui.Column().Style(s.Gap(4)).Tooltip(tip).Children(func() {
 				ui.Text(name).Style(stMicroLabel)
@@ -181,20 +160,9 @@ func aiMetrics(a aiAggregate) {
 		}
 		req := "—"
 		if a.counted {
-			req = marked(fmtCount(a.requests), false, a.partialRequests)
+			req = requestCount(a.requests, a.partialRequests)
 		}
 		metric(locales.Requests(), req, locales.SessionCount(fmtCount(a.sessions)), locales.PartialUsage())
-		if a.priced {
-			note := ""
-			if len(a.rows) == 1 {
-				note = a.rows[0].Model
-			} else if a.credits > 0 {
-				note = fmt.Sprintf("%.2f %s", a.credits, locales.CreditsLabel())
-			}
-			metric(locales.ApiValue(), a.costLabel(), note, locales.PriceBasis()+"\n"+locales.PricingNote())
-		} else if a.credits > 0 {
-			metric(locales.CreditsSpent(), fmt.Sprintf("%.2f", a.credits), "", fmt.Sprint(a.credits))
-		}
 	})
 }
 
@@ -202,8 +170,8 @@ func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate) {
 	mode := st.aiChartMode.Get()
 	if a.input+a.output == 0 {
 		mode = "requests"
-	} else if mode == "cost" && !a.priced {
-		mode = "tokens"
+	} else if mode == "requests" && !a.counted {
+		mode = "total"
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		sectionHeader(locales.UsageTrend(), func() {
@@ -214,9 +182,6 @@ func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate) {
 				if a.input+a.output > 0 {
 					tab("total", locales.WithCacheReads())
 					tab("tokens", locales.NoCacheReads())
-				}
-				if a.priced {
-					tab("cost", locales.Cost())
 				}
 				if a.counted {
 					tab("requests", locales.Requests())
@@ -236,12 +201,9 @@ func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate) {
 			}
 			d := barDatum{Label: formatAxisHour(b.StartMS, days), HasData: x.InputTokens+x.OutputTokens > 0}
 			switch mode {
-			case "cost":
-				d.Value, d.HasData = float64(x.CostUSDMicros)/1e6, x.PricedEvents > 0
-				d.Tip = marked(fmtUSD(&x.CostUSDMicros), false, x.PricedEvents < x.Events)
 			case "requests":
 				d.Value, d.HasData = float64(x.Requests), x.CountedEvents > 0
-				d.Tip = fmt.Sprintf(locales.ModelRequests(), marked(fmtCount(x.Requests), false, x.CountedEvents < x.Events))
+				d.Tip = fmt.Sprintf(locales.ModelRequests(), requestCount(x.Requests, x.CountedEvents < x.Events))
 			default:
 				n := x.InputTokens + x.OutputTokens
 				if mode == "tokens" {
@@ -272,8 +234,6 @@ func aiModels(src []domain.AITotal, col *ui.Signal[string], desc *ui.Signal[bool
 			return number(r.OutputTokens)
 		case "requests":
 			return number(r.Requests)
-		case "cost":
-			return number(r.CostUSDMicros)
 		}
 		return number(r.InputTokens) + number(r.OutputTokens)
 	}
@@ -284,8 +244,8 @@ func aiModels(src []domain.AITotal, col *ui.Signal[string], desc *ui.Signal[bool
 		}
 		return cmp.Or(x, cmp.Compare(a.Model, b.Model))
 	})
-	cols := s.Of(s.Width(s.Fill), s.Columns(s.Tracks(s.Fixed(76), s.Fr(1), s.Fixed(76), s.Fixed(76), s.Fixed(76), s.Fixed(76), s.Fixed(90))), s.Gap(8),
-		s.When(narrowWindow(), s.Columns(s.Tracks(s.Fixed(62), s.Fr(1), s.Fixed(55), s.Fixed(55), s.Fixed(55), s.Fixed(55), s.Fixed(72))), s.Gap(4)))
+	cols := s.Of(s.Width(s.Fill), s.Columns(s.Tracks(s.Fixed(84), s.Fr(1), s.Fixed(84), s.Fixed(84), s.Fixed(84), s.Fixed(84))), s.Gap(8),
+		s.When(narrowWindow(), s.Columns(s.Tracks(s.Fixed(62), s.Fr(1), s.Fixed(60), s.Fixed(60), s.Fixed(60), s.Fixed(60))), s.Gap(4)))
 	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 		ui.Box().Style(cols).Children(func() {
 			ui.Text(locales.Source()).Style(stMicroLabel)
@@ -297,7 +257,6 @@ func aiModels(src []domain.AITotal, col *ui.Signal[string], desc *ui.Signal[bool
 			header(locales.FreshInput(), "fresh")
 			header(locales.Cache(), "cached")
 			header(locales.Output(), "output")
-			header(locales.Cost(), "cost")
 		})
 		for _, r := range rows {
 			ui.Box().Style(cols, s.Align(s.Center)).Children(func() {
@@ -311,7 +270,11 @@ func aiModels(src []domain.AITotal, col *ui.Signal[string], desc *ui.Signal[bool
 						cell(fmtCount(*p))
 					}
 				}
-				count(r.Requests)
+				if r.Requests != nil {
+					cell(requestCount(*r.Requests, r.PartialRequests))
+				} else {
+					cell("—")
+				}
 				if r.InputTokens != nil {
 					cell(fmtCount(fresh(r)))
 				} else {
@@ -319,13 +282,6 @@ func aiModels(src []domain.AITotal, col *ui.Signal[string], desc *ui.Signal[bool
 				}
 				count(r.CachedTokens)
 				count(r.OutputTokens)
-				if r.CostUSDMicros != nil {
-					cell(marked(fmtUSD(r.CostUSDMicros), r.Estimated, r.PartialCost))
-				} else if r.Credits != nil {
-					cell(fmt.Sprintf("%.2f %s", *r.Credits, locales.CreditsLabel()))
-				} else {
-					cell("—")
-				}
 			})
 		}
 	})

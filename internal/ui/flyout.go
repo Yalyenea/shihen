@@ -59,19 +59,18 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 		}))
 
 		ui.Column().Style(s.Width(s.Fill), s.Padding(12, 14, 10, 14), s.Gap(10)).Children(func() {
+			ui.Dynamic(func() {
+				if msg := writeWarning(snap.Get()); msg != "" {
+					ui.Text(msg).Style(stMuted, s.TextColor(colRose), s.Width(s.Fill)).OnClick(func() { jump(PageSettings) })
+				}
+			})
 			if n := bits.OnesCount16(uint16((domain.CPU | domain.Memory | domain.GPU) &^ off)); n > 0 {
 				ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(n, s.Fr(1))), s.Gap(6)).Children(func() {
 					metric := func(label string, color s.Color, get func(*domain.SystemPoint) *float64) {
 						ui.Column().Style(s.Padding(5, 6), s.Gap(3), s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover))).Label(locales.QuickMetric(label)).OnClick(func() { jump(PageSystem) }).Children(func() {
 							ui.Text(label).Style(stMicroLabel)
 							ui.Text(func() string { return fmtPct(get(latestSystem(snap.Get()))) }).Style(stNum, s.FontSize(20), s.FontWeight(s.Semibold))
-							sparklineSeries(snap, locales.TrendLabel(label), 24, 100, color, func(p domain.SystemPoint) (float64, bool) {
-								v := get(&p)
-								if v == nil {
-									return 0, false
-								}
-								return *v, true
-							})
+							livePlot{height: s.Height(24), fixedMax: 100}.draw(snap, locales.TrendLabel(label), liveSeries{color, get})
 						})
 					}
 					if off&domain.CPU == 0 {
@@ -178,10 +177,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 					if len(h.AI) == 0 {
 						return
 					}
-					summary := formatFlyoutAISummary(h)
-					if summary == "" {
-						return
-					}
+					summary := summarizeAI(h, "all").volume()
 					ui.Row().Style(
 						s.Width(s.Fill),
 						s.Padding(5, 6),
@@ -293,12 +289,4 @@ func flyoutApps(snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, onS
 			})
 		})
 	})
-}
-
-func formatFlyoutAISummary(h *domain.History) string {
-	a := summarizeAI(h, "all")
-	if a.priced {
-		return a.volume() + " · " + a.costLabel()
-	}
-	return a.volume()
 }

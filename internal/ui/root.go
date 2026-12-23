@@ -77,7 +77,7 @@ func RootWithHost(dash domain.Dashboard, host HostActions) func() {
 
 func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, onSnapshot func(*domain.Snapshot), host HostActions) {
 	st := &appState{windowState: state, dash: dash, host: host}
-	// History is cloned for each live frame. Subscribe tables to the query
+	// Live frames share read-only history. Subscribe tables to the query
 	// revision so that chart layouts aren't rebuilt on every clock tick.
 	st.historyFrame = ui.NewMemoFunc(st.snap.Get, func(a, b *domain.Snapshot) bool {
 		if a == nil || b == nil {
@@ -97,7 +97,7 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 	if st.host.NavSignal != nil {
 		ui.Effect(func() {
 			if target := st.host.NavSignal.Get(); target != "" {
-				st.page.Set(target)
+				st.navigate(target)
 				st.host.NavSignal.Set("")
 			}
 		})
@@ -110,7 +110,7 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 	})
 
 	ui.Shortcut(ui.Cmd, ui.Key1, func() { st.page.Set(PageOverview) })
-	ui.Shortcut(ui.Cmd, ui.Key2, func() { st.page.Set(PageSystem) })
+	ui.Shortcut(ui.Cmd, ui.Key2, func() { st.navigate(PageSystem) })
 	ui.Shortcut(ui.Cmd, ui.Key3, func() { st.page.Set(PageApps) })
 	ui.Shortcut(ui.Cmd, ui.Key4, func() { st.page.Set(PageKeys) })
 	ui.Shortcut(ui.Cmd, ui.Key5, func() { st.page.Set(PageAI) })
@@ -174,7 +174,7 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 							stTopTab, s.When(narrow, s.Padding(6, 6), s.FontSize(13)),
 							s.When(func() bool { return st.page.Get() == id }, stTopTabActive),
 						).Label(item.Label).Tooltip(item.Label + "  " + item.Shortcut).OnClick(func() {
-							st.page.Set(id)
+							st.navigate(id)
 						})
 					}
 				})
@@ -247,7 +247,7 @@ func renderSidebar(st *appState, off domain.ResourceMask) {
 				stSideRow,
 				s.When(func() bool { return st.page.Get() == id }, stSideRowActive),
 			).Label(item.Label).Tooltip(item.Label + "  " + item.Shortcut).OnClick(func() {
-				st.page.Set(id)
+				st.navigate(id)
 			}).Children(func() {
 				ui.Icon(item.Icon).Style(s.Width(16), s.Height(16), s.NoShrink(true))
 				ui.Show(func() bool { return size.Get().Width >= compactWidth }, func() {

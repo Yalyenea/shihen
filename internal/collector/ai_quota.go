@@ -16,6 +16,11 @@ import (
 
 var quotaCLI = map[string]string{"agy": "agy", "claude": "claude", "qoder": "qodercli", "qoder-cn": "qoderclicn"}
 
+type quotaReply struct {
+	quotas      []domain.Quota
+	unavailable bool
+}
+
 // A quota request must not block incremental file scans. Both kinds of event
 // are delivered on the collector's goroutine, with the same cancellation and
 // per-agent settings.
@@ -31,7 +36,7 @@ func (s *scanner) pollUsage(ctx context.Context, interval time.Duration, emit fu
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	replies := make(chan []domain.Quota, 1)
+	replies := make(chan quotaReply, 1)
 	c := checkpoint{Salt: s.salt}
 	gen, err := json.Marshal(c)
 	if err != nil {
@@ -39,15 +44,27 @@ func (s *scanner) pollUsage(ctx context.Context, interval time.Duration, emit fu
 	}
 	cursor := domain.Cursor{Source: s.source, StreamHash: c.hash("quota"), Generation: string(gen)}
 	const refresh = 10 * time.Minute
-	next := time.UnixMilli(s.cursors[cursor.StreamHash].UpdatedMS).Add(refresh)
+	cursor.UpdatedMS = s.cursors[cursor.StreamHash].UpdatedMS
+	next := time.UnixMilli(cursor.UpdatedMS).Add(refresh)
+	h := health{}
 	return poll(ctx, interval, func() error {
 		select {
-		case qs := <-replies:
-			if len(qs) > 0 {
+		case reply := <-replies:
+			st := status(s.source, "quota", domain.Active)
+			switch {
+			case len(reply.quotas) > 0:
 				cursor.UpdatedMS = time.Now().UnixMilli()
-				if err := emit(domain.Event{AI: &domain.AIPage{Quotas: qs, Cursors: []domain.Cursor{cursor}}}); err != nil {
+				if err := emit(domain.Event{AI: &domain.AIPage{Quotas: reply.quotas, Cursors: []domain.Cursor{cursor}}}); err != nil {
 					return err
 				}
+			case reply.unavailable || cursor.UpdatedMS == 0:
+				// A CLI can be installed with no signed-in subscription.
+				st.State = domain.Unsupported
+			default:
+				st.State, st.Detail = domain.Error, "quota_refresh"
+			}
+			if err := h.report(emit, st); err != nil {
+				return err
 			}
 		default:
 		}
@@ -92,42 +109,51 @@ func quotaCommand(ctx context.Context, path, home string, args ...string) ([]byt
 	return newQuotaCommand(ctx, path, home, args...).Output()
 }
 
-func (s *scanner) readQuota(ctx context.Context, path, home string) []domain.Quota {
+func (s *scanner) readQuota(ctx context.Context, path, home string) quotaReply {
 	c := checkpoint{Salt: s.salt}
 	switch s.agent {
 	case "agy":
 		// Older clients can interpret unknown subcommands as prompts.
 		cmd := newQuotaCommand(ctx, path, home, "--help")
 		help, err := cmd.CombinedOutput()
-		if err != nil || !strings.Contains(string(help), "  usage ") {
-			return nil
+		if err != nil {
+			return quotaReply{}
+		}
+		if !strings.Contains(string(help), "  usage ") {
+			return quotaReply{unavailable: true}
 		}
 		data, err := quotaCommand(ctx, path, home, "usage", "--json")
 		if err != nil {
-			return nil
+			return quotaReply{}
 		}
 		var login struct{ Active string }
 		if raw, err := os.ReadFile(filepath.Join(home, ".gemini", "google_accounts.json")); err == nil && json.Unmarshal(raw, &login) != nil {
 			login.Active = ""
 		}
-		return c.agyQuotas(data, login.Active, time.Now())
+		return quotaReply{quotas: c.agyQuotas(data, login.Active, time.Now())}
 	case "qoder", "qoder-cn":
-		return c.qoderQuota(ctx, path, home, s.agent)
+		return quotaReply{quotas: c.qoderQuota(ctx, path, home, s.agent)}
 	case "claude":
 		var auth struct {
 			LoggedIn          bool
 			Email, AuthMethod string
 		}
 		status, err := quotaCommand(ctx, path, home, "auth", "status", "--json")
-		if err != nil || json.Unmarshal(status, &auth) != nil || !auth.LoggedIn || auth.AuthMethod != "claude.ai" {
-			return nil
+		if json.Unmarshal(status, &auth) != nil {
+			return quotaReply{}
+		}
+		if !auth.LoggedIn || auth.AuthMethod != "claude.ai" {
+			return quotaReply{unavailable: true}
+		}
+		if err != nil {
+			return quotaReply{}
 		}
 		data, err := quotaCommand(ctx, path, home, "--no-session-persistence", "--strict-mcp-config", "--tools", "", "--verbose", "--output-format", "json", "-p", "/usage")
 		if err == nil {
-			return c.claudeQuotas(data, auth.Email, time.Now())
+			return quotaReply{quotas: c.claudeQuotas(data, auth.Email, time.Now())}
 		}
 	}
-	return nil
+	return quotaReply{}
 }
 
 func (c *checkpoint) quota(provider, user, scope string, at time.Time, left float64, reset time.Time) domain.Quota {

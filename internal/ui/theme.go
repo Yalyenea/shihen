@@ -323,13 +323,13 @@ func metricRow(cells func()) {
 	).Children(cells)
 }
 
-func kpi(label string, value func() string, onClick func()) {
+func kpi(label string, value func() string, onClick func()) ui.Element {
 	cell := ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(10), s.Gap(6))
 	if onClick != nil {
 		cell.Style(s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover)))
 		cell.OnClick(onClick)
 	}
-	cell.Children(func() {
+	return cell.Children(func() {
 		ui.Text(label).Style(stMicroLabel)
 		ui.Text(value).Style(stKPIVal)
 	})
@@ -434,17 +434,6 @@ func fmtPct(p *float64) string {
 		return "—"
 	}
 	return fmt.Sprintf("%.1f%%", *p)
-}
-
-func fmtUSD(micros *int64) string {
-	if micros == nil {
-		return "—"
-	}
-	v := float64(*micros) / 1e6
-	if v < 0.01 && v > 0 {
-		return fmt.Sprintf("$%.4f", v)
-	}
-	return fmt.Sprintf("$%.2f", v)
 }
 
 func fmtMoney(micros int64, currency string) string {

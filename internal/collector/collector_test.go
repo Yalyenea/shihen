@@ -179,7 +179,7 @@ func TestCodexResume(t *testing.T) {
 	}
 	p := pages[0]
 	a := p.Usage[0]
-	if a.Model != "gpt-5.2" || *a.InputTokens != 100 || *a.OutputTokens != 25 || *a.CachedTokens != 50 || *a.CostUSDMicros != 446 || *a.CostKind != "estimated" {
+	if a.Model != "gpt-5.2" || *a.InputTokens != 100 || *a.OutputTokens != 25 || *a.CachedTokens != 50 {
 		t.Fatal("codex totals")
 	}
 	if p.Quotas[0].Scope != "codex:300m" || p.Quotas[1].Scope != "weekly" || *p.Quotas[1].Remaining != 100 || *p.Quotas[1].ResetMS != 1800000000000 {
@@ -235,7 +235,7 @@ func TestClaudePages(t *testing.T) {
 		t.Fatal("pagination or dedup")
 	}
 	u := pages[0].Usage[0]
-	if *u.InputTokens != 24 || *u.CachedTokens != 10 || *u.OutputTokens != 2 || *u.CostUSDMicros != 78 {
+	if *u.InputTokens != 24 || *u.CachedTokens != 10 || *u.OutputTokens != 2 || *u.CacheWriteTokens != 4 {
 		t.Fatal("claude accounting")
 	}
 	again := scanPages(t, newScanner("claude", home, pages[0].Cursors), from)
@@ -258,8 +258,8 @@ func TestCodexMixedCounters(t *testing.T) {
 		return u, page.Quotas
 	}
 	u, _ := read(`{"total_token_usage":{"input_tokens":20}}`)
-	if u == nil || u.CostKind != nil || u.CostUSDMicros != nil {
-		t.Fatal("unknown price")
+	if u == nil || *u.InputTokens != 20 {
+		t.Fatal("missing cumulative usage")
 	}
 	u, _ = read(`{"last_token_usage":{"input_tokens":5}}`)
 	if u == nil || *u.InputTokens != 5 {
@@ -389,7 +389,7 @@ func TestCodexNativeReplay(t *testing.T) {
 		t.Fatal(p)
 	}
 	u := p.Usage[0]
-	if *u.CostUSDMicros != 572648 || *u.ReasoningTokens != 30 || *u.OutputTokens != 3483 || *u.Requests != 1 {
+	if *u.ReasoningTokens != 30 || *u.OutputTokens != 3483 || *u.Requests != 1 {
 		t.Fatal(u)
 	}
 	writeLog(t, path, counter(now.Add(time.Second))+counter(now.Add(2*time.Second)))

@@ -39,7 +39,7 @@ func TestOmittedAppReadings(t *testing.T) {
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
 	waitForText(t, tt, "Terminal")
-	if err := tt.Click("系统实时"); err != nil {
+	if err := tt.Click("CPU"); err != nil {
 		t.Fatal(err)
 	}
 	if !tt.HasText("OnlyCPU") || !tt.HasText("24.0%") || tt.HasText("Missing") || tt.HasText("73.0%") || !tt.HasText("—") {

@@ -224,6 +224,5 @@ func (c *checkpoint) agyUsage(data []byte, idx int64, times map[int64]time.Time,
 	}
 	u := c.usage("agy", "google", string(protoBytes(gen, 19)), id, at, t)
 	u.Requests = new(int64(1))
-	estimate(&u, 0, 0)
 	return &u
 }

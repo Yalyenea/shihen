@@ -10,9 +10,8 @@ import (
 )
 
 const (
-	maxGap     = 5 * time.Second
-	idleAfter  = 5 * time.Minute
-	recentSpan = 120 * time.Second
+	maxGap    = 5 * time.Second
+	idleAfter = 5 * time.Minute
 )
 
 // Only the engine loop mutates this state. A session keeps its ID across flushes.
@@ -90,9 +89,10 @@ func (a *aggregate) ingest(source string, ev domain.Event) {
 		p = recordedPoint(p, cfg.SystemOmit)
 		points := a.batch.System
 		if n := len(points); n > 0 && points[n-1].AtMS/60000 == p.AtMS/60000 {
-			if points[n-1].AtMS <= p.AtMS {
-				points[n-1] = p
-			}
+			minute := points[n-1].Summary()
+			minute.Add(p)
+			p.Samples = &minute
+			points[n-1] = p
 		} else {
 			a.batch.System = append(points, p)
 		}
@@ -132,6 +132,7 @@ func recordedPoint(p domain.SystemPoint, omit domain.ResourceMask) domain.System
 	}
 	if omit&domain.Memory != 0 {
 		p.MemUsed, p.MemTotal, p.MemApp, p.MemWired, p.MemCompressed, p.MemCached, p.MemPressure = nil, nil, nil, nil, nil, nil, nil
+		p.MemStallPct = nil
 		p.SwapUsed, p.SwapTotal = nil, nil
 	}
 	if omit&domain.Disk != 0 {
@@ -150,7 +151,7 @@ func recordedPoint(p domain.SystemPoint, omit domain.ResourceMask) domain.System
 }
 
 func (a *aggregate) trimRecent(now int64) {
-	cutoff := now - recentSpan.Milliseconds()
+	cutoff := now - domain.RecentSpan.Milliseconds()
 	for len(a.Recent) > 0 && a.Recent[0].AtMS <= cutoff {
 		a.Recent = a.Recent[1:]
 	}

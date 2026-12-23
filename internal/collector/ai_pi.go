@@ -2,7 +2,6 @@ package collector
 
 import (
 	"encoding/json"
-	"math"
 	"time"
 
 	"shihen/internal/domain"
@@ -18,10 +17,6 @@ func (c *checkpoint) pi(line []byte, from time.Time) *domain.Usage {
 			Usage                                         *struct {
 				Input, Output, CacheRead, CacheWrite int64
 				Reasoning                            *int64
-				Cost                                 struct {
-					Total             float64
-					TotalFromProvider bool
-				}
 			}
 		}
 	}
@@ -57,15 +52,6 @@ func (c *checkpoint) pi(line []byte, from time.Time) *domain.Usage {
 	}
 	if v.CacheWrite > 0 {
 		u.CacheWriteTokens = new(v.CacheWrite)
-	}
-	if v.Cost.Total > 0 && v.Cost.Total < 1e9 {
-		u.CostUSDMicros = new(int64(math.Round(v.Cost.Total * 1e6)))
-		u.CostKind = new("estimated")
-		if v.Cost.TotalFromProvider {
-			u.CostKind = new("reported")
-		}
-	} else {
-		estimate(&u, v.CacheWrite, 0)
 	}
 	return &u
 }

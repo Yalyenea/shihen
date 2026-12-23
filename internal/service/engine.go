@@ -174,6 +174,15 @@ func (e *Engine) Stats(ctx context.Context) (domain.DBStats, error) {
 	return st, err
 }
 
+func (e *Engine) CountBefore(ctx context.Context, beforeMS int64) (int64, error) {
+	var rows int64
+	var err error
+	if opErr := e.runOp(ctx, func(r *runner) { rows, err = r.store.CountBefore(ctx, beforeMS) }); opErr != nil {
+		return 0, opErr
+	}
+	return rows, err
+}
+
 func (e *Engine) Clear(ctx context.Context, scope string) error {
 	var err error
 	if opErr := e.runOp(ctx, func(r *runner) {
@@ -181,7 +190,8 @@ func (e *Engine) Clear(ctx context.Context, scope string) error {
 			err = clearErr
 			return
 		}
-		r.clearMemory(scope)
+		r.clearMemory(strings.ToLower(strings.TrimSpace(scope)))
+		r.History = nil
 		r.refresh(ctx)
 		r.publish()
 	}); opErr != nil {
@@ -191,18 +201,16 @@ func (e *Engine) Clear(ctx context.Context, scope string) error {
 }
 
 func (e *Engine) Export(ctx context.Context, w domain.Window, format, path string) error {
-	var err error
-	if opErr := e.runOp(ctx, func(r *runner) {
-		if w.ToMS <= w.FromMS {
-			w = window(time.Now(), r.Selected, r.CustomFromMS, r.CustomToMS)
-		} else if w.Location == nil {
-			w.Location = time.Local
-		}
-		err = r.store.Export(ctx, w, format, path)
-	}); opErr != nil {
-		return opErr
+	if w.ToMS <= w.FromMS {
+		e.mu.Lock()
+		w = domain.ResolveWindow(time.Now(), e.selected, e.customFromMS, e.customToMS)
+		e.mu.Unlock()
+	} else if w.Location == nil {
+		w.Location = time.Local
 	}
-	return err
+	// Only the database read needs to serialize with writes. File encoding
+	// and filesystem latency must not stall the collectors or the UI.
+	return e.store.Export(ctx, w, format, path)
 }
 
 func (e *Engine) Start(parent context.Context) error {
@@ -291,13 +299,6 @@ type runner struct {
 	dirty      bool
 }
 
-func cutoffFor(now time.Time, retentionDays int) int64 {
-	if retentionDays <= 0 {
-		return 0
-	}
-	return dayStart(now).AddDate(0, 0, -(retentionDays - 1)).UnixMilli()
-}
-
 func (r *runner) initialize(ctx context.Context) error {
 	r.mu.Lock()
 	r.KeyboardEnabled = r.keyboard
@@ -307,7 +308,7 @@ func (r *runner) initialize(ctx context.Context) error {
 
 	now := time.Now()
 	r.dayStartMS = dayStart(now).UnixMilli()
-	r.cutoff = cutoffFor(now, r.RetentionDays)
+	r.cutoff = domain.RetentionCutoff(now, r.RetentionDays)
 	if r.cutoff > 0 {
 		if err := r.store.Prune(ctx, r.cutoff); err != nil {
 			return fmt.Errorf("prune: %w", err)
@@ -397,6 +398,15 @@ func (r *runner) startAI(ctx context.Context, c domain.Collector) {
 	r.launch(child, c)
 }
 
+func (r *runner) prune(ctx context.Context, cutoff int64) bool {
+	if err := r.store.Prune(ctx, cutoff); err != nil {
+		r.report(domain.Status{Source: "storage", Capability: "prune", State: domain.Error, Detail: "prune_failed"})
+		return false
+	}
+	r.Status = slices.DeleteFunc(r.Status, func(s domain.Status) bool { return s.Source == "storage" && s.Capability == "prune" })
+	return true
+}
+
 func (r *runner) controls(ctx context.Context) {
 	r.mu.Lock()
 	selected, cFrom, cTo, keys := r.selected, r.customFromMS, r.customToMS, r.keyboard
@@ -422,14 +432,22 @@ func (r *runner) controls(ctx context.Context) {
 	r.recording = history
 	r.IdleMinutes = idleMin
 	if retDays != r.RetentionDays {
-		prev := r.RetentionDays
-		r.RetentionDays = retDays
-		r.cutoff = cutoffFor(time.Now(), retDays)
-		if retDays > 0 && (prev == 0 || retDays < prev) {
-			if err := r.store.Prune(ctx, r.cutoff); err != nil {
-				r.report(domain.Status{Source: "storage", Capability: "prune", State: domain.Error, Detail: "prune_failed"})
+		cutoff := domain.RetentionCutoff(time.Now(), retDays)
+		// Publish only applied settings: the host persists the retention
+		// period from the snapshot, including after a failed change.
+		if cutoff > r.cutoff && !r.prune(ctx, cutoff) {
+			r.mu.Lock()
+			if r.retentionDays == retDays {
+				r.retentionDays = r.RetentionDays
 			}
-			r.refresh(ctx)
+			r.mu.Unlock()
+		} else {
+			if cutoff > r.cutoff {
+				r.History = nil
+				r.refresh(ctx)
+			}
+			r.RetentionDays = retDays
+			r.cutoff = cutoff
 		}
 	}
 	for id, c := range r.byID {
@@ -560,9 +578,17 @@ func (r *runner) run(ctx context.Context) error {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	next := time.Now().Add(flushInterval)
+	var retry time.Time
+	failures := 0
 	for {
 		periodic := false
 		push := false
+		// Backpressure keeps an outage from queuing unlimited pages in RAM.
+		// The failed batch stays intact until its transaction commits.
+		events := r.events
+		if !retry.IsZero() {
+			events = nil
+		}
 		select {
 		case <-ctx.Done():
 			return r.drain()
@@ -571,11 +597,11 @@ func (r *runner) run(ctx context.Context) error {
 		case <-r.changed:
 			r.controls(ctx)
 			push = true
-		case m := <-r.events:
+		case m := <-events:
 			r.accept(m)
 		case now := <-tick.C:
 			push = true
-			if r.LastCommitMS == 0 && now.After(r.last) {
+			if retry.IsZero() && r.LastCommitMS == 0 && now.After(r.last) {
 				// Include the first still-open session before the next app poll.
 				r.extend(now)
 			}
@@ -609,13 +635,9 @@ func (r *runner) run(ctx context.Context) error {
 			if todayMS != r.dayStartMS {
 				r.dayStartMS = todayMS
 				if r.RetentionDays > 0 {
-					cutoff := cutoffFor(now, r.RetentionDays)
-					if cutoff != r.cutoff {
-						if err := r.store.Prune(ctx, cutoff); err != nil {
-							r.report(domain.Status{Source: "storage", Capability: "prune", State: domain.Error, Detail: "prune_failed"})
-						} else {
-							r.cutoff = cutoff
-						}
+					cutoff := domain.RetentionCutoff(now, r.RetentionDays)
+					if cutoff != r.cutoff && r.prune(ctx, cutoff) {
+						r.cutoff = cutoff
 					}
 				}
 				r.dirty = true
@@ -625,12 +647,22 @@ func (r *runner) run(ctx context.Context) error {
 				periodic = true
 			}
 		}
-		if periodic || len(r.batch.AI.Usage) >= 256 {
+		if !retry.IsZero() {
+			periodic = !time.Now().Before(retry)
+		}
+		if periodic || (retry.IsZero() && len(r.batch.AI.Usage) >= 256) {
 			first := r.LastCommitMS == 0
 			if err := r.commit(); err != nil {
 				r.report(domain.Status{Source: "storage", Capability: "write", State: domain.Error, Detail: "commit_failed"})
+				retry = time.Now().Add(restartBackoffs[min(failures, len(restartBackoffs)-1)])
+				failures++
 				r.publish()
-				return err
+				continue
+			}
+			if failures > 0 {
+				r.Status = slices.DeleteFunc(r.Status, func(s domain.Status) bool { return s.Source == "storage" && s.Capability == "write" })
+				failures = 0
+				retry = time.Time{}
 			}
 			if periodic || first {
 				next = time.Now().Add(flushInterval)
@@ -664,6 +696,11 @@ func (r *runner) commit() error {
 	if !r.pending() {
 		return nil
 	}
+	if r.cutoff > 0 {
+		// The retention period may have shortened while this batch was queued.
+		r.batch.AI.Usage = slices.DeleteFunc(r.batch.AI.Usage, func(u domain.Usage) bool { return u.AtMS < r.cutoff })
+		r.batch.AI.Quotas = slices.DeleteFunc(r.batch.AI.Quotas, func(q domain.Quota) bool { return q.AtMS < r.cutoff })
+	}
 	if err := r.store.Write(r.ioCtx, r.batch); err != nil {
 		return fmt.Errorf("commit telemetry: %w", err)
 	}
@@ -674,7 +711,7 @@ func (r *runner) commit() error {
 }
 
 func (r *runner) read(ctx context.Context) error {
-	h, err := r.store.Read(ctx, window(time.Now(), r.Selected, r.CustomFromMS, r.CustomToMS))
+	h, err := r.store.Read(ctx, domain.ResolveWindow(time.Now(), r.Selected, r.CustomFromMS, r.CustomToMS))
 	if err != nil {
 		return fmt.Errorf("read dashboard: %w", err)
 	}

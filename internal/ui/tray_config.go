@@ -220,6 +220,9 @@ func FormatTrayTitleWithConfig(snap *domain.Snapshot, cfg TrayConfig) string {
 // in a tooltip small enough for the Windows notification area.
 func DesktopTrayText(appName string, snap *domain.Snapshot, cfg TrayConfig) (string, string) {
 	title := FormatTrayTitleWithConfig(snap, cfg)
+	if msg := writeWarning(snap); msg != "" {
+		return title, appName + "\n" + msg
+	}
 	if title == "" {
 		return "", appName
 	}
