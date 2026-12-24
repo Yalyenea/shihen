@@ -34,13 +34,15 @@ func (s *store) Stats(ctx context.Context) (domain.DBStats, error) {
   (SELECT count(*) FROM key_stats),
   (SELECT count(*) FROM sys_metrics),
   (SELECT count(*) FROM app_sys_metrics),
-  (SELECT count(*) FROM ai_usage),
+  (SELECT count(*) FROM ai_usage)+(SELECT count(*) FROM api_samples)+(SELECT count(*) FROM api_days),
   (SELECT min(ts) FROM (
     SELECT min(start_ms) AS ts FROM app_usage
     UNION ALL SELECT min(minute_ms) FROM key_stats
     UNION ALL SELECT min(minute_ms) FROM sys_metrics
     UNION ALL SELECT min(minute_ms) FROM app_sys_metrics
     UNION ALL SELECT min(at_ms) FROM ai_usage
+    UNION ALL SELECT min(at_ms) FROM api_samples
+    UNION ALL SELECT min(start_ms) FROM api_days
   ) WHERE ts IS NOT NULL),
   (SELECT max(ts) FROM (
     SELECT max(end_ms) AS ts FROM app_usage
@@ -48,6 +50,8 @@ func (s *store) Stats(ctx context.Context) (domain.DBStats, error) {
     UNION ALL SELECT max(minute_ms) FROM sys_metrics
     UNION ALL SELECT max(minute_ms) FROM app_sys_metrics
     UNION ALL SELECT max(at_ms) FROM ai_usage
+    UNION ALL SELECT max(at_ms) FROM api_samples
+    UNION ALL SELECT max(start_ms) FROM api_days
   ) WHERE ts IS NOT NULL)`)
 	if err != nil {
 		return domain.DBStats{}, fmt.Errorf("db stats: %w", err)
@@ -73,6 +77,7 @@ func (s *store) Clear(ctx context.Context, scope string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.hours = nil
+	s.days = nil
 	var queries []string
 	scope = strings.ToLower(strings.TrimSpace(scope))
 	switch scope {
@@ -103,6 +108,7 @@ func (s *store) Clear(ctx context.Context, scope string) error {
 		stmts[i] = sqlite.Statement{SQL: q}
 	}
 	if scope == "ai" || scope == "all" {
+		stmts = append(stmts, sqlite.Statement{SQL: "DELETE FROM api_days"}, sqlite.Statement{SQL: "DELETE FROM api_samples"})
 		// Session logs outlive Shihen's database. Persist the boundary atomically
 		// with the deletion so a restart or a queued page cannot restore usage.
 		stmts = append(stmts, sqlite.Statement{SQL: "UPDATE ai_history SET cleared_ms = ?", Args: []any{time.Now().UnixMilli()}})
@@ -111,7 +117,9 @@ func (s *store) Clear(ctx context.Context, scope string) error {
 		return fmt.Errorf("clear %s: %w", scope, err)
 	}
 	if s.file {
-		return compact(ctx, s.db)
+		if err := compact(ctx, s.db); err != nil {
+			return fmt.Errorf("%w: %w", domain.ErrClearCompact, err)
+		}
 	}
 	return nil
 }
@@ -163,13 +171,13 @@ func (s *store) Export(ctx context.Context, w domain.Window, format, path string
 // One row per aggregate. Column names carry the units, and an empty field
 // distinguishes an unobserved metric from a recorded zero.
 func writeCSV(cw *csv.Writer, h *domain.History) error {
-	columns := []string{"section", "timestamp_ms", "name", "detail", "active_ms", "focus_ms", "sessions", "switches", "unfiltered_ms", "idle_ms", "cpu_ms", "gpu_ms", "memory_bytes", "download_bytes", "upload_bytes", "read_bytes", "write_bytes", "requests", "input_tokens", "cached_tokens", "cache_write_tokens", "output_tokens", "reasoning_tokens", "keys", "cpu_percent"}
+	columns := []string{"section", "timestamp_ms", "name", "detail", "active_ms", "focus_ms", "sessions", "switches", "unfiltered_ms", "idle_ms", "cpu_ms", "gpu_ms", "memory_bytes", "download_bytes", "upload_bytes", "read_bytes", "write_bytes", "requests", "input_tokens", "cached_tokens", "cache_write_tokens", "output_tokens", "reasoning_tokens", "keys", "cpu_percent", "estimated_usd_micros"}
 	if err := cw.Write(columns); err != nil {
 		return err
 	}
 	n := func(v int64) string { return strconv.FormatInt(v, 10) }
 	row := func(section, ts, name, detail string, fields map[string]string) error {
-		record := []string{section, ts, name, detail}
+		record := []string{section, ts, csvText(name), csvText(detail)}
 		for _, col := range columns[4:] {
 			record = append(record, fields[col])
 		}
@@ -199,7 +207,8 @@ func writeCSV(cw *csv.Writer, h *domain.History) error {
 	}
 	for _, a := range h.AI {
 		if err := row("ai", "", a.Agent, a.Model, map[string]string{
-			"input_tokens": fmtOptInt64(a.InputTokens), "cached_tokens": fmtOptInt64(a.CachedTokens), "cache_write_tokens": fmtOptInt64(a.CacheWriteTokens),
+			"estimated_usd_micros": fmtOptInt64(a.EstimatedUSDMicros),
+			"input_tokens":         fmtOptInt64(a.InputTokens), "cached_tokens": fmtOptInt64(a.CachedTokens), "cache_write_tokens": fmtOptInt64(a.CacheWriteTokens),
 			"output_tokens": fmtOptInt64(a.OutputTokens), "reasoning_tokens": fmtOptInt64(a.ReasoningTokens), "requests": fmtOptInt64(a.Requests), "sessions": fmtOptInt64(a.Sessions),
 		}); err != nil {
 			return err
@@ -237,6 +246,13 @@ func writeCSV(cw *csv.Writer, h *domain.History) error {
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+func csvText(s string) string {
+	if t := strings.TrimLeft(s, " "); t != "" && strings.ContainsAny(t[:1], "=+-@\t\r\n") {
+		return "'" + s
+	}
+	return s
 }
 
 func fmtOptInt64(p *int64) string {

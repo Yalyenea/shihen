@@ -165,7 +165,20 @@ var (
 	)
 )
 
+func chevronIcon(path string) *ui.SVG {
+	return ui.MustParseSVG([]byte(`<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="` + path + `"/></svg>`))
+}
+
 var (
+	icoCalendar     = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3.5" width="12" height="10.75" rx="2"/><path d="M5 1.75v3M11 1.75v3M2 7h12"/></svg>`))
+	icoFilter       = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.75 4h12.5M4 8h8M6.5 12h3"/></svg>`))
+	stPickerIcon    = s.Of(s.Width(14), s.Height(14), s.NoShrink(true), s.AlignSelf(s.Center))
+	icoChevronDown  = chevronIcon("M2 4L6 8L10 4")
+	icoChevronUp    = chevronIcon("M2 8L6 4L10 8")
+	icoChevronLeft  = chevronIcon("M8 2L4 6L8 10")
+	icoChevronRight = chevronIcon("M4 2L8 6L4 10")
+	stChevron       = s.Of(s.Width(12), s.Height(12), s.NoShrink(true), s.AlignSelf(s.Center))
+
 	icoSidebar  = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M5.75 2.75v10.5"/></svg>`))
 	icoOverview = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/></svg>`))
 	icoApps     = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.8"/><path d="M2 6h12"/></svg>`))
@@ -293,6 +306,14 @@ func makeThemes() (*ui.Theme, *ui.Theme) {
 	dark.Spacing = 4
 	dark.FontSize = 13
 	return &light, &dark
+}
+
+func pageTabs(active *ui.Signal[bool], first, second string) {
+	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+		for _, tab := range []choice[bool]{{false, first}, {true, second}} {
+			ui.Text(tab.label).Style(stRangeTab, s.When(func() bool { return active.Get() == tab.value }, stRangeTabActive)).Label(tab.label).OnClick(func() { active.Set(tab.value) })
+		}
+	})
 }
 
 func sectionHeader(title string, right func()) {
@@ -487,8 +508,26 @@ func friendlyAgent(agent, source string) string {
 		return "Qoder"
 	case a == "agy" || source == "ai:agy":
 		return "agy"
-	case a == "gemini" || strings.Contains(source, "gemini"):
+	case a == "devin" || source == "ai:devin":
+		return "Devin"
+	case a == "gemini":
 		return "Gemini"
+	case a == "copilot":
+		return "Copilot CLI"
+	case a == "kimi":
+		return "Kimi Code"
+	case a == "hermes":
+		return "Hermes"
+	case a == "omp":
+		return "Oh My Pi"
+	case a == "qwen":
+		return "Qwen Code"
+	case a == "kilo":
+		return "Kilo Code"
+	case a == "amp":
+		return "Amp"
+	case a == "cline":
+		return "Cline"
 	case agent != "":
 		return agent
 	default:

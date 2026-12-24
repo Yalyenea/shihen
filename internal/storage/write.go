@@ -18,6 +18,18 @@ func value[T any](p *T) any {
 func (s *store) Write(ctx context.Context, b domain.Batch) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(b.AI.ReplacedCodexIDs) > 0 {
+		s.days = nil
+	}
+	for _, a := range b.Sessions {
+		s.invalidateDays(a.StartMS)
+	}
+	for _, k := range b.Keys {
+		s.invalidateDays(k.MinuteMS)
+	}
+	for _, u := range b.AI.Usage {
+		s.invalidateDays(u.AtMS)
+	}
 	if len(s.hours) > 0 {
 		end := s.hours[len(s.hours)-1].EndMS
 		if len(b.AI.ReplacedCodexIDs) > 0 ||
@@ -51,7 +63,7 @@ func (s *store) Write(ctx context.Context, b domain.Batch) error {
 				return err
 			}
 		}
-		return writeAI(tx, b.AI)
+		return s.writeAI(tx, b.AI)
 	})
 }
 
@@ -128,7 +140,7 @@ func writeAppResource(tx *sqlite.Tx, r domain.AppResourceMinute) error {
 	return err
 }
 
-func writeAI(tx *sqlite.Tx, page domain.AIPage) error {
+func (s *store) writeAI(tx *sqlite.Tx, page domain.AIPage) error {
 	var cleared int64
 	if len(page.Usage)+len(page.Quotas) > 0 {
 		rows, err := tx.Query("SELECT cleared_ms FROM ai_history WHERE id=1")
@@ -146,16 +158,30 @@ func writeAI(tx *sqlite.Tx, page domain.AIPage) error {
 		if cleared > 0 && u.AtMS <= cleared {
 			continue
 		}
+		// An event replacement can move a usage record out of a cached interval.
+		if len(s.days) > 0 || len(s.hours) > 0 {
+			rows, err := tx.Query(`SELECT at_ms FROM ai_usage WHERE source=?1 AND event_id=CASE WHEN length(?2)=64 AND lower(hex(unhex(?2)))=?2 THEN unhex(?2) ELSE ?2 END`, u.Source, u.EventID)
+			if err != nil {
+				return err
+			}
+			if len(rows.Values) > 0 {
+				old := rows.Values[0][0].(int64)
+				s.invalidateDays(old)
+				if len(s.hours) > 0 && old < s.hours[len(s.hours)-1].EndMS {
+					s.hours = nil
+				}
+			}
+		}
 		if _, err := tx.Execute(`INSERT INTO ai_series(provider,account,agent,model,session_hash)
  VALUES(?,?,?,?,coalesce(?,'')) ON CONFLICT DO NOTHING`, u.Provider, u.Account, u.Agent, u.Model, value(u.SessionHash)); err != nil {
 			return err
 		}
 		_, err := tx.Execute(`INSERT OR REPLACE INTO ai_usage(source,event_id,at_ms,series,
- input_tokens,output_tokens,cached_tokens,requests,reasoning_tokens,cache_write_tokens)
+ input_tokens,output_tokens,cached_tokens,requests,reasoning_tokens,cache_write_tokens,estimated_usd_micros)
  VALUES(?1,CASE WHEN length(?2)=64 AND lower(hex(unhex(?2)))=?2 THEN unhex(?2) ELSE ?2 END,?3,
  (SELECT id FROM ai_series WHERE provider=?4 AND account=?5 AND agent=?6 AND model=?7 AND session_hash=coalesce(?8,'')),
- ?9,?10,?11,?12,?13,?14)`, u.Source, u.EventID, u.AtMS, u.Provider, u.Account, u.Agent, u.Model,
-			value(u.SessionHash), value(u.InputTokens), value(u.OutputTokens), value(u.CachedTokens), value(u.Requests), value(u.ReasoningTokens), value(u.CacheWriteTokens))
+ ?9,?10,?11,?12,?13,?14,?15)`, u.Source, u.EventID, u.AtMS, u.Provider, u.Account, u.Agent, u.Model,
+			value(u.SessionHash), value(u.InputTokens), value(u.OutputTokens), value(u.CachedTokens), value(u.Requests), value(u.ReasoningTokens), value(u.CacheWriteTokens), value(u.EstimatedUSDMicros))
 		if err != nil {
 			return err
 		}

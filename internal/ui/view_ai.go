@@ -22,6 +22,7 @@ type aiAggregate struct {
 	input, cached, writes, output, reasoning int64
 	requests, sessions                       int64
 	counted, partialRequests                 bool
+	estimate                                 *int64
 }
 
 func number[T int64 | float64](p *T) T {
@@ -48,6 +49,9 @@ func summarizeAI(h *domain.History, agent string) aiAggregate {
 			continue
 		}
 		a.rows = append(a.rows, r)
+		if r.EstimatedUSDMicros != nil {
+			a.estimate = new(number(a.estimate) + *r.EstimatedUSDMicros)
+		}
 		a.input += number(r.InputTokens)
 		a.cached += number(r.CachedTokens)
 		a.writes += number(r.CacheWriteTokens)
@@ -73,11 +77,32 @@ func (a aiAggregate) volume() string {
 }
 
 func viewAI(st *appState) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
+		pageTabs(st.showAccounts, locales.AiUsageTab(), locales.AiAccountsTab())
+		ui.Show(st.showAccounts, func() { viewAccounts(st) }, func() { viewAgentUsage(st) })
+	})
+}
+
+func viewAgentUsage(st *appState) {
 	sortCol, desc := ui.NewSignal("tokens"), ui.NewSignal(true)
 	ui.Column().Style(s.Width(s.Fill), s.Gap(22)).Children(func() {
+		if st.host.SetAI != nil && len(st.host.AIAgents) > 0 && len(st.aiSettings.EnabledAgents) == 0 {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text(locales.AiNoneSelected()).Style(stMuted, s.Grow(1), s.MinWidth(0))
+				ui.Text(locales.AiChooseAgents()).Style(stInlineLink, s.TextColor(colAccent)).OnClick(func() {
+					st.revealAgents = true
+					st.page.Set(PageSettings)
+				})
+			})
+		}
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 			ui.Dynamic(func() {
 				ids := map[string]bool{}
+				for _, day := range st.activityDays.Get() {
+					for agent := range day.TokensByAgent {
+						ids[agent] = true
+					}
+				}
 				active := st.aiAgent.Get()
 				if active != "all" {
 					ids[active] = true
@@ -101,21 +126,60 @@ func viewAI(st *appState) {
 					}
 				})
 			})
-			rangePicker(st)
+			rangePicker(st.rangeState)
 		})
+		ui.Dynamic(func() {
+			id := st.aiAgent.Get()
+			if id == "all" {
+				return
+			}
+			var linked []domain.AccountView
+			for _, v := range st.accountViews.Get() {
+				if slices.Contains(strings.Fields(v.LocalAgents), id) {
+					linked = append(linked, v)
+				}
+			}
+			if len(linked) == 0 {
+				return
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Text(locales.AcctLinkedAccounts()).Style(stMicroLabel)
+				for _, v := range linked {
+					ui.Text(v.Name).Style(stInlineLink, s.TextColor(colAccent)).OnClick(func() { st.revealAccountID = v.ID; st.showAccounts.Set(true) })
+				}
+			})
+		})
+		summary := ui.NewMemo(func() *aiAggregate {
+			snap := st.historyFrame.Get()
+			if snap == nil || snap.History == nil {
+				return nil
+			}
+			a := summarizeAI(snap.History, st.aiAgent.Get())
+			return &a
+		})
+		ui.Dynamic(func() {
+			a := summary.Get()
+			if a == nil {
+				return
+			}
+			if len(a.rows) > 0 {
+				aiMetrics(*a)
+				if a.estimate != nil {
+					ui.Text(locales.AiEstimate() + " · " + billMoney(a.estimate, "USD")).Style(stMuted).Tooltip(locales.AiEstimateHint())
+				}
+			}
+			if len(a.quotas) > 0 {
+				quotaRings(a.quotas)
+			}
+		})
+		detailActivity(st, domain.AIMonitor, locales.ActivityTokens())
 		ui.Dynamic(func() {
 			snap := st.historyFrame.Get()
 			if snap == nil || snap.History == nil {
 				return
 			}
 			agent := st.aiAgent.Get()
-			a := summarizeAI(snap.History, agent)
-			if len(a.rows) > 0 {
-				aiMetrics(a)
-			}
-			if len(a.quotas) > 0 {
-				quotaRings(a.quotas)
-			}
+			a := summary.Get()
 			if len(a.rows) == 0 {
 				if agent == "all" {
 					ui.Text(locales.NoAIForPeriod()).Style(stMuted)
@@ -124,7 +188,7 @@ func viewAI(st *appState) {
 				}
 				return
 			}
-			aiTrend(st, snap.History, agent, a)
+			aiTrend(st, snap.History, agent, *a)
 			ui.Dynamic(func() { aiModels(a.rows, sortCol, desc) })
 		})
 	})
@@ -261,7 +325,14 @@ func aiModels(src []domain.AITotal, col *ui.Signal[string], desc *ui.Signal[bool
 		for _, r := range rows {
 			ui.Box().Style(cols, s.Align(s.Center)).Children(func() {
 				ui.Text(friendlyAgent(r.Agent, r.Source)).Style(stMuted, s.SingleLine(true))
-				ui.Text(r.Model).Style(stBody, s.SingleLine(true)).Tooltip(r.Model)
+				modelTip := r.Model
+				if r.Provider != "" && r.Provider != "unknown" {
+					modelTip = r.Provider + " · " + r.Model
+				}
+				if r.EstimatedUSDMicros != nil {
+					modelTip += " · " + locales.AiEstimate() + " " + billMoney(r.EstimatedUSDMicros, "USD")
+				}
+				ui.Text(r.Model).Style(stBody, s.SingleLine(true)).Tooltip(modelTip)
 				cell := func(str string) { ui.Text(str).Style(stNumMuted, s.TextAlign(s.End)) }
 				count := func(p *int64) {
 					if p == nil {

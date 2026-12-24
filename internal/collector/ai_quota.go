@@ -30,10 +30,6 @@ func (s *scanner) pollUsage(ctx context.Context, interval time.Duration, emit fu
 		return poll(ctx, interval, scan)
 	}
 	home := filepath.Dir(s.home)
-	path := findCLI(home, cli)
-	if path == "" {
-		return poll(ctx, interval, scan)
-	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	replies := make(chan quotaReply, 1)
@@ -70,6 +66,10 @@ func (s *scanner) pollUsage(ctx context.Context, interval time.Duration, emit fu
 		}
 		if time.Now().After(next) {
 			next = time.Now().Add(refresh)
+			path := findCLI(home, cli)
+			if path == "" {
+				return scan()
+			}
 			go func() {
 				child, stop := context.WithTimeout(ctx, 50*time.Second)
 				defer stop()
@@ -148,7 +148,7 @@ func (s *scanner) readQuota(ctx context.Context, path, home string) quotaReply {
 		if err != nil {
 			return quotaReply{}
 		}
-		data, err := quotaCommand(ctx, path, home, "--no-session-persistence", "--strict-mcp-config", "--tools", "", "--verbose", "--output-format", "json", "-p", "/usage")
+		data, err := quotaCommand(ctx, path, home, "--settings", `{"disableAllHooks":true}`, "--no-session-persistence", "--strict-mcp-config", "--tools", "", "--verbose", "--output-format", "json", "-p", "/usage")
 		if err == nil {
 			return quotaReply{quotas: c.claudeQuotas(data, auth.Email, time.Now())}
 		}
@@ -203,23 +203,30 @@ func (c *checkpoint) agyQuotas(data []byte, user string, at time.Time) []domain.
 // Use the CLI's own signed-in identity. Only daemon control frames are sent:
 // Qoder can treat a slash command in print mode as a model prompt.
 func (c *checkpoint) qoderQuota(ctx context.Context, path, home, agent string) []domain.Quota {
-	cmd := newQuotaCommand(ctx, path, home, "--sdk")
-	in, err := cmd.StdinPipe()
+	child, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := newQuotaCommand(child, path, home, "--sdk")
+	reader, in, err := os.Pipe()
 	if err != nil {
 		return nil
 	}
+	defer in.Close()
+	cmd.Stdin = reader
 	out, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
+		_ = reader.Close()
 		return nil
 	}
-	defer cmd.Wait()
-	defer in.Close()
-	return c.qoderFrames(in, io.LimitReader(out, 2<<20), agent)
+	_ = reader.Close()
+	result := c.qoderFrames(in, io.LimitReader(out, 2<<20), agent)
+	cancel()
+	_ = cmd.Wait()
+	return result
 }
 
 func (c *checkpoint) qoderFrames(in io.Writer, out io.Reader, agent string) []domain.Quota {
 	dec := json.NewDecoder(out)
-	var frame struct {
+	type controlFrame struct {
 		Type     string
 		Response struct {
 			ID       string `json:"request_id"`
@@ -236,7 +243,8 @@ func (c *checkpoint) qoderFrames(in io.Writer, out io.Reader, agent string) []do
 			}
 		}
 	}
-	for _, req := range []string{
+	var frame controlFrame
+	for i, req := range []string{
 		`{"type":"control_request","request_id":"init","request":{"subtype":"daemon.initialize","daemon_protocol_version":2,"sdk_version":"0.1.0","sdk_language":"go","capabilities":["multi_session_v2"],"auth":{"type":"qodercli"}}}`,
 		`{"type":"control_request","request_id":"quota","request":{"subtype":"daemon.get_usage_info"}}`,
 	} {
@@ -244,10 +252,11 @@ func (c *checkpoint) qoderFrames(in io.Writer, out io.Reader, agent string) []do
 			return nil
 		}
 		for {
+			frame = controlFrame{}
 			if dec.Decode(&frame) != nil {
 				return nil
 			}
-			if frame.Type == "control_response" {
+			if frame.Type == "control_response" && frame.Response.ID == [2]string{"init", "quota"}[i] {
 				break
 			}
 		}

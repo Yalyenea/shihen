@@ -11,6 +11,47 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// Store the choice, not a resolved window: relative presets keep rolling.
+type rangeSelection struct {
+	preset       domain.Range
+	fromMS, toMS int64
+}
+
+func (st *rangeState) selection() rangeSelection {
+	return rangeSelection{st.selectedRange.Peek(), st.customFromMS.Peek(), st.customToMS.Peek()}
+}
+
+func (st *windowState) setSeparateRanges(on bool) {
+	if !on {
+		st.pageRanges = nil
+		return
+	}
+	current := st.selection()
+	st.pageRanges = map[string]rangeSelection{
+		PageOverview: current, PageApps: current, PageAI: current, PageKeys: current, PageSystem: current,
+	}
+}
+
+func (st *windowState) switchPageRange(page, previous string) {
+	if st.pageRanges == nil || previous == "" {
+		return
+	}
+	current := st.selection()
+	// Settings uses its own export picker. Keep the last history range active there.
+	if previous != PageSettings {
+		st.pageRanges[previous] = current
+	}
+	next, ok := st.pageRanges[page]
+	if !ok || next == current {
+		return
+	}
+	if next.preset == domain.Custom {
+		st.selectCustom(next.fromMS, next.toMS)
+	} else {
+		st.selectPreset(next.preset)
+	}
+}
+
 type rangePreset struct {
 	Range domain.Range
 	Label string
@@ -26,8 +67,6 @@ func rangePresets() []rangePreset {
 		{Range: domain.Days90, Label: locales.DaysNinety()},
 	}
 }
-
-var icoChevronDown = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.25L8 9.75l3.5-3.5"/></svg>`))
 
 func localDayStart(t time.Time) time.Time {
 	lt := t.Local()
@@ -58,13 +97,13 @@ func thisMonthBounds(now time.Time) (int64, int64) {
 	return monthStart.UnixMilli(), today.AddDate(0, 0, 1).UnixMilli()
 }
 
-func isCustomBounds(st *appState, fromMS, toMS int64) bool {
+func isCustomBounds(st *rangeState, fromMS, toMS int64) bool {
 	return st.selectedRange.Get() == domain.Custom &&
 		st.customFromMS.Get() == fromMS &&
 		st.customToMS.Get() == toMS
 }
 
-func canStepForward(st *appState) bool {
+func canStepForward(st *rangeState) bool {
 	if st.selectedRange.Get() != domain.Custom {
 		return false
 	}
@@ -80,7 +119,7 @@ func isHourlyPeriod(from, to int64) bool {
 	return to-from == (24*time.Hour).Milliseconds() && localDayStart(time.UnixMilli(from)).UnixMilli() != from
 }
 
-func stepRange(st *appState, dir int) {
+func stepRange(st *rangeState, dir int) {
 	now := time.Now()
 	today := localDayStart(now)
 	tomorrow := today.AddDate(0, 0, 1)
@@ -144,12 +183,13 @@ func stepRange(st *appState, dir int) {
 	st.selectCustom(newStart.UnixMilli(), newEnd.UnixMilli())
 }
 
-// rangePicker renders compact ‹/› period-stepping controls beside a borderless dropdown trigger
+// rangePicker renders compact period-stepping controls beside a borderless dropdown trigger
 // with quick presets (including 昨天 and 本月) and a custom date-range calendar popover.
-func rangePicker(st *appState) {
+func rangePicker(st *rangeState) {
 	open := ui.NewSignal(false)
 	customMode := ui.NewSignal(false)
 	calRange := ui.NewSignal(ui.DateRange{})
+	invalid := ui.NewSignal(false)
 
 	var trigger ui.Element
 	ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
@@ -166,7 +206,7 @@ func rangePicker(st *appState) {
 			open.Set(false)
 			stepRange(st, -1)
 		}).Children(func() {
-			ui.Text("‹").Style(s.FontSize(14), s.FontWeight(s.Medium), s.NoWrap(true))
+			ui.Icon(icoChevronLeft).Style(stChevron)
 		})
 
 		trigger = ui.Row().Style(
@@ -185,8 +225,8 @@ func rangePicker(st *appState) {
 			}
 			open.Set(next)
 		}).Children(func() {
+			ui.Icon(icoCalendar).Style(stPickerIcon)
 			ui.Text(st.rangeLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.NoWrap(true))
-			ui.Icon(icoChevronDown).Style(s.Width(13), s.Height(13))
 		})
 
 		ui.Box().Style(
@@ -209,7 +249,7 @@ func rangePicker(st *appState) {
 			open.Set(false)
 			stepRange(st, 1)
 		}).Children(func() {
-			ui.Text("›").Style(s.FontSize(14), s.FontWeight(s.Medium), s.NoWrap(true))
+			ui.Icon(icoChevronRight).Style(stChevron)
 		})
 	})
 
@@ -226,7 +266,7 @@ func rangePicker(st *appState) {
 			// Custom date range calendar view.
 			ui.Column().Style(s.Padding(6), s.Gap(10)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.Text(locales.Back()).Style(
+					ui.Row().Label(locales.Back()).Style(s.Gap(3), s.Align(s.Center),
 						s.FontSize(12),
 						s.FontWeight(s.Medium),
 						s.TextColor(colMuted),
@@ -234,12 +274,16 @@ func rangePicker(st *appState) {
 						s.Radius(6),
 						s.Cursor(s.CursorPointer),
 						s.Hover(s.Background(colHover), s.TextColor(colInk)),
-					).OnClick(func() { customMode.Set(false) })
+					).OnClick(func() { customMode.Set(false) }).Children(func() {
+						ui.Icon(icoChevronLeft).Style(stChevron)
+						ui.Text(locales.Back())
+					})
 					ui.Spacer()
 					ui.Text(locales.CustomPeriod()).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(colInk))
 					ui.Spacer()
 				})
 
+				ui.Show(invalid, func() { ui.Text(locales.InvalidFuture()).Style(stMuted, s.TextColor(colRose)) })
 				ui.RangeCalendar(calRange).OnChoose(func(dr ui.DateRange) {
 					if dr.IsZero() {
 						return
@@ -247,6 +291,12 @@ func rangePicker(st *appState) {
 					loc := time.Local
 					start := time.Date(dr.Start.Year(), dr.Start.Month(), dr.Start.Day(), 0, 0, 0, 0, loc)
 					end := time.Date(dr.End.Year(), dr.End.Month(), dr.End.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1)
+					today := localDayStart(time.Now())
+					if start.After(today) || end.After(today.AddDate(0, 0, 1)) {
+						invalid.Set(true)
+						calRange.Set(ui.DateRange{Start: today, End: today})
+						return
+					}
 					st.selectCustom(start.UnixMilli(), end.UnixMilli())
 					open.Set(false)
 					customMode.Set(false)
@@ -341,10 +391,11 @@ func rangePicker(st *appState) {
 					if calRange.Peek().IsZero() {
 						calRange.Set(ui.DateRange{Start: now.AddDate(0, 0, -6), End: now})
 					}
+					invalid.Set(false)
 					customMode.Set(true)
 				}).Children(func() {
 					ui.Text(locales.More()).Style(s.FontSize(12), s.NoWrap(true), s.Grow(1))
-					ui.Text("›").Style(s.FontSize(13), s.TextColor(colSubtle))
+					ui.Icon(icoChevronRight).Style(stChevron, s.TextColor(colSubtle))
 				})
 			})
 		})

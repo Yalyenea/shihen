@@ -158,7 +158,7 @@ func (s *store) readSessions(ctx context.Context, h *domain.History) error {
 		h.Apps = append(h.Apps, *a)
 	}
 	slices.SortFunc(h.Apps, func(a, b domain.AppTotal) int {
-		return cmp.Or(cmp.Compare(b.ActiveMS, a.ActiveMS), cmp.Compare(b.UnfilteredMS, a.UnfilteredMS), cmp.Compare(a.AppID, b.AppID))
+		return cmp.Or(cmp.Compare(b.ActiveMS+b.UnfilteredMS, a.ActiveMS+a.UnfilteredMS), cmp.Compare(a.AppID, b.AppID))
 	})
 	return nil
 }
@@ -350,7 +350,7 @@ func (s *store) readAI(ctx context.Context, h *domain.History) error {
 	rows, err := s.db.Query(ctx, `SELECT source,provider,account,agent,model,
   sum(input_tokens),sum(output_tokens),sum(cached_tokens),sum(requests),
   nullif(count(DISTINCT nullif(session_hash,'')),0),
-  count(*) != count(requests),sum(reasoning_tokens),sum(cache_write_tokens)
+  count(*) != count(requests),sum(reasoning_tokens),sum(cache_write_tokens),sum(estimated_usd_micros)
   FROM ai_usage JOIN ai_series ON series=ai_series.id WHERE at_ms>=? AND at_ms<? GROUP BY 1,2,3,4,5 ORDER BY 1,2,3,4,5`, h.Window.FromMS, h.Window.ToMS)
 	if err != nil {
 		return err
@@ -361,7 +361,8 @@ func (s *store) readAI(ctx context.Context, h *domain.History) error {
 			InputTokens: optional[int64](r[5]), OutputTokens: optional[int64](r[6]), CachedTokens: optional[int64](r[7]),
 			Requests: optional[int64](r[8]), Sessions: optional[int64](r[9]),
 			CacheWriteTokens: optional[int64](r[12]), ReasoningTokens: optional[int64](r[11]),
-			PartialRequests: r[10].(int64) != 0,
+			EstimatedUSDMicros: optional[int64](r[13]),
+			PartialRequests:    r[10].(int64) != 0,
 		}
 		h.AI = append(h.AI, a)
 	}

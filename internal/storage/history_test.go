@@ -1,11 +1,13 @@
 package storage
 
 import (
+	"bytes"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,49 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 	"shihen/internal/domain"
 )
+
+func TestEstimatedUsage(t *testing.T) {
+	ctx := t.Context()
+	s := openTest(t, ":memory:")
+	usage := func(model, id string, micros *int64) domain.Usage {
+		return domain.Usage{AIGroup: domain.AIGroup{Source: "ai:pi", Agent: "pi", Model: model},
+			EventID: id, AtMS: 1, InputTokens: new(int64(100)), EstimatedUSDMicros: micros}
+	}
+	b := domain.Batch{AI: domain.AIPage{Usage: []domain.Usage{
+		usage("free", "a", new(int64(0))), usage("unknown", "b", nil),
+		usage("metered", "c", new(int64(650))), usage("metered", "d", new(int64(520))),
+	}}}
+	for range 2 {
+		if err := s.Write(ctx, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := s.Read(ctx, domain.Window{Location: time.UTC, ToMS: 60000})
+	if err != nil || len(h.AI) != 3 {
+		t.Fatal(err, h.AI)
+	}
+	var buf bytes.Buffer
+	if err := writeCSV(csv.NewWriter(&buf), &h); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := csv.NewReader(&buf).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	col := slices.Index(rows[0], "estimated_usd_micros")
+	if col < 0 {
+		t.Fatal(rows[0])
+	}
+	got := map[string]string{}
+	for _, row := range rows[1:] {
+		if row[0] == "ai" {
+			got[row[3]] = row[col]
+		}
+	}
+	if len(got) != 3 || got["free"] != "0" || got["unknown"] != "" || got["metered"] != "1170" {
+		t.Fatal(got)
+	}
+}
 
 func TestTokenOnlyMigrationAndClear(t *testing.T) {
 	ctx := t.Context()

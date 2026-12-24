@@ -110,7 +110,9 @@ type psEntry struct {
 func sampleOtherUserProcs(myUID int) map[int32]psEntry {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "/bin/ps", "-Aceo", "pid=,uid=,pcpu=,rss=,comm=").Output()
+	cmd := exec.CommandContext(ctx, "/bin/ps", "-Aceo", "pid=,uid=,pcpu=,rss=,comm=")
+	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
+	out, err := cmd.Output()
 	if err != nil {
 		return nil
 	}
@@ -168,6 +170,7 @@ func parsePSLine(line string) (pid int32, uid int, pcpu float64, rssKB int64, co
 }
 
 type pidState struct {
+	identity     string
 	startAbstime uint64
 	appID        string
 	appName      string
@@ -288,27 +291,26 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 		}
 
 		prev, hadPrev := s.pids[pid]
-		sameProc := hadPrev && prev.hasRusage == okRu && (!okRu || prev.startAbstime == ru.ProcStartAbstime)
+		name := rp.comm
+		if name == "" {
+			name = g.name
+		}
+		if name == "" {
+			name = n.name
+		}
+		sameProc := hadPrev && prev.hasRusage == okRu && ((okRu && prev.startAbstime == ru.ProcStartAbstime) || (!okRu && name != "" && prev.identity == name))
 
 		var appID, appName string
 		if sameProc && prev.appID != "" {
 			appID, appName = prev.appID, prev.appName
 		} else {
-			name := rp.comm
-			if name == "" {
-				if g.name != "" {
-					name = g.name
-				} else {
-					name = n.name
-				}
-			}
 			appID, appName = resolveAppIdentity(pid, name)
 		}
 		if appID == "" {
 			continue
 		}
 
-		st := pidState{appID: appID, appName: appName}
+		st := pidState{identity: name, appID: appID, appName: appName}
 		app := getApp(appID, appName)
 		app.Procs++
 

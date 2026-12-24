@@ -25,7 +25,7 @@ func viewApps(st *appState) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(34)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-				rangePicker(st)
+				rangePicker(st.rangeState)
 			})
 			metricRow(func() {
 				currentHint := locales.CurrentAppHint()
@@ -66,6 +66,7 @@ func viewApps(st *appState) {
 			})
 		})
 
+		detailActivity(st, domain.ActivityMonitor, locales.ActiveTime())
 		ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
 			sectionHeader(locales.TimeDistribution(), nil)
 			ui.Dynamic(func() {
@@ -224,27 +225,22 @@ func compactSearchField(query *ui.Signal[string], placeholder, label string) {
 }
 
 func sortableColHeader(label, key, activeCol string, desc bool, onToggle func(string)) {
-	txt := label
 	active := activeCol == key
-	if active {
-		if desc {
-			txt = label + " ↓"
-		} else {
-			txt = label + " ↑"
-		}
-	}
 	col := colMuted
 	if active {
 		col = colInk
 	}
-	ui.Text(txt).Style(
-		stMicroLabel,
-		s.TextColor(col),
-		s.TextAlign(s.End),
-		s.Cursor(s.CursorPointer),
-		s.Hover(s.TextColor(colInk)),
-	).Label(locales.SortBy(label)).OnClick(func() {
-		onToggle(key)
+	ui.Row().Style(stMicroLabel, s.TextColor(col), s.Align(s.Center), s.Justify(s.End), s.Gap(3),
+		s.Cursor(s.CursorPointer), s.Hover(s.TextColor(colInk)),
+	).Label(locales.SortBy(label)).OnClick(func() { onToggle(key) }).Children(func() {
+		ui.Text(label).Style(s.SingleLine(true))
+		if active {
+			icon := icoChevronUp
+			if desc {
+				icon = icoChevronDown
+			}
+			ui.Icon(icon).Style(stChevron, s.Width(10), s.Height(10))
+		}
 	})
 }
 

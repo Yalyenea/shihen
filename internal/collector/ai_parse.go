@@ -18,9 +18,10 @@ type checkpoint struct {
 	Salt, File, Session, Model string
 	Total                      *tokens
 	Epoch                      int
-	UsageVersion               int   `json:",omitempty"`
-	Native                     bool  `json:",omitempty"`
-	ReplayUntil                int64 `json:",omitempty"`
+	UsageVersion               int    `json:",omitempty"`
+	Native                     bool   `json:",omitempty"`
+	ReplayUntil                int64  `json:",omitempty"`
+	InheritedUntil             string `json:",omitempty"`
 }
 
 func (c *checkpoint) hash(values ...string) string {

@@ -106,14 +106,15 @@ type Bucket struct {
 // AITotal aggregates AI usage metrics per AIGroup across the selected Window.
 type AITotal struct {
 	AIGroup
-	InputTokens      *int64
-	OutputTokens     *int64
-	CachedTokens     *int64
-	CacheWriteTokens *int64
-	ReasoningTokens  *int64 // Included in OutputTokens when reported.
-	Requests         *int64
-	Sessions         *int64
-	PartialRequests  bool
+	InputTokens        *int64
+	OutputTokens       *int64
+	CachedTokens       *int64
+	CacheWriteTokens   *int64
+	ReasoningTokens    *int64 // Included in OutputTokens when reported.
+	Requests           *int64
+	Sessions           *int64
+	PartialRequests    bool
+	EstimatedUSDMicros *int64
 }
 
 // History is read-only and shared by all snapshots of one query revision.
@@ -135,6 +136,21 @@ type History struct {
 // RecentSpan is the shared time axis for the live system readings.
 const RecentSpan = 2 * time.Minute
 
+// AppActivity is an application's foreground time within one local day.
+type AppActivity struct {
+	Name     string
+	ActiveMS int64
+}
+
+// ActivityDay is one local calendar day. Observed distinguishes measured zero from missing data.
+type ActivityDay struct {
+	StartMS, EndMS                 int64
+	ActiveMS, Keystrokes, AITokens int64
+	Observed                       ResourceMask
+	Apps                           map[string]AppActivity // keyed by stable app ID
+	TokensByAgent                  map[string]int64
+}
+
 // Snapshot is an immutable frame pushed from the service engine to the UI.
 type Snapshot struct {
 	HistoryRevision uint64 // advances only on a new history query, independently of live samples
@@ -144,6 +160,8 @@ type Snapshot struct {
 	CustomFromMS    int64
 	CustomToMS      int64
 	History         *History
+	ActivityDays    []ActivityDay
+	Accounts        []AccountView
 	Current         *Foreground
 	Recent          []SystemPoint
 	LiveApps        []AppResource

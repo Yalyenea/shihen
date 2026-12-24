@@ -148,19 +148,20 @@ func bucketBarChart(label string, height float32, bars []barDatum, fillColor s.C
 	}
 
 	labels := make([]string, len(bars))
-	maxV := 0.0
+	minV, maxV := 0.0, 0.0
 	for i, b := range bars {
 		labels[i] = b.Label
-		if b.HasData && b.Value > maxV {
-			maxV = b.Value
+		if b.HasData {
+			minV, maxV = min(minV, b.Value), max(maxV, b.Value)
 		}
 	}
-	if maxV <= 0 {
+	if minV == maxV {
 		maxV = 1
 	}
 
 	x := chart.NewBand(labels...).Padding(0.34, 0.04)
-	y := chart.NewLinear(0, maxV).Nice(3)
+	y := chart.NewLinear(minV, maxV).Nice(3)
+	zero := min(max(y.At(0)-.02, 0), .96)
 
 	allTicks := x.Ticks()
 	step := max(len(allTicks)/5, 1)
@@ -182,13 +183,17 @@ func bucketBarChart(label string, height float32, bars []barDatum, fillColor s.C
 			}
 			v := b.Value
 			if v == 0 {
-				chart.Rect(x.Band(i), chart.Span{Lo: 0, Hi: 0.04}).
+				chart.Rect(x.Band(i), chart.Span{Lo: zero, Hi: zero + .04}).
 					Style(s.Radius(2), s.Background(colBarIdle)).
 					Tooltip(b.Tip)
 				continue
 			}
-			chart.Rect(x.Band(i), y.Span(0, v)).
-				Style(s.Radius(3.5), s.Background(fillColor)).
+			color := fillColor
+			if v < 0 {
+				color = colAmber
+			}
+			chart.Rect(x.Band(i), y.Span(min(0, v), max(0, v))).
+				Style(s.Radius(3.5), s.Background(color)).
 				Tooltip(b.Tip)
 		}
 	}).Label(label).Style(s.Width(s.Fill), s.Height(height))

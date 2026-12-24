@@ -79,7 +79,19 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 	st := &appState{windowState: state, dash: dash, host: host}
 	// Live frames share read-only history. Subscribe tables to the query
 	// revision so that chart layouts aren't rebuilt on every clock tick.
-	st.historyFrame = ui.NewMemoFunc(st.snap.Get, func(a, b *domain.Snapshot) bool {
+	historySnapshot := func() *domain.Snapshot {
+		f := st.snap.Get()
+		if f == nil || f.Selected == 0 {
+			return f
+		}
+		if f.Selected != st.selectedRange.Get() || f.Selected == domain.Custom && !isCustomBounds(st.rangeState, f.CustomFromMS, f.CustomToMS) {
+			pending := *f
+			pending.History = nil
+			return &pending
+		}
+		return f
+	}
+	st.historyFrame = ui.NewMemoFunc(historySnapshot, func(a, b *domain.Snapshot) bool {
 		if a == nil || b == nil {
 			return a == b
 		}
@@ -92,19 +104,40 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 		}
 		return a.Current.AppID == b.Current.AppID
 	})
+	// The engine replaces the entire immutable slice on an activity refresh.
+	st.activityDays = ui.NewMemoFunc(func() []domain.ActivityDay {
+		if snap := st.snap.Get(); snap != nil {
+			return snap.ActivityDays
+		}
+		return nil
+	}, func(a, b []domain.ActivityDay) bool { return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0]) })
+	st.accountViews = ui.NewMemoFunc(func() []domain.AccountView {
+		if snap := st.snap.Get(); snap != nil {
+			return snap.Accounts
+		}
+		return nil
+	}, func(a, b []domain.AccountView) bool { return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0]) })
+	st.rangeState.target = dash
+	ui.Watch(st.page.Get, st.switchPageRange)
+	st.systemHistory = ui.NewMemoFunc(historySnapshot, func(a, b *domain.Snapshot) bool {
+		if a == nil || b == nil {
+			return a == b
+		}
+		return a.History == b.History
+	})
 	st.startBridge(c, onSnapshot)
 
 	if st.host.NavSignal != nil {
-		ui.Effect(func() {
-			if target := st.host.NavSignal.Get(); target != "" {
+		ui.Watch(st.host.NavSignal.Get, func(target, _ string) {
+			if target != "" {
 				st.navigate(target)
 				st.host.NavSignal.Set("")
 			}
 		})
 	}
 
-	ui.Effect(func() {
-		if !pageEnabled(st.page.Get(), st.disabled()) {
+	ui.Watch(func() bool { return pageEnabled(st.page.Get(), st.disabled()) }, func(enabled, _ bool) {
+		if !enabled {
 			st.page.Set(PageSettings)
 		}
 	})

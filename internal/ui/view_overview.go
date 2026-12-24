@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 
 	"shihen/internal/domain"
 	"shihen/internal/locales"
@@ -12,7 +14,7 @@ import (
 
 func viewOverview(st *appState, off domain.ResourceMask) {
 	if (domain.SystemMetrics|domain.ActivityMonitor|domain.AIMonitor|domain.KeyboardMonitor)&^off == 0 {
-		ui.Text(locales.NoMonitors()).Style(stActionBtn).OnClick(func() { st.page.Set(PageSettings) })
+		ui.Box().Style(s.Width(s.Fill), s.MinHeight(300), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(locales.NoMonitors()).Style(stActionBtn).OnClick(func() { st.page.Set(PageSettings) }) })
 		return
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(24)).Children(func() {
@@ -45,23 +47,28 @@ func viewOverview(st *appState, off domain.ResourceMask) {
 			}).Children(func() {
 				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(3.5), s.Background(dotCol), s.NoShrink(true))
 				ui.Text(msg).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(textCol), s.SingleLine(true), s.Grow(1))
-				ui.Text(locales.GoSettings()).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(colMuted), s.NoWrap(true))
+				ui.Row().Style(stMicroLabel, s.Align(s.Center), s.Gap(3)).Children(func() {
+					ui.Text(locales.GoSettings())
+					ui.Icon(icoChevronRight).Style(stChevron)
+				})
 			})
 		})
 
 		showAllAI := func() {
+			st.showAccounts.Set(false)
 			st.aiAgent.Set("all")
 			st.page.Set(PageAI)
 		}
 		if (domain.ActivityMonitor|domain.KeyboardMonitor|domain.AIMonitor)&^off != 0 {
 			overviewHistory(st, off, showAllAI)
+			activityHeatmap(st, off)
 		}
 		if (domain.ActivityMonitor|domain.AIMonitor)&^off != 0 {
 			ui.Box().Style(s.Width(s.Fill), s.Columns(s.RepeatAutoFit(s.Fr(1).Min(342))), s.GapX(48), s.GapY(24)).Children(func() {
 				if off&domain.ActivityMonitor == 0 {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
 						sectionHeader(locales.Apps(), func() {
-							ui.Text(locales.ViewAll()).Style(stInlineLink).Label(locales.ViewAllApps()).OnClick(func() {
+							viewAllLink(locales.ViewAllApps(), func() {
 								st.page.Set(PageApps)
 							})
 						})
@@ -71,8 +78,17 @@ func viewOverview(st *appState, off domain.ResourceMask) {
 
 				if off&domain.AIMonitor == 0 {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
-						sectionHeader(locales.AiQuota(), func() {
-							ui.Text(locales.ViewAll()).Style(stInlineLink).Label(locales.ViewAllAI()).OnClick(showAllAI)
+						ui.DynamicOn(func() bool {
+							f := st.historyFrame.Get()
+							return f != nil && f.History != nil && len(f.History.Quotas) == 0 && len(f.History.AI) > 0
+						}, func(usage bool) {
+							title := locales.AiQuota()
+							if usage {
+								title = locales.AiUsage()
+							}
+							sectionHeader(title, func() {
+								viewAllLink(locales.ViewAllAI(), showAllAI)
+							})
 						})
 						overviewAISummary(st)
 					})
@@ -85,9 +101,16 @@ func viewOverview(st *appState, off domain.ResourceMask) {
 	})
 }
 
+func viewAllLink(label string, open func()) {
+	ui.Row().Style(stInlineLink, s.Align(s.Center), s.Gap(3)).Label(label).OnClick(open).Children(func() {
+		ui.Text(locales.ViewAll())
+		ui.Icon(icoChevronRight).Style(stChevron)
+	})
+}
+
 func overviewHistory(st *appState, off domain.ResourceMask, showAllAI func()) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-		sectionHeader(locales.History(), func() { rangePicker(st) })
+		sectionHeader(locales.History(), func() { rangePicker(st.rangeState) })
 		ui.Box().Style(
 			s.Width(s.Fill), s.Margin(0, -10, 0, -10),
 			s.Columns(s.RepeatAutoFit(s.Fr(1).Min(150))), s.Gap(8),
@@ -121,7 +144,7 @@ func overviewHistory(st *appState, off domain.ResourceMask, showAllAI func()) {
 func overviewLiveSystemStrip(st *appState, off domain.ResourceMask) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 		sectionHeader(locales.LiveSystem(), func() {
-			ui.Text(locales.ViewAll()).Style(stInlineLink).Label(locales.LiveSystem()).OnClick(func() {
+			viewAllLink(locales.LiveSystem(), func() {
 				st.openLiveSystem(SysTabOverview)
 			})
 		})
@@ -144,6 +167,12 @@ func overviewLiveSystemStrip(st *appState, off domain.ResourceMask) {
 					return "—"
 				}
 				return fmt.Sprintf("%.0f%% · %s", *pct, fmtBytes(*pt.MemUsed))
+			})
+			item(domain.Disk, locales.Disk(), SysTabDisk, 210, func(pt *domain.SystemPoint) string {
+				if pt == nil {
+					return "—"
+				}
+				return fmt.Sprintf("↓ %s · ↑ %s", fmtRateBPS(pt.ReadBPS), fmtRateBPS(pt.WriteBPS))
 			})
 			item(domain.Network, locales.Network(), SysTabNet, 214, func(pt *domain.SystemPoint) string {
 				if pt == nil {
@@ -266,10 +295,8 @@ func overviewAISummary(st *appState) {
 			if len(h.Quotas) > 0 {
 				compactQuotas(h.Quotas, h.Window.ToMS)
 			}
-			for i := 0; i < len(h.AI) && i < 5; i++ {
-				a := h.AI[i]
-				inTok := number(a.InputTokens)
-				outTok := number(a.OutputTokens)
+			for _, a := range overviewTopAI(h.AI) {
+				inTok, outTok := a.input, a.output
 				ui.Box().Style(
 					s.Width(s.Fill),
 					s.Columns(s.Tracks(s.Fixed(64), s.Fr(1), s.Fixed(124))),
@@ -277,12 +304,38 @@ func overviewAISummary(st *appState) {
 					s.Align(s.Center),
 					s.Padding(3, 0),
 				).Children(func() {
-					ui.Text(friendlyAgent(a.Agent, a.Source)).Style(stMuted, s.FontWeight(s.Medium))
-					ui.Text(a.Model).Style(stBody, s.SingleLine(true)).Tooltip(a.Model)
+					ui.Text(a.tool).Style(stMuted, s.FontWeight(s.Medium))
+					ui.Text(a.model).Style(stBody, s.SingleLine(true)).Tooltip(a.model)
 					label := fmt.Sprintf("%s / %s", fmtCount(inTok), fmtCount(outTok))
 					ui.Text(label).Style(stNumMuted, s.TextAlign(s.End))
 				})
 			}
 		})
 	})
+}
+
+type overviewModel struct {
+	tool, model   string
+	input, output int64
+}
+
+func overviewTopAI(rows []domain.AITotal) []overviewModel {
+	var groups []overviewModel
+	index := map[[2]string]int{}
+	for _, r := range rows {
+		tool := friendlyAgent(r.Agent, r.Source)
+		key := [2]string{tool, r.Model}
+		i, ok := index[key]
+		if !ok {
+			i = len(groups)
+			index[key] = i
+			groups = append(groups, overviewModel{tool: tool, model: r.Model})
+		}
+		groups[i].input += number(r.InputTokens)
+		groups[i].output += number(r.OutputTokens)
+	}
+	slices.SortFunc(groups, func(a, b overviewModel) int {
+		return cmp.Or(cmp.Compare(b.input+b.output, a.input+a.output), cmp.Compare(a.tool, b.tool), cmp.Compare(a.model, b.model))
+	})
+	return groups[:min(5, len(groups))]
 }

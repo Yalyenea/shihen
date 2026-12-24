@@ -1,24 +1,51 @@
 package domain
 
-import "slices"
+import (
+	"encoding/json"
+	"slices"
+)
 
-// AISettings keeps individual choices while collection is paused globally.
-// The zero value retains collection for existing installations.
+// An empty selection enables no agents. Pausing preserves the selection.
 type AISettings struct {
-	Disabled       bool     `json:"disabled,omitempty"`
-	DisabledAgents []string `json:"disabled_agents,omitempty"`
+	Disabled      bool     `json:"disabled,omitempty"`
+	EnabledAgents []string `json:"enabled_agents,omitempty"`
 }
 
 func (s AISettings) Selected(agent string) bool {
-	return !slices.Contains(s.DisabledAgents, agent)
+	return slices.Contains(s.EnabledAgents, agent)
 }
 
 func (s AISettings) WithAgent(agent string, enabled bool) AISettings {
-	s.DisabledAgents = slices.Clone(s.DisabledAgents)
+	if s.Selected(agent) == enabled {
+		return s
+	}
+	s.EnabledAgents = slices.Clone(s.EnabledAgents)
 	if enabled {
-		s.DisabledAgents = slices.DeleteFunc(s.DisabledAgents, func(id string) bool { return id == agent })
-	} else if s.Selected(agent) {
-		s.DisabledAgents = append(s.DisabledAgents, agent)
+		s.EnabledAgents = append(s.EnabledAgents, agent)
+	} else {
+		s.EnabledAgents = slices.DeleteFunc(s.EnabledAgents, func(id string) bool { return id == agent })
 	}
 	return s
+}
+
+func (s *AISettings) UnmarshalJSON(data []byte) error {
+	type current AISettings
+	var saved struct {
+		current
+		DisabledAgents []string `json:"disabled_agents"`
+	}
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return err
+	}
+	*s = AISettings(saved.current)
+	// Only the original seven collectors existed when preferences used an
+	// exclusion list. Never implicitly opt users into later additions.
+	if saved.EnabledAgents == nil && saved.DisabledAgents != nil {
+		for _, id := range []string{"codex", "claude", "opencode", "qoder", "qoder-cn", "pi", "agy"} {
+			if !slices.Contains(saved.DisabledAgents, id) {
+				s.EnabledAgents = append(s.EnabledAgents, id)
+			}
+		}
+	}
+	return nil
 }

@@ -30,6 +30,15 @@ var schemaV6 string
 //go:embed migrations/007.sql
 var schemaV7 string
 
+//go:embed migrations/008.sql
+var schemaV8 string
+
+//go:embed migrations/009.sql
+var schemaV9 string
+
+//go:embed migrations/010.sql
+var schemaV10 string
+
 func execMigration(ctx context.Context, db *sqlite.DB, sqlText string, version int) error {
 	var stmts []sqlite.Statement
 	for q := range strings.SplitSeq(sqlText, ";") {
@@ -68,7 +77,7 @@ func initialize(ctx context.Context, db *sqlite.DB, file bool) error {
 	if err != nil {
 		return err
 	}
-	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7}
+	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10}
 	v := int(rows.Values[0][0].(int64))
 	if v < 0 || v > len(migrations) {
 		return fmt.Errorf("unsupported SQLite user_version %d", v)

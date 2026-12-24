@@ -475,7 +475,7 @@ func TestSettingsAndHostActions(t *testing.T) {
 
 	// Overview shows top amber notice + top-right health dot when permission is missing.
 	waitForText(t, tt, "输入监控")
-	if !tt.HasText("前往设置 ›") {
+	if !tt.HasText("前往设置") {
 		t.Fatalf("expected overview permission banner, got texts: %v", tt.Texts())
 	}
 	if err := tt.Click("总览:状态提醒"); err != nil {
@@ -818,14 +818,20 @@ func TestAISettingsKeepAgentChoices(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	click("设置")
+	click("AI")
+	click("选择采集工具")
+	for _, label := range []string{"采集 Pi 用量", "采集 Codex 用量", "采集 Qoder 用量", "采集 Qoder CN 用量", "采集 Antigravity CLI (agy) 用量"} {
+		if tt.Checked(label) {
+			t.Fatal("enabled by default", label)
+		}
+	}
 	click("采集 Pi 用量")
-	click("采集 Qoder CN 用量")
-	if cfg.Selected("pi") || cfg.Selected("qoder-cn") || !cfg.Selected("qoder") {
+	if !cfg.Selected("pi") || cfg.Selected("qoder-cn") || cfg.Selected("qoder") {
 		t.Fatal(cfg)
 	}
-	click("采集 Qoder 用量")
-	if cfg.Selected("qoder") || !cfg.Selected("agy") {
+	click("采集 Pi 用量")
+	click("采集 Antigravity CLI (agy) 用量")
+	if cfg.Selected("pi") || !cfg.Selected("agy") {
 		t.Fatal(cfg)
 	}
 	click("监控 · AI 用量")
@@ -888,7 +894,7 @@ func TestMonitorSwitches(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 	click("总览")
-	if tt.HasText("前往设置 ›") || tt.HasText("Terminal") {
+	if tt.HasText("前往设置") || tt.HasText("Terminal") {
 		t.Fatal("disabled monitors still visible", tt.Texts())
 	}
 	click("设置")
@@ -1097,5 +1103,68 @@ func TestExportUsesSelectedRangeWhileLoading(t *testing.T) {
 	st.selectPreset(domain.Last24Hours)
 	if w := st.currentWindow(); w.Range != domain.Last24Hours || w.ToMS-w.FromMS != 86400_000 {
 		t.Fatal(w)
+	}
+}
+
+func TestSeparatePageRanges(t *testing.T) {
+	d := newFakeDashboard()
+	d.initial = sampleSnapshot(time.Now().UnixMilli())
+	var saved bool
+	tt := ui.NewTester(RootWithHost(d, HostActions{
+		KeyboardEnabled:   true,
+		SetSeparateRanges: func(on bool) { saved = on },
+		ExportData:        func(string, domain.Window) (string, error) { return "", nil },
+	}), 980, 1450)
+	defer tt.Close()
+	tt.SetLocale("zh-Hans")
+	waitForText(t, tt, "Terminal")
+	click := func(labels ...string) {
+		t.Helper()
+		for _, label := range labels {
+			if err := tt.Click(label); err != nil {
+				t.Fatal(label, err, tt.Texts())
+			}
+		}
+	}
+	want := func(r domain.Range) {
+		t.Helper()
+		if d.selected != r {
+			t.Fatalf("got %v, want %v", d.selected, r)
+		}
+	}
+	const toggle = "各页面独立记忆时间范围"
+	click("时间范围", "1 周", "应用")
+	want(domain.Days7)
+	click("设置", toggle)
+	if !saved {
+		t.Fatal("switch was not saved")
+	}
+	click("应用", "时间范围", "昨天")
+	want(domain.Custom)
+	from, to := d.customFromMS, d.customToMS
+	click("键盘")
+	want(domain.Days7)
+	click("时间范围", "过去 24 小时", "AI")
+	want(domain.Days7)
+	click("时间范围", "30 天", "应用")
+	want(domain.Custom)
+	if d.customFromMS != from || d.customToMS != to {
+		t.Fatal("lost custom bounds")
+	}
+	click("总览")
+	want(domain.Days7)
+	click("AI")
+	want(domain.Days30)
+	click("键盘")
+	want(domain.Last24Hours)
+	click("设置", "时间范围", "今天", toggle, "应用")
+	if saved {
+		t.Fatal("switch not disabled")
+	}
+	want(domain.Last24Hours)
+	click("时间范围", "今天", "AI")
+	want(domain.Today)
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatal(u)
 	}
 }

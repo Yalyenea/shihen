@@ -93,7 +93,7 @@ func viewKeys(st *appState) {
 					}
 				})
 				ui.Spacer()
-				rangePicker(st)
+				rangePicker(st.rangeState)
 			})
 
 			// Wrapped amber notice strip when permission is missing or collector errored.
@@ -192,6 +192,7 @@ func viewKeys(st *appState) {
 			}, nil)
 		})
 
+		detailActivity(st, domain.KeyboardMonitor, locales.KeyCount())
 		keyDetails(st)
 		keyCadence(st)
 	})

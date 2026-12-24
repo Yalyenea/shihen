@@ -94,13 +94,13 @@ func (msgs Messages) SystemMonitor() string {
 	return Catalog.Format(msgs.locale, "systemMonitor", nil)
 }
 
-// MenuSettings says "菜单栏设置…"
+// MenuSettings says "设置…"
 // in the language the app shows.
 func MenuSettings() string {
 	return Catalog.Say("menuSettings", nil)
 }
 
-// MenuSettings says "菜单栏设置…"
+// MenuSettings says "设置…"
 // in the language of msgs.
 func (msgs Messages) MenuSettings() string {
 	return Catalog.Format(msgs.locale, "menuSettings", nil)
@@ -718,13 +718,13 @@ func (msgs Messages) NextPeriod() string {
 	return Catalog.Format(msgs.locale, "nextPeriod", nil)
 }
 
-// Back says "‹ 返回"
+// Back says "返回"
 // in the language the app shows.
 func Back() string {
 	return Catalog.Say("back", nil)
 }
 
-// Back says "‹ 返回"
+// Back says "返回"
 // in the language of msgs.
 func (msgs Messages) Back() string {
 	return Catalog.Format(msgs.locale, "back", nil)
@@ -790,13 +790,13 @@ func (msgs Messages) MoreRanges() string {
 	return Catalog.Format(msgs.locale, "moreRanges", nil)
 }
 
-// More says "更多..."
+// More says "更多…"
 // in the language the app shows.
 func More() string {
 	return Catalog.Say("more", nil)
 }
 
-// More says "更多..."
+// More says "更多…"
 // in the language of msgs.
 func (msgs Messages) More() string {
 	return Catalog.Format(msgs.locale, "more", nil)
@@ -1004,18 +1004,6 @@ func DiskSum() string {
 // in the language of msgs.
 func (msgs Messages) DiskSum() string {
 	return Catalog.Format(msgs.locale, "diskSum", nil)
-}
-
-// TraySummary says "  ·  CPU %s  ·  内存 %s  ·  GPU %s\n下载 %s   上传 %s\n读取 %s   写入 %s"
-// in the language the app shows.
-func TraySummary() string {
-	return Catalog.Say("traySummary", nil)
-}
-
-// TraySummary says "  ·  CPU %s  ·  内存 %s  ·  GPU %s\n下载 %s   上传 %s\n读取 %s   写入 %s"
-// in the language of msgs.
-func (msgs Messages) TraySummary() string {
-	return Catalog.Format(msgs.locale, "traySummary", nil)
 }
 
 // TrayUsage says "\n\n%s 占用"
@@ -1436,30 +1424,6 @@ func Cache() string {
 // in the language of msgs.
 func (msgs Messages) Cache() string {
 	return Catalog.Format(msgs.locale, "cache", nil)
-}
-
-// Remaining says "余 %.0f%%%s"
-// in the language the app shows.
-func Remaining() string {
-	return Catalog.Say("remaining", nil)
-}
-
-// Remaining says "余 %.0f%%%s"
-// in the language of msgs.
-func (msgs Messages) Remaining() string {
-	return Catalog.Format(msgs.locale, "remaining", nil)
-}
-
-// Used says "已用 %.0f%%"
-// in the language the app shows.
-func Used() string {
-	return Catalog.Say("used", nil)
-}
-
-// Used says "已用 %.0f%%"
-// in the language of msgs.
-func (msgs Messages) Used() string {
-	return Catalog.Format(msgs.locale, "used", nil)
 }
 
 // NoAIForPeriod says "该时间范围内暂无 AI 用量记录"
@@ -2158,13 +2122,13 @@ func (msgs Messages) OverviewAlert() string {
 	return Catalog.Format(msgs.locale, "overviewAlert", nil)
 }
 
-// GoSettings says "前往设置 ›"
+// GoSettings says "前往设置"
 // in the language the app shows.
 func GoSettings() string {
 	return Catalog.Say("goSettings", nil)
 }
 
-// GoSettings says "前往设置 ›"
+// GoSettings says "前往设置"
 // in the language of msgs.
 func (msgs Messages) GoSettings() string {
 	return Catalog.Format(msgs.locale, "goSettings", nil)
@@ -2194,18 +2158,6 @@ func (msgs Messages) KeyCount() string {
 	return Catalog.Format(msgs.locale, "keyCount", nil)
 }
 
-// Off says "未开启"
-// in the language the app shows.
-func Off() string {
-	return Catalog.Say("off", nil)
-}
-
-// Off says "未开启"
-// in the language of msgs.
-func (msgs Messages) Off() string {
-	return Catalog.Format(msgs.locale, "off", nil)
-}
-
 // AiUsage says "AI 用量"
 // in the language the app shows.
 func AiUsage() string {
@@ -2218,13 +2170,13 @@ func (msgs Messages) AiUsage() string {
 	return Catalog.Format(msgs.locale, "aiUsage", nil)
 }
 
-// ViewAll says "查看全部 ›"
+// ViewAll says "查看全部"
 // in the language the app shows.
 func ViewAll() string {
 	return Catalog.Say("viewAll", nil)
 }
 
-// ViewAll says "查看全部 ›"
+// ViewAll says "查看全部"
 // in the language of msgs.
 func (msgs Messages) ViewAll() string {
 	return Catalog.Format(msgs.locale, "viewAll", nil)
@@ -2410,13 +2362,13 @@ func (msgs Messages) ConfirmClear() string {
 	return Catalog.Format(msgs.locale, "confirmClear", nil)
 }
 
-// ConfirmMessage says "将删除应用活跃、键盘统计、系统监控和 AI 用量记录。旧的 AI …"
+// ConfirmMessage says "将删除本机的应用、键盘、系统、AI …"
 // in the language the app shows.
 func ConfirmMessage() string {
 	return Catalog.Say("confirmMessage", nil)
 }
 
-// ConfirmMessage says "将删除应用活跃、键盘统计、系统监控和 AI 用量记录。旧的 AI …"
+// ConfirmMessage says "将删除本机的应用、键盘、系统、AI …"
 // in the language of msgs.
 func (msgs Messages) ConfirmMessage() string {
 	return Catalog.Format(msgs.locale, "confirmMessage", nil)
@@ -2650,6 +2602,18 @@ func (msgs Messages) StartHidden() string {
 	return Catalog.Format(msgs.locale, "startHidden", nil)
 }
 
+// SeparateRanges says "各页面独立记忆时间范围"
+// in the language the app shows.
+func SeparateRanges() string {
+	return Catalog.Say("separateRanges", nil)
+}
+
+// SeparateRanges says "各页面独立记忆时间范围"
+// in the language of msgs.
+func (msgs Messages) SeparateRanges() string {
+	return Catalog.Format(msgs.locale, "separateRanges", nil)
+}
+
 // Navigation says "导航方式"
 // in the language the app shows.
 func Navigation() string {
@@ -2698,13 +2662,13 @@ func (msgs Messages) CollectAgent(name string) string {
 	return Catalog.Format(msgs.locale, "collectAgent", map[string]any{"name": name})
 }
 
-// AiCollectionHelp says "暂停时保留历史，恢复后补读本地记录。每 10 …"
+// AiCollectionHelp says "只采集你开启的工具。开启后会补读本机记录，部分工具还会每 10 …"
 // in the language the app shows.
 func AiCollectionHelp() string {
 	return Catalog.Say("aiCollectionHelp", nil)
 }
 
-// AiCollectionHelp says "暂停时保留历史，恢复后补读本地记录。每 10 …"
+// AiCollectionHelp says "只采集你开启的工具。开启后会补读本机记录，部分工具还会每 10 …"
 // in the language of msgs.
 func (msgs Messages) AiCollectionHelp() string {
 	return Catalog.Format(msgs.locale, "aiCollectionHelp", nil)
@@ -3176,54 +3140,6 @@ func ClearData() string {
 // in the language of msgs.
 func (msgs Messages) ClearData() string {
 	return Catalog.Format(msgs.locale, "clearData", nil)
-}
-
-// PermissionNeeded says "开启后需要{permission}权限"
-// in the language the app shows.
-func PermissionNeeded(permission string) string {
-	return Catalog.Say("permissionNeeded", map[string]any{"permission": permission})
-}
-
-// PermissionNeeded says "开启后需要{permission}权限"
-// in the language of msgs.
-func (msgs Messages) PermissionNeeded(permission string) string {
-	return Catalog.Format(msgs.locale, "permissionNeeded", map[string]any{"permission": permission})
-}
-
-// NeedPermission says "需要{permission}权限"
-// in the language the app shows.
-func NeedPermission(permission string) string {
-	return Catalog.Say("needPermission", map[string]any{"permission": permission})
-}
-
-// NeedPermission says "需要{permission}权限"
-// in the language of msgs.
-func (msgs Messages) NeedPermission(permission string) string {
-	return Catalog.Format(msgs.locale, "needPermission", map[string]any{"permission": permission})
-}
-
-// Granted says "{permission}已授权"
-// in the language the app shows.
-func Granted(permission string) string {
-	return Catalog.Say("granted", map[string]any{"permission": permission})
-}
-
-// Granted says "{permission}已授权"
-// in the language of msgs.
-func (msgs Messages) Granted(permission string) string {
-	return Catalog.Format(msgs.locale, "granted", map[string]any{"permission": permission})
-}
-
-// Checking says "正在检查{permission}权限…"
-// in the language the app shows.
-func Checking(permission string) string {
-	return Catalog.Say("checking", map[string]any{"permission": permission})
-}
-
-// Checking says "正在检查{permission}权限…"
-// in the language of msgs.
-func (msgs Messages) Checking(permission string) string {
-	return Catalog.Format(msgs.locale, "checking", map[string]any{"permission": permission})
 }
 
 // RunningSince says "运行中 · {time}"
@@ -3706,28 +3622,16 @@ func (msgs Messages) PerCore() string {
 	return Catalog.Format(msgs.locale, "perCore", nil)
 }
 
-// FilterCompute says "筛选算力应用"
+// FilterCompute says "按 CPU 或 GPU 用量筛选应用"
 // in the language the app shows.
 func FilterCompute() string {
 	return Catalog.Say("filterCompute", nil)
 }
 
-// FilterCompute says "筛选算力应用"
+// FilterCompute says "按 CPU 或 GPU 用量筛选应用"
 // in the language of msgs.
 func (msgs Messages) FilterCompute() string {
 	return Catalog.Format(msgs.locale, "filterCompute", nil)
-}
-
-// NoCompute says "暂无算力消耗记录"
-// in the language the app shows.
-func NoCompute() string {
-	return Catalog.Say("noCompute", nil)
-}
-
-// NoCompute says "暂无算力消耗记录"
-// in the language of msgs.
-func (msgs Messages) NoCompute() string {
-	return Catalog.Format(msgs.locale, "noCompute", nil)
 }
 
 // Average says "均值"
@@ -4316,18 +4220,6 @@ func Upload() string {
 // in the language of msgs.
 func (msgs Messages) Upload() string {
 	return Catalog.Format(msgs.locale, "upload", nil)
-}
-
-// ConnectedApps says "联网应用"
-// in the language the app shows.
-func ConnectedApps() string {
-	return Catalog.Say("connectedApps", nil)
-}
-
-// ConnectedApps says "联网应用"
-// in the language of msgs.
-func (msgs Messages) ConnectedApps() string {
-	return Catalog.Format(msgs.locale, "connectedApps", nil)
 }
 
 // Throughput says "网络吞吐"
@@ -5084,4 +4976,1900 @@ func SystemResource(name string) string {
 // in the language of msgs.
 func (msgs Messages) SystemResource(name string) string {
 	return Catalog.Format(msgs.locale, "systemResource", map[string]any{"name": name})
+}
+
+// ActivityAllApps says "全部应用"
+// in the language the app shows.
+func ActivityAllApps() string {
+	return Catalog.Say("activityAllApps", nil)
+}
+
+// ActivityAllApps says "全部应用"
+// in the language of msgs.
+func (msgs Messages) ActivityAllApps() string {
+	return Catalog.Format(msgs.locale, "activityAllApps", nil)
+}
+
+// ActivityAppFilter says "按应用查看活动"
+// in the language the app shows.
+func ActivityAppFilter() string {
+	return Catalog.Say("activityAppFilter", nil)
+}
+
+// ActivityAppFilter says "按应用查看活动"
+// in the language of msgs.
+func (msgs Messages) ActivityAppFilter() string {
+	return Catalog.Format(msgs.locale, "activityAppFilter", nil)
+}
+
+// HideActivity says "收起"
+// in the language the app shows.
+func HideActivity() string {
+	return Catalog.Say("hideActivity", nil)
+}
+
+// HideActivity says "收起"
+// in the language of msgs.
+func (msgs Messages) HideActivity() string {
+	return Catalog.Format(msgs.locale, "hideActivity", nil)
+}
+
+// ShowActivity says "展开"
+// in the language the app shows.
+func ShowActivity() string {
+	return Catalog.Say("showActivity", nil)
+}
+
+// ShowActivity says "展开"
+// in the language of msgs.
+func (msgs Messages) ShowActivity() string {
+	return Catalog.Format(msgs.locale, "showActivity", nil)
+}
+
+// ActivityYear says "近 365 天"
+// in the language the app shows.
+func ActivityYear() string {
+	return Catalog.Say("activityYear", nil)
+}
+
+// ActivityYear says "近 365 天"
+// in the language of msgs.
+func (msgs Messages) ActivityYear() string {
+	return Catalog.Format(msgs.locale, "activityYear", nil)
+}
+
+// ActivitySummary says "%s · %d 天有活动"
+// in the language the app shows.
+func ActivitySummary() string {
+	return Catalog.Say("activitySummary", nil)
+}
+
+// ActivitySummary says "%s · %d 天有活动"
+// in the language of msgs.
+func (msgs Messages) ActivitySummary() string {
+	return Catalog.Format(msgs.locale, "activitySummary", nil)
+}
+
+// NoObservation says "无记录"
+// in the language the app shows.
+func NoObservation() string {
+	return Catalog.Say("noObservation", nil)
+}
+
+// NoObservation says "无记录"
+// in the language of msgs.
+func (msgs Messages) NoObservation() string {
+	return Catalog.Format(msgs.locale, "noObservation", nil)
+}
+
+// ActivityGrid says "活动热力图"
+// in the language the app shows.
+func ActivityGrid() string {
+	return Catalog.Say("activityGrid", nil)
+}
+
+// ActivityGrid says "活动热力图"
+// in the language of msgs.
+func (msgs Messages) ActivityGrid() string {
+	return Catalog.Format(msgs.locale, "activityGrid", nil)
+}
+
+// ActivityMetric says "活动指标 · {name}"
+// in the language the app shows.
+func ActivityMetric(name string) string {
+	return Catalog.Say("activityMetric", map[string]any{"name": name})
+}
+
+// ActivityMetric says "活动指标 · {name}"
+// in the language of msgs.
+func (msgs Messages) ActivityMetric(name string) string {
+	return Catalog.Format(msgs.locale, "activityMetric", map[string]any{"name": name})
+}
+
+// OlderWeeks says "查看更早的周"
+// in the language the app shows.
+func OlderWeeks() string {
+	return Catalog.Say("olderWeeks", nil)
+}
+
+// OlderWeeks says "查看更早的周"
+// in the language of msgs.
+func (msgs Messages) OlderWeeks() string {
+	return Catalog.Format(msgs.locale, "olderWeeks", nil)
+}
+
+// NewerWeeks says "查看更近的周"
+// in the language the app shows.
+func NewerWeeks() string {
+	return Catalog.Say("newerWeeks", nil)
+}
+
+// NewerWeeks says "查看更近的周"
+// in the language of msgs.
+func (msgs Messages) NewerWeeks() string {
+	return Catalog.Format(msgs.locale, "newerWeeks", nil)
+}
+
+// InvalidFuture says "请选择今天或更早的日期"
+// in the language the app shows.
+func InvalidFuture() string {
+	return Catalog.Say("invalidFuture", nil)
+}
+
+// InvalidFuture says "请选择今天或更早的日期"
+// in the language of msgs.
+func (msgs Messages) InvalidFuture() string {
+	return Catalog.Format(msgs.locale, "invalidFuture", nil)
+}
+
+// ClearScope says "清空范围"
+// in the language the app shows.
+func ClearScope() string {
+	return Catalog.Say("clearScope", nil)
+}
+
+// ClearScope says "清空范围"
+// in the language of msgs.
+func (msgs Messages) ClearScope() string {
+	return Catalog.Format(msgs.locale, "clearScope", nil)
+}
+
+// ClearSelected says "确认清空"
+// in the language the app shows.
+func ClearSelected() string {
+	return Catalog.Say("clearSelected", nil)
+}
+
+// ClearSelected says "确认清空"
+// in the language of msgs.
+func (msgs Messages) ClearSelected() string {
+	return Catalog.Format(msgs.locale, "clearSelected", nil)
+}
+
+// ClearCategory says "清空「{name}」的全部历史记录？此操作无法撤销。"
+// in the language the app shows.
+func ClearCategory(name string) string {
+	return Catalog.Say("clearCategory", map[string]any{"name": name})
+}
+
+// ClearCategory says "清空「{name}」的全部历史记录？此操作无法撤销。"
+// in the language of msgs.
+func (msgs Messages) ClearCategory(name string) string {
+	return Catalog.Format(msgs.locale, "clearCategory", map[string]any{"name": name})
+}
+
+// CompactWarning says "数据已清空，数据库压缩失败。"
+// in the language the app shows.
+func CompactWarning() string {
+	return Catalog.Say("compactWarning", nil)
+}
+
+// CompactWarning says "数据已清空，数据库压缩失败。"
+// in the language of msgs.
+func (msgs Messages) CompactWarning() string {
+	return Catalog.Format(msgs.locale, "compactWarning", nil)
+}
+
+// AllData says "全部"
+// in the language the app shows.
+func AllData() string {
+	return Catalog.Say("allData", nil)
+}
+
+// AllData says "全部"
+// in the language of msgs.
+func (msgs Messages) AllData() string {
+	return Catalog.Format(msgs.locale, "allData", nil)
+}
+
+// ActivityKeys says "键盘"
+// in the language the app shows.
+func ActivityKeys() string {
+	return Catalog.Say("activityKeys", nil)
+}
+
+// ActivityKeys says "键盘"
+// in the language of msgs.
+func (msgs Messages) ActivityKeys() string {
+	return Catalog.Format(msgs.locale, "activityKeys", nil)
+}
+
+// ActivityTokens says "AI Token"
+// in the language the app shows.
+func ActivityTokens() string {
+	return Catalog.Say("activityTokens", nil)
+}
+
+// ActivityTokens says "AI Token"
+// in the language of msgs.
+func (msgs Messages) ActivityTokens() string {
+	return Catalog.Format(msgs.locale, "activityTokens", nil)
+}
+
+// AiUsageTab says "用量"
+// in the language the app shows.
+func AiUsageTab() string {
+	return Catalog.Say("aiUsageTab", nil)
+}
+
+// AiUsageTab says "用量"
+// in the language of msgs.
+func (msgs Messages) AiUsageTab() string {
+	return Catalog.Format(msgs.locale, "aiUsageTab", nil)
+}
+
+// AiAccountsTab says "账户"
+// in the language the app shows.
+func AiAccountsTab() string {
+	return Catalog.Say("aiAccountsTab", nil)
+}
+
+// AiAccountsTab says "账户"
+// in the language of msgs.
+func (msgs Messages) AiAccountsTab() string {
+	return Catalog.Format(msgs.locale, "aiAccountsTab", nil)
+}
+
+// AiEstimate says "已记录预估费用"
+// in the language the app shows.
+func AiEstimate() string {
+	return Catalog.Say("aiEstimate", nil)
+}
+
+// AiEstimate says "已记录预估费用"
+// in the language of msgs.
+func (msgs Messages) AiEstimate() string {
+	return Catalog.Format(msgs.locale, "aiEstimate", nil)
+}
+
+// AiEstimateHint says "只统计工具明确记录的预估费用，不等同于供应商账单。"
+// in the language the app shows.
+func AiEstimateHint() string {
+	return Catalog.Say("aiEstimateHint", nil)
+}
+
+// AiEstimateHint says "只统计工具明确记录的预估费用，不等同于供应商账单。"
+// in the language of msgs.
+func (msgs Messages) AiEstimateHint() string {
+	return Catalog.Format(msgs.locale, "aiEstimateHint", nil)
+}
+
+// AccountAuthError says "密钥无效或已过期。"
+// in the language the app shows.
+func AccountAuthError() string {
+	return Catalog.Say("accountAuthError", nil)
+}
+
+// AccountAuthError says "密钥无效或已过期。"
+// in the language of msgs.
+func (msgs Messages) AccountAuthError() string {
+	return Catalog.Format(msgs.locale, "accountAuthError", nil)
+}
+
+// AccountAccessError says "权限不足，请检查密钥类型和项目权限。"
+// in the language the app shows.
+func AccountAccessError() string {
+	return Catalog.Say("accountAccessError", nil)
+}
+
+// AccountAccessError says "权限不足，请检查密钥类型和项目权限。"
+// in the language of msgs.
+func (msgs Messages) AccountAccessError() string {
+	return Catalog.Format(msgs.locale, "accountAccessError", nil)
+}
+
+// AccountRateError says "请求过于频繁，请稍后重试。"
+// in the language the app shows.
+func AccountRateError() string {
+	return Catalog.Say("accountRateError", nil)
+}
+
+// AccountRateError says "请求过于频繁，请稍后重试。"
+// in the language of msgs.
+func (msgs Messages) AccountRateError() string {
+	return Catalog.Format(msgs.locale, "accountRateError", nil)
+}
+
+// AccountNetworkError says "连接失败，请检查网络后重试。"
+// in the language the app shows.
+func AccountNetworkError() string {
+	return Catalog.Say("accountNetworkError", nil)
+}
+
+// AccountNetworkError says "连接失败，请检查网络后重试。"
+// in the language of msgs.
+func (msgs Messages) AccountNetworkError() string {
+	return Catalog.Format(msgs.locale, "accountNetworkError", nil)
+}
+
+// AccountResponseError says "无法解析服务商的响应。"
+// in the language the app shows.
+func AccountResponseError() string {
+	return Catalog.Say("accountResponseError", nil)
+}
+
+// AccountResponseError says "无法解析服务商的响应。"
+// in the language of msgs.
+func (msgs Messages) AccountResponseError() string {
+	return Catalog.Format(msgs.locale, "accountResponseError", nil)
+}
+
+// AccountEnvError says "未读取到环境变量，请检查变量名和应用启动环境。"
+// in the language the app shows.
+func AccountEnvError() string {
+	return Catalog.Say("accountEnvError", nil)
+}
+
+// AccountEnvError says "未读取到环境变量，请检查变量名和应用启动环境。"
+// in the language of msgs.
+func (msgs Messages) AccountEnvError() string {
+	return Catalog.Format(msgs.locale, "accountEnvError", nil)
+}
+
+// AccountSecretError says "无法访问系统凭据，请检查钥匙串是否可用。"
+// in the language the app shows.
+func AccountSecretError() string {
+	return Catalog.Say("accountSecretError", nil)
+}
+
+// AccountSecretError says "无法访问系统凭据，请检查钥匙串是否可用。"
+// in the language of msgs.
+func (msgs Messages) AccountSecretError() string {
+	return Catalog.Format(msgs.locale, "accountSecretError", nil)
+}
+
+// AccountInvalidError says "请检查账户名称、供应商和凭据配置。"
+// in the language the app shows.
+func AccountInvalidError() string {
+	return Catalog.Say("accountInvalidError", nil)
+}
+
+// AccountInvalidError says "请检查账户名称、供应商和凭据配置。"
+// in the language of msgs.
+func (msgs Messages) AccountInvalidError() string {
+	return Catalog.Format(msgs.locale, "accountInvalidError", nil)
+}
+
+// AccountBusyError says "账户正在处理其他请求。"
+// in the language the app shows.
+func AccountBusyError() string {
+	return Catalog.Say("accountBusyError", nil)
+}
+
+// AccountBusyError says "账户正在处理其他请求。"
+// in the language of msgs.
+func (msgs Messages) AccountBusyError() string {
+	return Catalog.Format(msgs.locale, "accountBusyError", nil)
+}
+
+// AccountStorageError says "无法保存或读取账户数据。"
+// in the language the app shows.
+func AccountStorageError() string {
+	return Catalog.Say("accountStorageError", nil)
+}
+
+// AccountStorageError says "无法保存或读取账户数据。"
+// in the language of msgs.
+func (msgs Messages) AccountStorageError() string {
+	return Catalog.Format(msgs.locale, "accountStorageError", nil)
+}
+
+// AccountPausedError says "请先启用 AI 监控和账户同步。"
+// in the language the app shows.
+func AccountPausedError() string {
+	return Catalog.Say("accountPausedError", nil)
+}
+
+// AccountPausedError says "请先启用 AI 监控和账户同步。"
+// in the language of msgs.
+func (msgs Messages) AccountPausedError() string {
+	return Catalog.Format(msgs.locale, "accountPausedError", nil)
+}
+
+// BillApiAccounts says "订阅与 API 账户"
+// in the language the app shows.
+func BillApiAccounts() string {
+	return Catalog.Say("billApiAccounts", nil)
+}
+
+// BillApiAccounts says "订阅与 API 账户"
+// in the language of msgs.
+func (msgs Messages) BillApiAccounts() string {
+	return Catalog.Format(msgs.locale, "billApiAccounts", nil)
+}
+
+// BillManage says "管理账户"
+// in the language the app shows.
+func BillManage() string {
+	return Catalog.Say("billManage", nil)
+}
+
+// BillManage says "管理账户"
+// in the language of msgs.
+func (msgs Messages) BillManage() string {
+	return Catalog.Format(msgs.locale, "billManage", nil)
+}
+
+// BillEmpty says "在设置中添加 API 账户或订阅，查看额度、余额和消费记录。"
+// in the language the app shows.
+func BillEmpty() string {
+	return Catalog.Say("billEmpty", nil)
+}
+
+// BillEmpty says "在设置中添加 API 账户或订阅，查看额度、余额和消费记录。"
+// in the language of msgs.
+func (msgs Messages) BillEmpty() string {
+	return Catalog.Format(msgs.locale, "billEmpty", nil)
+}
+
+// BillScope says "云端账单单独显示，不计入本机 Token 总量。"
+// in the language the app shows.
+func BillScope() string {
+	return Catalog.Say("billScope", nil)
+}
+
+// BillScope says "云端账单单独显示，不计入本机 Token 总量。"
+// in the language of msgs.
+func (msgs Messages) BillScope() string {
+	return Catalog.Format(msgs.locale, "billScope", nil)
+}
+
+// BillUpdated says "上次同步 {time}"
+// in the language the app shows.
+func BillUpdated(time_ string) string {
+	return Catalog.Say("billUpdated", map[string]any{"time": time_})
+}
+
+// BillUpdated says "上次同步 {time}"
+// in the language of msgs.
+func (msgs Messages) BillUpdated(time_ string) string {
+	return Catalog.Format(msgs.locale, "billUpdated", map[string]any{"time": time_})
+}
+
+// BillRefresh says "刷新"
+// in the language the app shows.
+func BillRefresh() string {
+	return Catalog.Say("billRefresh", nil)
+}
+
+// BillRefresh says "刷新"
+// in the language of msgs.
+func (msgs Messages) BillRefresh() string {
+	return Catalog.Format(msgs.locale, "billRefresh", nil)
+}
+
+// BillRefreshLabel says "刷新 {name}"
+// in the language the app shows.
+func BillRefreshLabel(name string) string {
+	return Catalog.Say("billRefreshLabel", map[string]any{"name": name})
+}
+
+// BillRefreshLabel says "刷新 {name}"
+// in the language of msgs.
+func (msgs Messages) BillRefreshLabel(name string) string {
+	return Catalog.Format(msgs.locale, "billRefreshLabel", map[string]any{"name": name})
+}
+
+// BillSyncing says "同步中…"
+// in the language the app shows.
+func BillSyncing() string {
+	return Catalog.Say("billSyncing", nil)
+}
+
+// BillSyncing says "同步中…"
+// in the language of msgs.
+func (msgs Messages) BillSyncing() string {
+	return Catalog.Format(msgs.locale, "billSyncing", nil)
+}
+
+// BillPaused says "已暂停"
+// in the language the app shows.
+func BillPaused() string {
+	return Catalog.Say("billPaused", nil)
+}
+
+// BillPaused says "已暂停"
+// in the language of msgs.
+func (msgs Messages) BillPaused() string {
+	return Catalog.Format(msgs.locale, "billPaused", nil)
+}
+
+// BillPending says "尚未同步"
+// in the language the app shows.
+func BillPending() string {
+	return Catalog.Say("billPending", nil)
+}
+
+// BillPending says "尚未同步"
+// in the language of msgs.
+func (msgs Messages) BillPending() string {
+	return Catalog.Format(msgs.locale, "billPending", nil)
+}
+
+// BillBalance says "账户余额"
+// in the language the app shows.
+func BillBalance() string {
+	return Catalog.Say("billBalance", nil)
+}
+
+// BillBalance says "账户余额"
+// in the language of msgs.
+func (msgs Messages) BillBalance() string {
+	return Catalog.Format(msgs.locale, "billBalance", nil)
+}
+
+// BillGranted says "赠送余额"
+// in the language the app shows.
+func BillGranted() string {
+	return Catalog.Say("billGranted", nil)
+}
+
+// BillGranted says "赠送余额"
+// in the language of msgs.
+func (msgs Messages) BillGranted() string {
+	return Catalog.Format(msgs.locale, "billGranted", nil)
+}
+
+// BillPaid says "充值余额"
+// in the language the app shows.
+func BillPaid() string {
+	return Catalog.Say("billPaid", nil)
+}
+
+// BillPaid says "充值余额"
+// in the language of msgs.
+func (msgs Messages) BillPaid() string {
+	return Catalog.Format(msgs.locale, "billPaid", nil)
+}
+
+// BillKeyLimit says "密钥上限"
+// in the language the app shows.
+func BillKeyLimit() string {
+	return Catalog.Say("billKeyLimit", nil)
+}
+
+// BillKeyLimit says "密钥上限"
+// in the language of msgs.
+func (msgs Messages) BillKeyLimit() string {
+	return Catalog.Format(msgs.locale, "billKeyLimit", nil)
+}
+
+// BillKeyLeft says "密钥剩余额度"
+// in the language the app shows.
+func BillKeyLeft() string {
+	return Catalog.Say("billKeyLeft", nil)
+}
+
+// BillKeyLeft says "密钥剩余额度"
+// in the language of msgs.
+func (msgs Messages) BillKeyLeft() string {
+	return Catalog.Format(msgs.locale, "billKeyLeft", nil)
+}
+
+// BillKeyDay says "当日消费"
+// in the language the app shows.
+func BillKeyDay() string {
+	return Catalog.Say("billKeyDay", nil)
+}
+
+// BillKeyDay says "当日消费"
+// in the language of msgs.
+func (msgs Messages) BillKeyDay() string {
+	return Catalog.Format(msgs.locale, "billKeyDay", nil)
+}
+
+// BillKeyWeek says "本周消费"
+// in the language the app shows.
+func BillKeyWeek() string {
+	return Catalog.Say("billKeyWeek", nil)
+}
+
+// BillKeyWeek says "本周消费"
+// in the language of msgs.
+func (msgs Messages) BillKeyWeek() string {
+	return Catalog.Format(msgs.locale, "billKeyWeek", nil)
+}
+
+// BillKeyMonth says "本月消费"
+// in the language the app shows.
+func BillKeyMonth() string {
+	return Catalog.Say("billKeyMonth", nil)
+}
+
+// BillKeyMonth says "本月消费"
+// in the language of msgs.
+func (msgs Messages) BillKeyMonth() string {
+	return Catalog.Format(msgs.locale, "billKeyMonth", nil)
+}
+
+// BillKeyUsage says "密钥消费"
+// in the language the app shows.
+func BillKeyUsage() string {
+	return Catalog.Say("billKeyUsage", nil)
+}
+
+// BillKeyUsage says "密钥消费"
+// in the language of msgs.
+func (msgs Messages) BillKeyUsage() string {
+	return Catalog.Format(msgs.locale, "billKeyUsage", nil)
+}
+
+// BillSpend says "消费趋势"
+// in the language the app shows.
+func BillSpend() string {
+	return Catalog.Say("billSpend", nil)
+}
+
+// BillSpend says "消费趋势"
+// in the language of msgs.
+func (msgs Messages) BillSpend() string {
+	return Catalog.Format(msgs.locale, "billSpend", nil)
+}
+
+// BillDayCount says "已记录 {days} 天"
+// in the language the app shows.
+func BillDayCount(days string) string {
+	return Catalog.Say("billDayCount", map[string]any{"days": days})
+}
+
+// BillDayCount says "已记录 {days} 天"
+// in the language of msgs.
+func (msgs Messages) BillDayCount(days string) string {
+	return Catalog.Format(msgs.locale, "billDayCount", map[string]any{"days": days})
+}
+
+// BillInput says "输入"
+// in the language the app shows.
+func BillInput() string {
+	return Catalog.Say("billInput", nil)
+}
+
+// BillInput says "输入"
+// in the language of msgs.
+func (msgs Messages) BillInput() string {
+	return Catalog.Format(msgs.locale, "billInput", nil)
+}
+
+// BillWindow says "近 30 天 · UTC"
+// in the language the app shows.
+func BillWindow() string {
+	return Catalog.Say("billWindow", nil)
+}
+
+// BillWindow says "近 30 天 · UTC"
+// in the language of msgs.
+func (msgs Messages) BillWindow() string {
+	return Catalog.Format(msgs.locale, "billWindow", nil)
+}
+
+// BillCreditAccess says "当前密钥无法查询账户余额。"
+// in the language the app shows.
+func BillCreditAccess() string {
+	return Catalog.Say("billCreditAccess", nil)
+}
+
+// BillCreditAccess says "当前密钥无法查询账户余额。"
+// in the language of msgs.
+func (msgs Messages) BillCreditAccess() string {
+	return Catalog.Format(msgs.locale, "billCreditAccess", nil)
+}
+
+// BillOrganization says "整个组织"
+// in the language the app shows.
+func BillOrganization() string {
+	return Catalog.Say("billOrganization", nil)
+}
+
+// BillOrganization says "整个组织"
+// in the language of msgs.
+func (msgs Messages) BillOrganization() string {
+	return Catalog.Format(msgs.locale, "billOrganization", nil)
+}
+
+// BillProject says "项目 {name}"
+// in the language the app shows.
+func BillProject(name string) string {
+	return Catalog.Say("billProject", map[string]any{"name": name})
+}
+
+// BillProject says "项目 {name}"
+// in the language of msgs.
+func (msgs Messages) BillProject(name string) string {
+	return Catalog.Format(msgs.locale, "billProject", map[string]any{"name": name})
+}
+
+// BillAmounts says "已记录费用"
+// in the language the app shows.
+func BillAmounts() string {
+	return Catalog.Say("billAmounts", nil)
+}
+
+// BillAmounts says "已记录费用"
+// in the language of msgs.
+func (msgs Messages) BillAmounts() string {
+	return Catalog.Format(msgs.locale, "billAmounts", nil)
+}
+
+// AcctTitle says "AI 账户"
+// in the language the app shows.
+func AcctTitle() string {
+	return Catalog.Say("acctTitle", nil)
+}
+
+// AcctTitle says "AI 账户"
+// in the language of msgs.
+func (msgs Messages) AcctTitle() string {
+	return Catalog.Format(msgs.locale, "acctTitle", nil)
+}
+
+// AcctHelp says "启用同步后，每 15 分钟更新一次。云端用量与本机记录分开统计。"
+// in the language the app shows.
+func AcctHelp() string {
+	return Catalog.Say("acctHelp", nil)
+}
+
+// AcctHelp says "启用同步后，每 15 分钟更新一次。云端用量与本机记录分开统计。"
+// in the language of msgs.
+func (msgs Messages) AcctHelp() string {
+	return Catalog.Format(msgs.locale, "acctHelp", nil)
+}
+
+// AcctAdd says "添加账户"
+// in the language the app shows.
+func AcctAdd() string {
+	return Catalog.Say("acctAdd", nil)
+}
+
+// AcctAdd says "添加账户"
+// in the language of msgs.
+func (msgs Messages) AcctAdd() string {
+	return Catalog.Format(msgs.locale, "acctAdd", nil)
+}
+
+// AcctName says "账户名称"
+// in the language the app shows.
+func AcctName() string {
+	return Catalog.Say("acctName", nil)
+}
+
+// AcctName says "账户名称"
+// in the language of msgs.
+func (msgs Messages) AcctName() string {
+	return Catalog.Format(msgs.locale, "acctName", nil)
+}
+
+// AcctProject says "项目 ID（可选）"
+// in the language the app shows.
+func AcctProject() string {
+	return Catalog.Say("acctProject", nil)
+}
+
+// AcctProject says "项目 ID（可选）"
+// in the language of msgs.
+func (msgs Messages) AcctProject() string {
+	return Catalog.Format(msgs.locale, "acctProject", nil)
+}
+
+// AcctOpenAIHelp says "需要 OpenAI 组织的 Admin API Key。留空项目 ID 可查看整个组织。"
+// in the language the app shows.
+func AcctOpenAIHelp() string {
+	return Catalog.Say("acctOpenAIHelp", nil)
+}
+
+// AcctOpenAIHelp says "需要 OpenAI 组织的 Admin API Key。留空项目 ID 可查看整个组织。"
+// in the language of msgs.
+func (msgs Messages) AcctOpenAIHelp() string {
+	return Catalog.Format(msgs.locale, "acctOpenAIHelp", nil)
+}
+
+// AcctEnv says "环境变量"
+// in the language the app shows.
+func AcctEnv() string {
+	return Catalog.Say("acctEnv", nil)
+}
+
+// AcctEnv says "环境变量"
+// in the language of msgs.
+func (msgs Messages) AcctEnv() string {
+	return Catalog.Format(msgs.locale, "acctEnv", nil)
+}
+
+// AcctVault says "系统钥匙串"
+// in the language the app shows.
+func AcctVault() string {
+	return Catalog.Say("acctVault", nil)
+}
+
+// AcctVault says "系统钥匙串"
+// in the language of msgs.
+func (msgs Messages) AcctVault() string {
+	return Catalog.Format(msgs.locale, "acctVault", nil)
+}
+
+// AcctEnvName says "变量名"
+// in the language the app shows.
+func AcctEnvName() string {
+	return Catalog.Say("acctEnvName", nil)
+}
+
+// AcctEnvName says "变量名"
+// in the language of msgs.
+func (msgs Messages) AcctEnvName() string {
+	return Catalog.Format(msgs.locale, "acctEnvName", nil)
+}
+
+// AcctEnvHelp says "只保存变量名。若从桌面启动后读不到变量，可改用系统钥匙串。"
+// in the language the app shows.
+func AcctEnvHelp() string {
+	return Catalog.Say("acctEnvHelp", nil)
+}
+
+// AcctEnvHelp says "只保存变量名。若从桌面启动后读不到变量，可改用系统钥匙串。"
+// in the language of msgs.
+func (msgs Messages) AcctEnvHelp() string {
+	return Catalog.Format(msgs.locale, "acctEnvHelp", nil)
+}
+
+// AcctTest says "测试连接"
+// in the language the app shows.
+func AcctTest() string {
+	return Catalog.Say("acctTest", nil)
+}
+
+// AcctTest says "测试连接"
+// in the language of msgs.
+func (msgs Messages) AcctTest() string {
+	return Catalog.Format(msgs.locale, "acctTest", nil)
+}
+
+// AcctSave says "保存账户"
+// in the language the app shows.
+func AcctSave() string {
+	return Catalog.Say("acctSave", nil)
+}
+
+// AcctSave says "保存账户"
+// in the language of msgs.
+func (msgs Messages) AcctSave() string {
+	return Catalog.Format(msgs.locale, "acctSave", nil)
+}
+
+// AcctDelete says "删除"
+// in the language the app shows.
+func AcctDelete() string {
+	return Catalog.Say("acctDelete", nil)
+}
+
+// AcctDelete says "删除"
+// in the language of msgs.
+func (msgs Messages) AcctDelete() string {
+	return Catalog.Format(msgs.locale, "acctDelete", nil)
+}
+
+// AcctDeletePrompt says "删除账户「{name}」？"
+// in the language the app shows.
+func AcctDeletePrompt(name string) string {
+	return Catalog.Say("acctDeletePrompt", map[string]any{"name": name})
+}
+
+// AcctDeletePrompt says "删除账户「{name}」？"
+// in the language of msgs.
+func (msgs Messages) AcctDeletePrompt(name string) string {
+	return Catalog.Format(msgs.locale, "acctDeletePrompt", map[string]any{"name": name})
+}
+
+// AcctDeleteHelp says "…"
+// in the language the app shows.
+func AcctDeleteHelp() string {
+	return Catalog.Say("acctDeleteHelp", nil)
+}
+
+// AcctDeleteHelp says "…"
+// in the language of msgs.
+func (msgs Messages) AcctDeleteHelp() string {
+	return Catalog.Format(msgs.locale, "acctDeleteHelp", nil)
+}
+
+// AcctConfirm says "删除账户"
+// in the language the app shows.
+func AcctConfirm() string {
+	return Catalog.Say("acctConfirm", nil)
+}
+
+// AcctConfirm says "删除账户"
+// in the language of msgs.
+func (msgs Messages) AcctConfirm() string {
+	return Catalog.Format(msgs.locale, "acctConfirm", nil)
+}
+
+// AcctRefresh says "立即刷新"
+// in the language the app shows.
+func AcctRefresh() string {
+	return Catalog.Say("acctRefresh", nil)
+}
+
+// AcctRefresh says "立即刷新"
+// in the language of msgs.
+func (msgs Messages) AcctRefresh() string {
+	return Catalog.Format(msgs.locale, "acctRefresh", nil)
+}
+
+// AcctSync says "自动同步"
+// in the language the app shows.
+func AcctSync() string {
+	return Catalog.Say("acctSync", nil)
+}
+
+// AcctSync says "自动同步"
+// in the language of msgs.
+func (msgs Messages) AcctSync() string {
+	return Catalog.Format(msgs.locale, "acctSync", nil)
+}
+
+// AcctTestOk says "连接成功"
+// in the language the app shows.
+func AcctTestOk() string {
+	return Catalog.Say("acctTestOk", nil)
+}
+
+// AcctTestOk says "连接成功"
+// in the language of msgs.
+func (msgs Messages) AcctTestOk() string {
+	return Catalog.Format(msgs.locale, "acctTestOk", nil)
+}
+
+// AcctWorking says "正在处理…"
+// in the language the app shows.
+func AcctWorking() string {
+	return Catalog.Say("acctWorking", nil)
+}
+
+// AcctWorking says "正在处理…"
+// in the language of msgs.
+func (msgs Messages) AcctWorking() string {
+	return Catalog.Format(msgs.locale, "acctWorking", nil)
+}
+
+// AcctPaused says "AI 监控已关闭。开启后才能同步账户。"
+// in the language the app shows.
+func AcctPaused() string {
+	return Catalog.Say("acctPaused", nil)
+}
+
+// AcctPaused says "AI 监控已关闭。开启后才能同步账户。"
+// in the language of msgs.
+func (msgs Messages) AcctPaused() string {
+	return Catalog.Format(msgs.locale, "acctPaused", nil)
+}
+
+// AcctSaved says "已保存。开启自动同步后即可查看数据。"
+// in the language the app shows.
+func AcctSaved() string {
+	return Catalog.Say("acctSaved", nil)
+}
+
+// AcctSaved says "已保存。开启自动同步后即可查看数据。"
+// in the language of msgs.
+func (msgs Messages) AcctSaved() string {
+	return Catalog.Format(msgs.locale, "acctSaved", nil)
+}
+
+// AcctNoVar says "请输入环境变量名。"
+// in the language the app shows.
+func AcctNoVar() string {
+	return Catalog.Say("acctNoVar", nil)
+}
+
+// AcctNoVar says "请输入环境变量名。"
+// in the language of msgs.
+func (msgs Messages) AcctNoVar() string {
+	return Catalog.Format(msgs.locale, "acctNoVar", nil)
+}
+
+// AcctNoKey says "请输入 API Key。"
+// in the language the app shows.
+func AcctNoKey() string {
+	return Catalog.Say("acctNoKey", nil)
+}
+
+// AcctNoKey says "请输入 API Key。"
+// in the language of msgs.
+func (msgs Messages) AcctNoKey() string {
+	return Catalog.Format(msgs.locale, "acctNoKey", nil)
+}
+
+// PlanDaily says "每日"
+// in the language the app shows.
+func PlanDaily() string {
+	return Catalog.Say("planDaily", nil)
+}
+
+// PlanDaily says "每日"
+// in the language of msgs.
+func (msgs Messages) PlanDaily() string {
+	return Catalog.Format(msgs.locale, "planDaily", nil)
+}
+
+// PlanWeekly says "每周"
+// in the language the app shows.
+func PlanWeekly() string {
+	return Catalog.Say("planWeekly", nil)
+}
+
+// PlanWeekly says "每周"
+// in the language of msgs.
+func (msgs Messages) PlanWeekly() string {
+	return Catalog.Format(msgs.locale, "planWeekly", nil)
+}
+
+// PlanMonthly says "每月"
+// in the language the app shows.
+func PlanMonthly() string {
+	return Catalog.Say("planMonthly", nil)
+}
+
+// PlanMonthly says "每月"
+// in the language of msgs.
+func (msgs Messages) PlanMonthly() string {
+	return Catalog.Format(msgs.locale, "planMonthly", nil)
+}
+
+// PlanRolling says "滚动额度"
+// in the language the app shows.
+func PlanRolling() string {
+	return Catalog.Say("planRolling", nil)
+}
+
+// PlanRolling says "滚动额度"
+// in the language of msgs.
+func (msgs Messages) PlanRolling() string {
+	return Catalog.Format(msgs.locale, "planRolling", nil)
+}
+
+// PlanQuota says "套餐额度"
+// in the language the app shows.
+func PlanQuota() string {
+	return Catalog.Say("planQuota", nil)
+}
+
+// PlanQuota says "套餐额度"
+// in the language of msgs.
+func (msgs Messages) PlanQuota() string {
+	return Catalog.Format(msgs.locale, "planQuota", nil)
+}
+
+// PlanRemaining says "剩余 {amount}"
+// in the language the app shows.
+func PlanRemaining(amount string) string {
+	return Catalog.Say("planRemaining", map[string]any{"amount": amount})
+}
+
+// PlanRemaining says "剩余 {amount}"
+// in the language of msgs.
+func (msgs Messages) PlanRemaining(amount string) string {
+	return Catalog.Format(msgs.locale, "planRemaining", map[string]any{"amount": amount})
+}
+
+// PlanUsed says "已用 {amount}"
+// in the language the app shows.
+func PlanUsed(amount string) string {
+	return Catalog.Say("planUsed", map[string]any{"amount": amount})
+}
+
+// PlanUsed says "已用 {amount}"
+// in the language of msgs.
+func (msgs Messages) PlanUsed(amount string) string {
+	return Catalog.Format(msgs.locale, "planUsed", map[string]any{"amount": amount})
+}
+
+// PlanCap says "上限 {amount}"
+// in the language the app shows.
+func PlanCap(amount string) string {
+	return Catalog.Say("planCap", map[string]any{"amount": amount})
+}
+
+// PlanCap says "上限 {amount}"
+// in the language of msgs.
+func (msgs Messages) PlanCap(amount string) string {
+	return Catalog.Format(msgs.locale, "planCap", map[string]any{"amount": amount})
+}
+
+// PlanTokens says "{count} Token"
+// in the language the app shows.
+func PlanTokens(count string) string {
+	return Catalog.Say("planTokens", map[string]any{"count": count})
+}
+
+// PlanTokens says "{count} Token"
+// in the language of msgs.
+func (msgs Messages) PlanTokens(count string) string {
+	return Catalog.Format(msgs.locale, "planTokens", map[string]any{"count": count})
+}
+
+// PlanCredits says "{count} 积分"
+// in the language the app shows.
+func PlanCredits(count string) string {
+	return Catalog.Say("planCredits", map[string]any{"count": count})
+}
+
+// PlanCredits says "{count} 积分"
+// in the language of msgs.
+func (msgs Messages) PlanCredits(count string) string {
+	return Catalog.Format(msgs.locale, "planCredits", map[string]any{"count": count})
+}
+
+// PlanResetPassed says "等待更新"
+// in the language the app shows.
+func PlanResetPassed() string {
+	return Catalog.Say("planResetPassed", nil)
+}
+
+// PlanResetPassed says "等待更新"
+// in the language of msgs.
+func (msgs Messages) PlanResetPassed() string {
+	return Catalog.Format(msgs.locale, "planResetPassed", nil)
+}
+
+// PlanPurchased says "已购积分"
+// in the language the app shows.
+func PlanPurchased() string {
+	return Catalog.Say("planPurchased", nil)
+}
+
+// PlanPurchased says "已购积分"
+// in the language of msgs.
+func (msgs Messages) PlanPurchased() string {
+	return Catalog.Format(msgs.locale, "planPurchased", nil)
+}
+
+// PlanFree says "免费积分"
+// in the language the app shows.
+func PlanFree() string {
+	return Catalog.Say("planFree", nil)
+}
+
+// PlanFree says "免费积分"
+// in the language of msgs.
+func (msgs Messages) PlanFree() string {
+	return Catalog.Format(msgs.locale, "planFree", nil)
+}
+
+// PlanOnDemand says "按需消费"
+// in the language the app shows.
+func PlanOnDemand() string {
+	return Catalog.Say("planOnDemand", nil)
+}
+
+// PlanOnDemand says "按需消费"
+// in the language of msgs.
+func (msgs Messages) PlanOnDemand() string {
+	return Catalog.Format(msgs.locale, "planOnDemand", nil)
+}
+
+// PlanIncluded says "套餐内用量"
+// in the language the app shows.
+func PlanIncluded() string {
+	return Catalog.Say("planIncluded", nil)
+}
+
+// PlanIncluded says "套餐内用量"
+// in the language of msgs.
+func (msgs Messages) PlanIncluded() string {
+	return Catalog.Format(msgs.locale, "planIncluded", nil)
+}
+
+// PlanCycle says "当前计费周期"
+// in the language the app shows.
+func PlanCycle() string {
+	return Catalog.Say("planCycle", nil)
+}
+
+// PlanCycle says "当前计费周期"
+// in the language of msgs.
+func (msgs Messages) PlanCycle() string {
+	return Catalog.Format(msgs.locale, "planCycle", nil)
+}
+
+// PlanBilled says "已计费"
+// in the language the app shows.
+func PlanBilled() string {
+	return Catalog.Say("planBilled", nil)
+}
+
+// PlanBilled says "已计费"
+// in the language of msgs.
+func (msgs Messages) PlanBilled() string {
+	return Catalog.Format(msgs.locale, "planBilled", nil)
+}
+
+// AcctPrefs says "偏好设置"
+// in the language the app shows.
+func AcctPrefs() string {
+	return Catalog.Say("acctPrefs", nil)
+}
+
+// AcctPrefs says "偏好设置"
+// in the language of msgs.
+func (msgs Messages) AcctPrefs() string {
+	return Catalog.Format(msgs.locale, "acctPrefs", nil)
+}
+
+// AcctHeading says "订阅与账单"
+// in the language the app shows.
+func AcctHeading() string {
+	return Catalog.Say("acctHeading", nil)
+}
+
+// AcctHeading says "订阅与账单"
+// in the language of msgs.
+func (msgs Messages) AcctHeading() string {
+	return Catalog.Format(msgs.locale, "acctHeading", nil)
+}
+
+// AcctEdit says "编辑"
+// in the language the app shows.
+func AcctEdit() string {
+	return Catalog.Say("acctEdit", nil)
+}
+
+// AcctEdit says "编辑"
+// in the language of msgs.
+func (msgs Messages) AcctEdit() string {
+	return Catalog.Format(msgs.locale, "acctEdit", nil)
+}
+
+// AcctUpdate says "保存更改"
+// in the language the app shows.
+func AcctUpdate() string {
+	return Catalog.Say("acctUpdate", nil)
+}
+
+// AcctUpdate says "保存更改"
+// in the language of msgs.
+func (msgs Messages) AcctUpdate() string {
+	return Catalog.Format(msgs.locale, "acctUpdate", nil)
+}
+
+// AcctUpdated says "更改已保存"
+// in the language the app shows.
+func AcctUpdated() string {
+	return Catalog.Say("acctUpdated", nil)
+}
+
+// AcctUpdated says "更改已保存"
+// in the language of msgs.
+func (msgs Messages) AcctUpdated() string {
+	return Catalog.Format(msgs.locale, "acctUpdated", nil)
+}
+
+// AcctChange says "更换服务"
+// in the language the app shows.
+func AcctChange() string {
+	return Catalog.Say("acctChange", nil)
+}
+
+// AcctChange says "更换服务"
+// in the language of msgs.
+func (msgs Messages) AcctChange() string {
+	return Catalog.Format(msgs.locale, "acctChange", nil)
+}
+
+// AcctSearch says "搜索服务商"
+// in the language the app shows.
+func AcctSearch() string {
+	return Catalog.Say("acctSearch", nil)
+}
+
+// AcctSearch says "搜索服务商"
+// in the language of msgs.
+func (msgs Messages) AcctSearch() string {
+	return Catalog.Format(msgs.locale, "acctSearch", nil)
+}
+
+// AcctSubscriptions says "订阅套餐"
+// in the language the app shows.
+func AcctSubscriptions() string {
+	return Catalog.Say("acctSubscriptions", nil)
+}
+
+// AcctSubscriptions says "订阅套餐"
+// in the language of msgs.
+func (msgs Messages) AcctSubscriptions() string {
+	return Catalog.Format(msgs.locale, "acctSubscriptions", nil)
+}
+
+// AcctProviders says "API 用量与余额"
+// in the language the app shows.
+func AcctProviders() string {
+	return Catalog.Say("acctProviders", nil)
+}
+
+// AcctProviders says "API 用量与余额"
+// in the language of msgs.
+func (msgs Messages) AcctProviders() string {
+	return Catalog.Format(msgs.locale, "acctProviders", nil)
+}
+
+// AcctOrganizations says "团队与组织"
+// in the language the app shows.
+func AcctOrganizations() string {
+	return Catalog.Say("acctOrganizations", nil)
+}
+
+// AcctOrganizations says "团队与组织"
+// in the language of msgs.
+func (msgs Messages) AcctOrganizations() string {
+	return Catalog.Format(msgs.locale, "acctOrganizations", nil)
+}
+
+// AcctNickname says "账户名称（可选）"
+// in the language the app shows.
+func AcctNickname() string {
+	return Catalog.Say("acctNickname", nil)
+}
+
+// AcctNickname says "账户名称（可选）"
+// in the language of msgs.
+func (msgs Messages) AcctNickname() string {
+	return Catalog.Format(msgs.locale, "acctNickname", nil)
+}
+
+// AcctKeep says "留空保留现有密钥"
+// in the language the app shows.
+func AcctKeep() string {
+	return Catalog.Say("acctKeep", nil)
+}
+
+// AcctKeep says "留空保留现有密钥"
+// in the language of msgs.
+func (msgs Messages) AcctKeep() string {
+	return Catalog.Format(msgs.locale, "acctKeep", nil)
+}
+
+// AcctOrg says "组织 ID（可选）"
+// in the language the app shows.
+func AcctOrg() string {
+	return Catalog.Say("acctOrg", nil)
+}
+
+// AcctOrg says "组织 ID（可选）"
+// in the language of msgs.
+func (msgs Messages) AcctOrg() string {
+	return Catalog.Format(msgs.locale, "acctOrg", nil)
+}
+
+// AcctSlug says "组织名称（可选）"
+// in the language the app shows.
+func AcctSlug() string {
+	return Catalog.Say("acctSlug", nil)
+}
+
+// AcctSlug says "组织名称（可选）"
+// in the language of msgs.
+func (msgs Messages) AcctSlug() string {
+	return Catalog.Format(msgs.locale, "acctSlug", nil)
+}
+
+// AcctWorkspace says "工作空间 ID"
+// in the language the app shows.
+func AcctWorkspace() string {
+	return Catalog.Say("acctWorkspace", nil)
+}
+
+// AcctWorkspace says "工作空间 ID"
+// in the language of msgs.
+func (msgs Messages) AcctWorkspace() string {
+	return Catalog.Format(msgs.locale, "acctWorkspace", nil)
+}
+
+// AcctUrl says "余额查询地址"
+// in the language the app shows.
+func AcctUrl() string {
+	return Catalog.Say("acctUrl", nil)
+}
+
+// AcctUrl says "余额查询地址"
+// in the language of msgs.
+func (msgs Messages) AcctUrl() string {
+	return Catalog.Format(msgs.locale, "acctUrl", nil)
+}
+
+// AcctMissingScope says "请输入工作空间 ID，例如 ws_example。"
+// in the language the app shows.
+func AcctMissingScope() string {
+	return Catalog.Say("acctMissingScope", nil)
+}
+
+// AcctMissingScope says "请输入工作空间 ID，例如 ws_example。"
+// in the language of msgs.
+func (msgs Messages) AcctMissingScope() string {
+	return Catalog.Format(msgs.locale, "acctMissingScope", nil)
+}
+
+// AcctMissingUrl says "请填写完整的 HTTPS 余额查询地址。"
+// in the language the app shows.
+func AcctMissingUrl() string {
+	return Catalog.Say("acctMissingUrl", nil)
+}
+
+// AcctMissingUrl says "请填写完整的 HTTPS 余额查询地址。"
+// in the language of msgs.
+func (msgs Messages) AcctMissingUrl() string {
+	return Catalog.Format(msgs.locale, "acctMissingUrl", nil)
+}
+
+// AcctVaultHelp says "密钥保存在本机系统凭据库中。"
+// in the language the app shows.
+func AcctVaultHelp() string {
+	return Catalog.Say("acctVaultHelp", nil)
+}
+
+// AcctVaultHelp says "密钥保存在本机系统凭据库中。"
+// in the language of msgs.
+func (msgs Messages) AcctVaultHelp() string {
+	return Catalog.Format(msgs.locale, "acctVaultHelp", nil)
+}
+
+// AcctUnsynced says "默认暂停同步，保存后可随时开启。"
+// in the language the app shows.
+func AcctUnsynced() string {
+	return Catalog.Say("acctUnsynced", nil)
+}
+
+// AcctUnsynced says "默认暂停同步，保存后可随时开启。"
+// in the language of msgs.
+func (msgs Messages) AcctUnsynced() string {
+	return Catalog.Format(msgs.locale, "acctUnsynced", nil)
+}
+
+// AcctReplace says "更换凭据或查询范围？"
+// in the language the app shows.
+func AcctReplace() string {
+	return Catalog.Say("acctReplace", nil)
+}
+
+// AcctReplace says "更换凭据或查询范围？"
+// in the language of msgs.
+func (msgs Messages) AcctReplace() string {
+	return Catalog.Format(msgs.locale, "acctReplace", nil)
+}
+
+// AcctReplaceHelp says "此操作会暂停同步并清除该账户在本机的旧账单。其他账户和本机工具用量不受影响。"
+// in the language the app shows.
+func AcctReplaceHelp() string {
+	return Catalog.Say("acctReplaceHelp", nil)
+}
+
+// AcctReplaceHelp says "此操作会暂停同步并清除该账户在本机的旧账单。其他账户和本机工具用量不受影响。"
+// in the language of msgs.
+func (msgs Messages) AcctReplaceHelp() string {
+	return Catalog.Format(msgs.locale, "acctReplaceHelp", nil)
+}
+
+// AcctReplaceYes says "清除旧账单并保存"
+// in the language the app shows.
+func AcctReplaceYes() string {
+	return Catalog.Say("acctReplaceYes", nil)
+}
+
+// AcctReplaceYes says "清除旧账单并保存"
+// in the language of msgs.
+func (msgs Messages) AcctReplaceYes() string {
+	return Catalog.Format(msgs.locale, "acctReplaceYes", nil)
+}
+
+// AcctEmptyHint says "添加订阅或 API 账户，查看剩余额度、重置时间和消费趋势。"
+// in the language the app shows.
+func AcctEmptyHint() string {
+	return Catalog.Say("acctEmptyHint", nil)
+}
+
+// AcctEmptyHint says "添加订阅或 API 账户，查看剩余额度、重置时间和消费趋势。"
+// in the language of msgs.
+func (msgs Messages) AcctEmptyHint() string {
+	return Catalog.Format(msgs.locale, "acctEmptyHint", nil)
+}
+
+// AcctConnected says "已关联 {count} 个账户"
+// in the language the app shows.
+func AcctConnected(count string) string {
+	return Catalog.Say("acctConnected", map[string]any{"count": count})
+}
+
+// AcctConnected says "已关联 {count} 个账户"
+// in the language of msgs.
+func (msgs Messages) AcctConnected(count string) string {
+	return Catalog.Format(msgs.locale, "acctConnected", map[string]any{"count": count})
+}
+
+// AcctOpencode says "使用 Go 订阅密钥查看 5 小时、每周和每月的剩余额度。"
+// in the language the app shows.
+func AcctOpencode() string {
+	return Catalog.Say("acctOpencode", nil)
+}
+
+// AcctOpencode says "使用 Go 订阅密钥查看 5 小时、每周和每月的剩余额度。"
+// in the language of msgs.
+func (msgs Messages) AcctOpencode() string {
+	return Catalog.Format(msgs.locale, "acctOpencode", nil)
+}
+
+// AcctZen says "工作区密钥需有 usage:read 权限。查询预付余额还需 billing:read。"
+// in the language the app shows.
+func AcctZen() string {
+	return Catalog.Say("acctZen", nil)
+}
+
+// AcctZen says "工作区密钥需有 usage:read 权限。查询预付余额还需 billing:read。"
+// in the language of msgs.
+func (msgs Messages) AcctZen() string {
+	return Catalog.Format(msgs.locale, "acctZen", nil)
+}
+
+// AcctCommand says "使用 Command Code 账户密钥查看套餐、滚动额度和额外积分。"
+// in the language the app shows.
+func AcctCommand() string {
+	return Catalog.Say("acctCommand", nil)
+}
+
+// AcctCommand says "使用 Command Code 账户密钥查看套餐、滚动额度和额外积分。"
+// in the language of msgs.
+func (msgs Messages) AcctCommand() string {
+	return Catalog.Format(msgs.locale, "acctCommand", nil)
+}
+
+// AcctKimi says "使用对应站点的 Kimi Code 套餐密钥查看额度。"
+// in the language the app shows.
+func AcctKimi() string {
+	return Catalog.Say("acctKimi", nil)
+}
+
+// AcctKimi says "使用对应站点的 Kimi Code 套餐密钥查看额度。"
+// in the language of msgs.
+func (msgs Messages) AcctKimi() string {
+	return Catalog.Format(msgs.locale, "acctKimi", nil)
+}
+
+// AcctGlm says "使用个人 Coding Plan 密钥查看套餐余量及重置时间。"
+// in the language the app shows.
+func AcctGlm() string {
+	return Catalog.Say("acctGlm", nil)
+}
+
+// AcctGlm says "使用个人 Coding Plan 密钥查看套餐余量及重置时间。"
+// in the language of msgs.
+func (msgs Messages) AcctGlm() string {
+	return Catalog.Format(msgs.locale, "acctGlm", nil)
+}
+
+// AcctMinimax says "Token Plan 密钥查询套餐余量，按量付费密钥查询余额。"
+// in the language the app shows.
+func AcctMinimax() string {
+	return Catalog.Say("acctMinimax", nil)
+}
+
+// AcctMinimax says "Token Plan 密钥查询套餐余量，按量付费密钥查询余额。"
+// in the language of msgs.
+func (msgs Messages) AcctMinimax() string {
+	return Catalog.Format(msgs.locale, "acctMinimax", nil)
+}
+
+// AcctBalance says "使用该站点的 API 密钥查询账户余额。"
+// in the language the app shows.
+func AcctBalance() string {
+	return Catalog.Say("acctBalance", nil)
+}
+
+// AcctBalance says "使用该站点的 API 密钥查询账户余额。"
+// in the language of msgs.
+func (msgs Messages) AcctBalance() string {
+	return Catalog.Format(msgs.locale, "acctBalance", nil)
+}
+
+// AcctRouter says "查看密钥消费和限额。账户余额还需要管理权限。"
+// in the language the app shows.
+func AcctRouter() string {
+	return Catalog.Say("acctRouter", nil)
+}
+
+// AcctRouter says "查看密钥消费和限额。账户余额还需要管理权限。"
+// in the language of msgs.
+func (msgs Messages) AcctRouter() string {
+	return Catalog.Format(msgs.locale, "acctRouter", nil)
+}
+
+// AcctAnthropic says "需要组织 Admin API Key。账单数据可能延迟 24 小时。"
+// in the language the app shows.
+func AcctAnthropic() string {
+	return Catalog.Say("acctAnthropic", nil)
+}
+
+// AcctAnthropic says "需要组织 Admin API Key。账单数据可能延迟 24 小时。"
+// in the language of msgs.
+func (msgs Messages) AcctAnthropic() string {
+	return Catalog.Format(msgs.locale, "acctAnthropic", nil)
+}
+
+// AcctGithub says "使用具有账单读取权限的令牌。留空组织名称可查询个人账单。"
+// in the language the app shows.
+func AcctGithub() string {
+	return Catalog.Say("acctGithub", nil)
+}
+
+// AcctGithub says "使用具有账单读取权限的令牌。留空组织名称可查询个人账单。"
+// in the language of msgs.
+func (msgs Messages) AcctGithub() string {
+	return Catalog.Format(msgs.locale, "acctGithub", nil)
+}
+
+// AcctDevin says "仅限企业版。留空查询整个企业，或填入 org- 开头的组织 ID。"
+// in the language the app shows.
+func AcctDevin() string {
+	return Catalog.Say("acctDevin", nil)
+}
+
+// AcctDevin says "仅限企业版。留空查询整个企业，或填入 org- 开头的组织 ID。"
+// in the language of msgs.
+func (msgs Messages) AcctDevin() string {
+	return Catalog.Format(msgs.locale, "acctDevin", nil)
+}
+
+// AcctCursor says "使用团队管理员密钥查询本账期的团队消费。"
+// in the language the app shows.
+func AcctCursor() string {
+	return Catalog.Say("acctCursor", nil)
+}
+
+// AcctCursor says "使用团队管理员密钥查询本账期的团队消费。"
+// in the language of msgs.
+func (msgs Messages) AcctCursor() string {
+	return Catalog.Format(msgs.locale, "acctCursor", nil)
+}
+
+// AcctBailian says "仅支持北京地域的百炼托管智能体。需要工作空间访问权限。"
+// in the language the app shows.
+func AcctBailian() string {
+	return Catalog.Say("acctBailian", nil)
+}
+
+// AcctBailian says "仅支持北京地域的百炼托管智能体。需要工作空间访问权限。"
+// in the language of msgs.
+func (msgs Messages) AcctBailian() string {
+	return Catalog.Format(msgs.locale, "acctBailian", nil)
+}
+
+// AcctCustom says "仅使用可信的公网 HTTPS 地址。支持 DeepSeek 格式的 /balance 和 New API 的 /api/usage/token/…"
+// in the language the app shows.
+func AcctCustom() string {
+	return Catalog.Say("acctCustom", nil)
+}
+
+// AcctCustom says "仅使用可信的公网 HTTPS 地址。支持 DeepSeek 格式的 /balance 和 New API 的 /api/usage/token/…"
+// in the language of msgs.
+func (msgs Messages) AcctCustom() string {
+	return Catalog.Format(msgs.locale, "acctCustom", nil)
+}
+
+// AcctCustomName says "自定义余额接口"
+// in the language the app shows.
+func AcctCustomName() string {
+	return Catalog.Say("acctCustomName", nil)
+}
+
+// AcctCustomName says "自定义余额接口"
+// in the language of msgs.
+func (msgs Messages) AcctCustomName() string {
+	return Catalog.Format(msgs.locale, "acctCustomName", nil)
+}
+
+// AcctBadEnv says "请填写变量名，例如 MY_API_KEY。粘贴密钥请切换到系统钥匙串。"
+// in the language the app shows.
+func AcctBadEnv() string {
+	return Catalog.Say("acctBadEnv", nil)
+}
+
+// AcctBadEnv says "请填写变量名，例如 MY_API_KEY。粘贴密钥请切换到系统钥匙串。"
+// in the language of msgs.
+func (msgs Messages) AcctBadEnv() string {
+	return Catalog.Format(msgs.locale, "acctBadEnv", nil)
+}
+
+// AcctRegionCN says "中国站"
+// in the language the app shows.
+func AcctRegionCN() string {
+	return Catalog.Say("acctRegionCN", nil)
+}
+
+// AcctRegionCN says "中国站"
+// in the language of msgs.
+func (msgs Messages) AcctRegionCN() string {
+	return Catalog.Format(msgs.locale, "acctRegionCN", nil)
+}
+
+// AcctRegionIntl says "国际站"
+// in the language the app shows.
+func AcctRegionIntl() string {
+	return Catalog.Say("acctRegionIntl", nil)
+}
+
+// AcctRegionIntl says "国际站"
+// in the language of msgs.
+func (msgs Messages) AcctRegionIntl() string {
+	return Catalog.Format(msgs.locale, "acctRegionIntl", nil)
+}
+
+// AcctRegion says "服务区域"
+// in the language the app shows.
+func AcctRegion() string {
+	return Catalog.Say("acctRegion", nil)
+}
+
+// AcctRegion says "服务区域"
+// in the language of msgs.
+func (msgs Messages) AcctRegion() string {
+	return Catalog.Format(msgs.locale, "acctRegion", nil)
+}
+
+// AcctBailianName says "百炼托管智能体"
+// in the language the app shows.
+func AcctBailianName() string {
+	return Catalog.Say("acctBailianName", nil)
+}
+
+// AcctBailianName says "百炼托管智能体"
+// in the language of msgs.
+func (msgs Messages) AcctBailianName() string {
+	return Catalog.Format(msgs.locale, "acctBailianName", nil)
+}
+
+// AcctNoMatch says "找不到匹配的服务"
+// in the language the app shows.
+func AcctNoMatch() string {
+	return Catalog.Say("acctNoMatch", nil)
+}
+
+// AcctNoMatch says "找不到匹配的服务"
+// in the language of msgs.
+func (msgs Messages) AcctNoMatch() string {
+	return Catalog.Format(msgs.locale, "acctNoMatch", nil)
+}
+
+// AccountChangedError says "环境变量里的密钥已更换。为分开保留账单，请新建账户，或编辑此账户改用新的变量名。"
+// in the language the app shows.
+func AccountChangedError() string {
+	return Catalog.Say("accountChangedError", nil)
+}
+
+// AccountChangedError says "环境变量里的密钥已更换。为分开保留账单，请新建账户，或编辑此账户改用新的变量名。"
+// in the language of msgs.
+func (msgs Messages) AccountChangedError() string {
+	return Catalog.Format(msgs.locale, "accountChangedError", nil)
+}
+
+// AcctLinked says "关联本机工具"
+// in the language the app shows.
+func AcctLinked() string {
+	return Catalog.Say("acctLinked", nil)
+}
+
+// AcctLinked says "关联本机工具"
+// in the language of msgs.
+func (msgs Messages) AcctLinked() string {
+	return Catalog.Format(msgs.locale, "acctLinked", nil)
+}
+
+// AcctLinksHelp says "可多选。仅用于跳转，云端账单和工具估算分开统计。"
+// in the language the app shows.
+func AcctLinksHelp() string {
+	return Catalog.Say("acctLinksHelp", nil)
+}
+
+// AcctLinksHelp says "可多选。仅用于跳转，云端账单和工具估算分开统计。"
+// in the language of msgs.
+func (msgs Messages) AcctLinksHelp() string {
+	return Catalog.Format(msgs.locale, "acctLinksHelp", nil)
+}
+
+// AcctLinkedAccounts says "关联账户"
+// in the language the app shows.
+func AcctLinkedAccounts() string {
+	return Catalog.Say("acctLinkedAccounts", nil)
+}
+
+// AcctLinkedAccounts says "关联账户"
+// in the language of msgs.
+func (msgs Messages) AcctLinkedAccounts() string {
+	return Catalog.Format(msgs.locale, "acctLinkedAccounts", nil)
+}
+
+// AcctTools says "本机用量"
+// in the language the app shows.
+func AcctTools() string {
+	return Catalog.Say("acctTools", nil)
+}
+
+// AcctTools says "本机用量"
+// in the language of msgs.
+func (msgs Messages) AcctTools() string {
+	return Catalog.Format(msgs.locale, "acctTools", nil)
+}
+
+// AcctNoData says "近 30 天暂无用量记录"
+// in the language the app shows.
+func AcctNoData() string {
+	return Catalog.Say("acctNoData", nil)
+}
+
+// AcctNoData says "近 30 天暂无用量记录"
+// in the language of msgs.
+func (msgs Messages) AcctNoData() string {
+	return Catalog.Format(msgs.locale, "acctNoData", nil)
+}
+
+// AcctClear says "清空本机 AI …"
+// in the language the app shows.
+func AcctClear() string {
+	return Catalog.Say("acctClear", nil)
+}
+
+// AcctClear says "清空本机 AI …"
+// in the language of msgs.
+func (msgs Messages) AcctClear() string {
+	return Catalog.Format(msgs.locale, "acctClear", nil)
+}
+
+// AcctToolSearch says "搜索本机工具"
+// in the language the app shows.
+func AcctToolSearch() string {
+	return Catalog.Say("acctToolSearch", nil)
+}
+
+// AcctToolSearch says "搜索本机工具"
+// in the language of msgs.
+func (msgs Messages) AcctToolSearch() string {
+	return Catalog.Format(msgs.locale, "acctToolSearch", nil)
+}
+
+// AiNoneSelected says "尚未开启本机工具采集。"
+// in the language the app shows.
+func AiNoneSelected() string {
+	return Catalog.Say("aiNoneSelected", nil)
+}
+
+// AiNoneSelected says "尚未开启本机工具采集。"
+// in the language of msgs.
+func (msgs Messages) AiNoneSelected() string {
+	return Catalog.Format(msgs.locale, "aiNoneSelected", nil)
+}
+
+// AiChooseAgents says "选择采集工具"
+// in the language the app shows.
+func AiChooseAgents() string {
+	return Catalog.Say("aiChooseAgents", nil)
+}
+
+// AiChooseAgents says "选择采集工具"
+// in the language of msgs.
+func (msgs Messages) AiChooseAgents() string {
+	return Catalog.Format(msgs.locale, "aiChooseAgents", nil)
 }

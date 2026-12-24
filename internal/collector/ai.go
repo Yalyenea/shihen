@@ -19,9 +19,11 @@ import (
 
 type scanner struct {
 	agent, source, home, salt string
+	piSessions                string
 	cursors                   map[string]domain.Cursor
 	files                     []string
 	hot                       map[string]bool
+	scanned                   map[string]os.FileInfo
 	discovered                time.Time
 	discoveryErr              error
 }
@@ -34,6 +36,23 @@ func newAI(agent string) source {
 			return waitStatus(ctx, emit, status(id, "usage", domain.Unsupported))
 		}
 		s := newScanner(agent, home, resume)
+		switch agent {
+		case "pi":
+			if dir := os.Getenv("PI_CODING_AGENT_DIR"); dir != "" {
+				s.home = piAgentDir(home, dir)
+				s.piSessions = "sessions"
+			}
+		case "omp":
+			s.ompRoot(home)
+		case "kimi":
+			if dir := os.Getenv("KIMI_CODE_HOME"); dir != "" {
+				s.home = dir
+			}
+		case "qwen":
+			if dir := os.Getenv("QWEN_HOME"); dir != "" {
+				s.home = dir
+			}
+		}
 		h := health{}
 		return s.pollUsage(ctx, 5*time.Second, emit, func() error {
 			now := time.Now()
@@ -74,6 +93,13 @@ func newAI(agent string) source {
 					st.Detail = "session_read"
 				}
 			}
+			if full {
+				for path := range s.scanned {
+					if _, present := s.hot[path]; !present {
+						delete(s.scanned, path)
+					}
+				}
+			}
 			return h.report(emit, st)
 		})
 	}}
@@ -85,7 +111,13 @@ func startDay(t time.Time) time.Time {
 }
 
 func newScanner(agent, home string, resume []domain.Cursor) *scanner {
-	s := &scanner{agent: agent, source: "ai:" + agent, home: filepath.Join(home, "."+agent), hot: make(map[string]bool), cursors: make(map[string]domain.Cursor)}
+	s := &scanner{agent: agent, source: "ai:" + agent, home: filepath.Join(home, "."+agent), hot: make(map[string]bool), scanned: make(map[string]os.FileInfo), cursors: make(map[string]domain.Cursor)}
+	switch agent {
+	case "pi", "omp":
+		s.piSessions = "agent/sessions"
+	case "kimi":
+		s.home = filepath.Join(home, ".kimi-code")
+	}
 	// The salt lives only in this source's local cursors, never in UI events.
 	for _, cur := range resume {
 		if cur.Source != s.source {
@@ -150,10 +182,20 @@ func (s *scanner) discover(from time.Time) []string {
 		}
 	}
 	switch s.agent {
+	case "kimi":
+		return kimiFiles(s.home, entries)
+	case "omp":
+		return ompFiles(s.home, s.piSessions, entries)
+	case "qwen":
+		for _, project := range entries("projects") {
+			if project.IsDir() {
+				add(filepath.Join("projects", project.Name(), "chats"), "")
+			}
+		}
 	case "pi":
-		for _, dir := range entries("agent/sessions") {
+		for _, dir := range entries(s.piSessions) {
 			if dir.IsDir() {
-				add(filepath.Join("agent/sessions", dir.Name()), "")
+				add(filepath.Join(s.piSessions, dir.Name()), "")
 			}
 		}
 	case "claude", "qoder", "qoder-cn":
@@ -188,6 +230,9 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 		return nil
 	}
 	s.hot[path] = time.Since(info.ModTime()) < 10*time.Minute
+	if sameStamp(s.scanned[path], info) {
+		return nil
+	}
 	rel, err := filepath.Rel(s.home, path)
 	if err != nil {
 		return err
@@ -215,6 +260,9 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 	}
 	c := checkpoint{Salt: s.salt, File: file}
 	key := c.hash(s.source, filepath.Base(path))
+	if s.agent == "kimi" || s.agent == "omp" || s.agent == "qwen" {
+		key = c.hash(s.source, rel)
+	}
 	if s.agent == "claude" || s.agent == "qoder" || s.agent == "qoder-cn" {
 		parts := strings.Split(filepath.ToSlash(rel), "/")
 		if len(parts) >= 3 && parts[0] == "projects" {
@@ -225,6 +273,14 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 	}
 	c.Session = c.hash("stream", key)
 	c.UsageVersion = 1
+	if s.agent == "kimi" {
+		// Multiple agents in one Kimi Code session have separate wire files.
+		c.Session = c.hash("session", filepath.Dir(filepath.Dir(filepath.Dir(rel))))
+	}
+	if s.agent == "pi" {
+		// Replay old assistant IDs in place, adding Pi costs and operations.
+		c.UsageVersion = 2
+	}
 	pos := int64(0)
 	if cur, ok := s.cursors[key]; ok && cur.Position >= 0 {
 		var saved checkpoint
@@ -239,6 +295,7 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 		}
 	}
 	if pos == info.Size() {
+		s.scanned[path] = info
 		return nil
 	}
 	r := bufio.NewReaderSize(io.NewSectionReader(f, pos, info.Size()-pos), 64<<10)
@@ -272,11 +329,16 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 			return err
 		}
 		var u *domain.Usage
-		if s.agent == "codex" {
+		switch s.agent {
+		case "codex":
 			u = c.codex(line, from, pos, &page)
-		} else if s.agent == "pi" {
-			u = c.pi(line, from)
-		} else {
+		case "kimi":
+			u = c.kimi(line, from, key, pos)
+		case "qwen":
+			u = c.qwen(line, from, pos)
+		case "pi", "omp":
+			u = c.pi(s.agent, line, from)
+		default:
 			u = c.assistant(s.agent, line, from)
 		}
 		if u != nil {
@@ -294,7 +356,29 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 			}
 		}
 	}
-	return flush()
+	if err := flush(); err != nil {
+		return err
+	}
+	if ctx.Err() == nil {
+		s.scanned[path] = info
+	}
+	return nil
+}
+
+func sameStamp(a, b os.FileInfo) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Size() == b.Size() && a.ModTime() == b.ModTime() && os.SameFile(a, b)
+}
+
+type dbStamp struct {
+	db, wal os.FileInfo
+	from    int64
+}
+
+func (d dbStamp) matches(other dbStamp) bool {
+	return d.from == other.from && sameStamp(d.db, other.db) && sameStamp(d.wal, other.wal)
 }
 
 // Never advance over a partial tail. Discard oversized lines in bounded chunks.

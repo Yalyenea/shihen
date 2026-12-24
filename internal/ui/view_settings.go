@@ -17,8 +17,35 @@ import (
 )
 
 func viewSettings(st *appState) {
+	if st.host.Accounts == nil {
+		preferences(st)
+		return
+	}
+	accounts := ui.NewSignal(st.revealAccounts)
+	st.revealAccounts = false
+	ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
+		pageTabs(accounts, locales.AcctPrefs(), locales.AcctTitle())
+		ui.Show(accounts, func() { accountSettings(st) }, func() { preferences(st) })
+	})
+}
+
+func preferences(st *appState) {
 	st.refreshDBStats()
 	confirmClear := ui.NewSignal(false)
+	category := ui.NewSignal("all")
+	confirmCategory := ui.NewSignal(false)
+	choices := []choice[string]{{"all", locales.AllData()}, {"apps", locales.Apps()}, {"keys", locales.Keyboard()}, {"system", locales.System()}, {"ai", locales.AiUsage()}}
+	ui.AlertDialog(confirmCategory, locales.ClearData(), func() string {
+		if category.Get() == "ai" {
+			return locales.AcctClear()
+		}
+		for _, o := range choices {
+			if o.value == category.Get() {
+				return locales.ClearCategory(o.label)
+			}
+		}
+		return ""
+	}, ui.AlertButton{Label: locales.Cancel()}, ui.AlertButton{Label: locales.ClearSelected(), Destructive: true, OnClick: func() { st.clearData(category.Peek()) }})
 
 	ui.AlertDialog(
 		confirmClear,
@@ -35,55 +62,52 @@ func viewSettings(st *appState) {
 	)
 
 	size := ui.Current().Size()
-	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-		ui.Box().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(20), s.Dynamic(func() s.Attr {
-			width := size.Get().Width
-			if st.sidebarOpen.Get() {
-				width -= sidebarWidth(width)
+	ui.Box().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(36), s.Dynamic(func() s.Attr {
+		width := size.Get().Width
+		if st.sidebarOpen.Get() {
+			width -= sidebarWidth(width)
+		}
+		if width >= 940 {
+			return s.Columns(s.Repeat(2, s.Fr(1)))
+		}
+		return s.Columns(s.Repeat(1, s.Fr(1)))
+	})).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(32)).Children(func() {
+			monitorSettings(st)
+			menuBarSettings(st)
+			generalSettings(st)
+			if st.host.SetHistory != nil {
+				historySettings(st)
 			}
-			if width >= 1024 {
-				return s.Of(s.MaxWidth(1080), s.Columns(s.Repeat(2, s.Fr(1))))
+		})
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(32)).Children(func() {
+			collectionSettings(st)
+			if st.host.SetAI != nil {
+				ui.Show(st.aiEnabled, func() { aiCollectionSettings(st) })
 			}
-			return s.Of(s.MaxWidth(680), s.Columns(s.Repeat(1, s.Fr(1))))
-		})).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(20)).Children(func() {
-				monitorSettings(st)
-				menuBarSettings(st)
-				generalSettings(st)
-				if st.host.SetHistory != nil {
-					historySettings(st)
+			storageSettings(st, category, choices, func() {
+				if st.storageBusy.Load() {
+					return
 				}
-			})
-			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(20)).Children(func() {
-				collectionSettings(st)
-				if st.host.SetAI != nil {
-					ui.Show(st.aiEnabled, func() { aiCollectionSettings(st) })
+				if category.Peek() == "all" {
+					confirmClear.Set(true)
+				} else {
+					confirmCategory.Set(true)
 				}
-				storageSettings(st, func() { confirmClear.Set(true) })
 			})
 		})
 	})
 }
 
-var (
-	settingsSurface   = s.Palette.Surface
-	settingsSelection = s.Palette.SurfacePressed
-	settingsRule      = s.Palette.Border
-	icoStorage        = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><ellipse cx="8" cy="3.75" rx="5.5" ry="2.2"/><path d="M2.5 3.75v8.5c0 3 11 3 11 0v-8.5M2.5 8c0 3 11 3 11 0"/></svg>`))
-)
-
-func settingsGroup(title string, icon *ui.SVG, body func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Padding(16, 18, 12, 18), s.Gap(4), s.Radius(16), s.Background(settingsSurface), s.BorderWidth(1), s.BorderColor(settingsRule)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.TextColor(colAccent), s.Padding(0, 0, 8, 0)).Children(func() {
-			ui.Icon(icon).Style(s.Width(17), s.Height(17))
-			ui.Text(title).Style(stSecTitle)
-		})
+func settingsGroup(title string, body func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+		sectionHeader(title, nil)
 		body()
 	})
 }
 
 func settingsDivider() {
-	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(6, 0), s.Background(settingsRule))
+	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(5, 0), s.Background(colTrack))
 }
 
 func settingRow(title string, control func()) {
@@ -100,10 +124,10 @@ type choice[T comparable] struct {
 
 func settingOptions[T comparable](title string, current func() T, selectValue func(T), labelFor func(string) string, options ...choice[T]) {
 	settingRow(title, func() {
-		ui.Row().Style(s.Padding(3), s.Gap(2), s.Align(s.Center), s.Radius(10), s.Background(colHover)).Children(func() {
+		ui.Row().Style(s.Gap(3), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			for _, o := range options {
 				ui.Text(o.label).Style(stRangeTab, s.Padding(5, 9),
-					s.When(func() bool { return current() == o.value }, s.Background(settingsSelection), s.TextColor(colAccent), s.FontWeight(s.Semibold), s.Hover(s.Background(settingsSelection))),
+					s.When(func() bool { return current() == o.value }, stRangeTabActive),
 				).Label(labelFor(o.label)).OnClick(func() { selectValue(o.value) })
 			}
 		})
@@ -111,8 +135,8 @@ func settingOptions[T comparable](title string, current func() T, selectValue fu
 }
 
 func menuBarSettings(st *appState) {
-	settingsGroup(locales.MenuBar(), icoApps, func() {
-		ui.Row().Style(s.Width(s.Fill), s.MinHeight(52), s.Radius(10), s.Padding(8, 12), s.Gap(10), s.Align(s.Center), s.Background(colActiveBg)).Children(func() {
+	settingsGroup(locales.MenuBar(), func() {
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(42), s.Gap(10), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.Preview()).Style(stMicroLabel)
 			ui.Spacer()
 			ui.Dynamic(func() {
@@ -170,14 +194,12 @@ func menuBarSettings(st *appState) {
 			return st.trayCfg.Get().Style != TrayStyleIconOnly && (domain.AppMetrics|domain.AIMonitor)&^st.disabled() != 0
 		}, func() {
 			settingRow(locales.Metrics(), func() {
-				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
 					metric := func(key domain.ResourceMask, label string, field func(*TrayConfig) *bool) {
 						ui.Show(func() bool { return st.disabled()&key == 0 }, func() {
 							selected := func() bool { cfg := st.trayCfg.Get(); return *field(&cfg) }
 							ui.Text(label).Style(
-								stRangeTab, s.Padding(5, 8), s.Background(colHover),
-								s.When(selected, s.Background(colAccent), s.TextColor(s.Palette.AccentText),
-									s.Hover(s.Background(colAccent), s.TextColor(s.Palette.AccentText))),
+								stRangeTab, s.Padding(5, 8), s.When(selected, stRangeTabActive),
 							).Label(locales.MetricLabel(label)).OnClick(func() {
 								st.updateTray(func(c *TrayConfig) { v := field(c); *v = !*v })
 							})
@@ -204,7 +226,7 @@ func menuBarSettings(st *appState) {
 }
 
 func generalSettings(st *appState) {
-	settingsGroup(locales.General(), icoSettings, func() {
+	settingsGroup(locales.General(), func() {
 		chosen := ""
 		if st.host.ChosenLocale != nil {
 			chosen = st.host.ChosenLocale()
@@ -220,6 +242,16 @@ func generalSettings(st *appState) {
 			choice[string]{ThemeModeSystem, locales.FollowSystem()}, choice[string]{ThemeModeLight, locales.Light()}, choice[string]{ThemeModeDark, locales.Dark()})
 		settingOptions(locales.Navigation(), st.sidebarOpen.Get, st.setSidebarOpen, locales.NavigationLabel,
 			choice[bool]{false, locales.TopBar()}, choice[bool]{true, locales.Sidebar()})
+		settingRow(locales.SeparateRanges(), func() {
+			separate := ui.NewSignal(st.pageRanges != nil)
+			ui.Switch(separate, "").Label(locales.SeparateRanges()).OnChange(func() {
+				on := separate.Peek()
+				st.setSeparateRanges(on)
+				if st.host.SetSeparateRanges != nil {
+					st.host.SetSeparateRanges(on)
+				}
+			})
+		})
 		settingsDivider()
 		if st.host.AutostartSupported {
 			settingRow(locales.LaunchAtLogin(), func() {
@@ -238,7 +270,7 @@ func generalSettings(st *appState) {
 }
 
 func collectionSettings(st *appState) {
-	settingsGroup(locales.Permissions(), icoSystem, func() {
+	settingsGroup(locales.Permissions(), func() {
 		ui.Dynamic(func() {
 			snap := st.historyFrame.Get()
 			if snap == nil || len(snap.Status) == 0 {
@@ -268,43 +300,58 @@ func (st *appState) updateAI(next domain.AISettings) {
 }
 
 func aiCollectionSettings(st *appState) {
-	settingsGroup(locales.AiUsage(), icoAI, func() {
-		ui.Text(locales.AiCollectionHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.45), s.Padding(0, 0, 6, 0))
-		settingsDivider()
-		for _, agent := range st.host.AIAgents {
-			name := friendlyAgent(agent, "")
-			if agent == "agy" {
-				name = "Antigravity CLI (agy)"
+	group := ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+		query := ui.NewSignal("")
+		sectionHeader(locales.AiUsage(), func() {
+			if len(st.host.AIAgents) > 8 {
+				compactSearchField(query, locales.AcctToolSearch(), locales.AcctToolSearch())
 			}
-			on := ui.NewSignal(st.aiSettings.Selected(agent))
-			settingRow(name, func() {
-				ui.Dynamic(func() {
-					if !on.Get() {
-						ui.Text(locales.Disabled()).Style(stSubtle)
-						return
-					}
-					if snap := st.historyFrame.Get(); snap != nil {
-						var selected *domain.Status
-						for i := range snap.Status {
-							cs := &snap.Status[i]
-							if cs.Source == "ai:"+agent && (selected == nil || statusSortRank(cs.State) < statusSortRank(selected.State)) {
-								selected = cs
-							}
-						}
-						if selected != nil {
-							_, col, text := collectorStatus(*selected, snap.AsOfMS)
-							ui.Text(text).Style(stMuted, s.TextColor(col), s.SingleLine(true)).Tooltip(text)
+		})
+		ui.Text(locales.AiCollectionHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.45), s.Padding(0, 0, 6, 0))
+		ui.Dynamic(func() {
+			filter := strings.ToLower(strings.TrimSpace(query.Get()))
+			for _, agent := range st.host.AIAgents {
+				name := friendlyAgent(agent, "")
+				if agent == "agy" {
+					name = "Antigravity CLI (agy)"
+				}
+				if !strings.Contains(strings.ToLower(name), filter) {
+					continue
+				}
+				on := ui.NewSignal(st.aiSettings.Selected(agent))
+				settingRow(name, func() {
+					ui.Dynamic(func() {
+						if !on.Get() {
+							ui.Text(locales.Disabled()).Style(stSubtle)
 							return
 						}
-					}
-					ui.Text("—").Style(stSubtle)
+						if snap := st.historyFrame.Get(); snap != nil {
+							var selected *domain.Status
+							for i := range snap.Status {
+								cs := &snap.Status[i]
+								if cs.Source == "ai:"+agent && (selected == nil || statusSortRank(cs.State) < statusSortRank(selected.State)) {
+									selected = cs
+								}
+							}
+							if selected != nil {
+								_, col, text := collectorStatus(*selected, snap.AsOfMS)
+								ui.Text(text).Style(stMuted, s.TextColor(col), s.SingleLine(true)).Tooltip(text)
+								return
+							}
+						}
+						ui.Text("—").Style(stSubtle)
+					})
+					ui.Switch(on, "").Label(locales.CollectAgent(name)).OnChange(func() {
+						st.updateAI(st.aiSettings.WithAgent(agent, on.Peek()))
+					})
 				})
-				ui.Switch(on, "").Label(locales.CollectAgent(name)).OnChange(func() {
-					st.updateAI(st.aiSettings.WithAgent(agent, on.Peek()))
-				})
-			})
-		}
+			}
+		})
 	})
+	if st.revealAgents {
+		st.revealAgents = false
+		group.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
+	}
 }
 
 func storageSize(n int64) string {
@@ -351,7 +398,7 @@ func monitorSettings(st *appState) {
 			})
 		})
 	}
-	settingsGroup(locales.MonitorItems(), icoSystem, func() {
+	settingsGroup(locales.MonitorItems(), func() {
 		ui.Text(locales.MonitorHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
 		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(2, s.Fr(1))), s.GapX(24)).Children(func() {
 			if st.host.SetHistory != nil {
@@ -394,17 +441,14 @@ func historySettings(st *appState) {
 				}
 				ui.Show(func() bool { return st.recording.Get().MonitorOff&key == 0 }, func() {
 					selected := func() bool { current := st.recording.Get(); return *mask(&current)&key == 0 }
-					ui.Text(name).Style(stRangeTab, s.Padding(5, 8), s.Background(colHover),
-						s.When(selected, s.Background(colAccent), s.TextColor(s.Palette.AccentText),
-							s.Hover(s.Background(colAccent), s.TextColor(s.Palette.AccentText))),
-					).Label(locales.HistoryMetric(title, name)).OnClick(func() {
+					ui.Text(name).Style(stRangeTab, s.Padding(5, 8), s.When(selected, stRangeTabActive)).Label(locales.HistoryMetric(title, name)).OnClick(func() {
 						st.updateRecording(func(cfg *domain.HistorySettings) { *mask(cfg) ^= key })
 					})
 				})
 			}
 		})
 	}
-	settingsGroup(locales.RecordHistory(), icoOverview, func() {
+	settingsGroup(locales.RecordHistory(), func() {
 		ui.Text(locales.HistoryHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
 		ui.Show(func() bool { return st.disabled()&domain.ActivityMonitor == 0 }, func() {
 			toggle(locales.RecordActivity(), func(s *domain.HistorySettings) *bool { return &s.ActivityOff })
@@ -500,8 +544,8 @@ func retentionOptions(st *appState) {
 		choice[int]{30, locales.DaysThirty()}, choice[int]{90, locales.DaysNinety()}, choice[int]{365, locales.YearOne()}, choice[int]{0, locales.Forever()})
 }
 
-func storageSettings(st *appState, confirm func()) {
-	settingsGroup(locales.Storage(), icoStorage, func() {
+func storageSettings(st *appState, category *ui.Signal[string], choices []choice[string], confirm func()) {
+	settingsGroup(locales.Storage(), func() {
 		ui.Dynamic(func() {
 			if msg := writeWarning(st.snap.Get()); msg != "" {
 				ui.Text(msg).Style(stMuted, s.TextColor(colRose), s.Width(s.Fill))
@@ -532,7 +576,7 @@ func storageSettings(st *appState, confirm func()) {
 				}).Style(stMuted)
 			})
 			if st.host.ShowDBInFolder != nil {
-				ui.Text(locales.Reveal()).Style(stActionBtn).OnClick(st.showDBInFolder)
+				ui.Text(locales.Reveal()).Style(stInlineLink, s.TextColor(colAccent)).OnClick(st.showDBInFolder)
 			}
 		})
 		settingsDivider()
@@ -540,13 +584,20 @@ func storageSettings(st *appState, confirm func()) {
 		if st.host.ExportData != nil {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true)).Children(func() {
 				ui.Text(locales.ExportRange()).Style(stBody, s.FontWeight(s.Medium))
-				rangePicker(st)
+				rangePicker(st.exportRange)
 			})
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(6, 0, 2, 0)).Children(func() {
 			if st.host.ExportData != nil {
-				ui.Text(locales.ExportJSON()).Style(stActionBtn).OnClick(func() { st.exportData("json") })
-				ui.Text(locales.ExportCSV()).Style(stActionBtn).OnClick(func() { st.exportData("csv") })
+				ui.Text(locales.ExportJSON()).Style(stInlineLink, s.TextColor(colAccent)).OnClick(func() { st.exportData("json") })
+				ui.Text(locales.ExportCSV()).Style(stInlineLink, s.TextColor(colAccent)).OnClick(func() { st.exportData("csv") })
+			}
+		})
+		settingsDivider()
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(6)).Children(func() {
+			ui.Text(locales.ClearScope()).Style(stBody)
+			for _, o := range choices {
+				ui.Text(o.label).Style(stRangeTab, s.Padding(4, 6), s.When(func() bool { return category.Get() == o.value }, stRangeTabActive)).Label(locales.ClearScope() + " · " + o.label).OnClick(func() { category.Set(o.value) })
 			}
 			ui.Spacer()
 			ui.Text(locales.ClearData()).Style(stDangerBtn).OnClick(confirm)
@@ -628,7 +679,7 @@ func renderCollectorStatusRow(st *appState, cs domain.Status, nowMS int64) {
 		ui.Text(stateText).Style(s.FontSize(12), s.TextColor(stateCol), s.NoWrap(true))
 		if cs.State == domain.NeedsPermission && permKind != "" {
 			kind := permKind
-			ui.Text(locales.OpenSettings()).Style(stActionBtn).Label(locales.Authorize(kind)).OnClick(func() {
+			ui.Text(locales.OpenSettings()).Style(stInlineLink, s.TextColor(colAccent)).Label(locales.Authorize(kind)).OnClick(func() {
 				st.openPermission(kind)
 			})
 		}

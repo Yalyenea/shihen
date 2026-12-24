@@ -24,6 +24,7 @@ var _ domain.Dashboard = (*Engine)(nil)
 
 type Engine struct {
 	store   domain.Store
+	cloud   *Accounts
 	sources []domain.Collector
 	updates chan *domain.Snapshot
 	changed chan struct{}
@@ -106,7 +107,7 @@ func (e *Engine) SetHistory(settings domain.HistorySettings) {
 
 func (e *Engine) SetAI(settings domain.AISettings) {
 	e.mu.Lock()
-	settings.DisabledAgents = slices.Clone(settings.DisabledAgents)
+	settings.EnabledAgents = slices.Clone(settings.EnabledAgents)
 	e.aiSettings = settings
 	e.mu.Unlock()
 	e.notify()
@@ -186,13 +187,25 @@ func (e *Engine) CountBefore(ctx context.Context, beforeMS int64) (int64, error)
 func (e *Engine) Clear(ctx context.Context, scope string) error {
 	var err error
 	if opErr := e.runOp(ctx, func(r *runner) {
-		if clearErr := r.store.Clear(ctx, scope); clearErr != nil {
-			err = clearErr
+		err = r.store.Clear(ctx, scope)
+		if err != nil && !errors.Is(err, domain.ErrClearCompact) {
 			return
 		}
-		r.clearMemory(strings.ToLower(strings.TrimSpace(scope)))
+		scope = strings.ToLower(strings.TrimSpace(scope))
+		r.clearMemory(scope)
+		if scope == "ai" || scope == "all" {
+			r.reloadReports(ctx, true)
+		}
+		if scope != "system" {
+			r.ActivityDays = nil
+			r.activityDirty = true
+		}
+		if !r.pending() {
+			r.resetRetry()
+		}
 		r.History = nil
 		r.refresh(ctx)
+		r.refreshActivity(ctx)
 		r.publish()
 	}); opErr != nil {
 		return opErr
@@ -284,19 +297,24 @@ type message struct {
 type runner struct {
 	*Engine
 	aggregate
-	ioCtx      context.Context
-	events     chan message
-	active     int
-	keys       domain.Collector
-	stopKeys   context.CancelFunc
-	stopAI     map[string]context.CancelFunc
-	ai         domain.AISettings
-	byID       map[string]domain.Collector
-	resume     map[string][]domain.Cursor
-	restarts   map[string]int
-	retryAt    map[string]time.Time
-	dayStartMS int64
-	dirty      bool
+	ioCtx                      context.Context
+	events                     chan message
+	active                     int
+	keys                       domain.Collector
+	stopKeys                   context.CancelFunc
+	stopAI                     map[string]context.CancelFunc
+	ai                         domain.AISettings
+	byID                       map[string]domain.Collector
+	resume                     map[string][]domain.Cursor
+	restarts                   map[string]int
+	retryAt                    map[string]time.Time
+	dayStartMS                 int64
+	dirty                      bool
+	activityDirty              bool
+	retry                      time.Time
+	failures                   int
+	discardKeys                bool
+	appsCleared, systemCleared int64
 }
 
 func (r *runner) initialize(ctx context.Context) error {
@@ -314,6 +332,9 @@ func (r *runner) initialize(ctx context.Context) error {
 			return fmt.Errorf("prune: %w", err)
 		}
 	}
+	if err := r.initAccounts(ctx); err != nil {
+		return err
+	}
 	r.Selected = domain.Today
 	if err := r.read(ctx); err != nil {
 		return err
@@ -326,14 +347,18 @@ func (r *runner) initialize(ctx context.Context) error {
 	r.retryAt = make(map[string]time.Time)
 	for _, c := range r.sources {
 		id := c.ID()
-		if _, ok := r.resume[id]; ok {
+		if _, ok := r.byID[id]; ok {
 			return fmt.Errorf("duplicate collector ID %q", id)
+		}
+		r.byID[id] = c
+		// startAI loads cursors on demand once this agent is selected.
+		if strings.HasPrefix(id, "ai:") {
+			continue
 		}
 		cursors, err := r.store.LoadCursors(ctx, id)
 		if err != nil {
 			return err
 		}
-		r.byID[id] = c
 		r.resume[id] = cursors
 		if id == "key_stats" {
 			r.keys = c
@@ -404,6 +429,10 @@ func (r *runner) prune(ctx context.Context, cutoff int64) bool {
 		return false
 	}
 	r.Status = slices.DeleteFunc(r.Status, func(s domain.Status) bool { return s.Source == "storage" && s.Capability == "prune" })
+	r.ActivityDays = nil
+	r.activityDirty = true
+	r.reloadReports(ctx, false)
+	r.History = nil
 	return true
 }
 
@@ -430,6 +459,7 @@ func (r *runner) controls(ctx context.Context) {
 		r.LiveApps = nil
 	}
 	r.recording = history
+	r.accountControls(ctx)
 	r.IdleMinutes = idleMin
 	if retDays != r.RetentionDays {
 		cutoff := domain.RetentionCutoff(time.Now(), retDays)
@@ -443,8 +473,8 @@ func (r *runner) controls(ctx context.Context) {
 			r.mu.Unlock()
 		} else {
 			if cutoff > r.cutoff {
-				r.History = nil
 				r.refresh(ctx)
+				r.refreshActivity(ctx)
 			}
 			r.RetentionDays = retDays
 			r.cutoff = cutoff
@@ -476,7 +506,7 @@ func (r *runner) controls(ctx context.Context) {
 			}
 		}
 	}
-	if keys && r.stopKeys == nil {
+	if _, waiting := r.retryAt["key_stats"]; keys && r.stopKeys == nil && !waiting {
 		if r.keys == nil {
 			r.report(domain.Status{Source: "key_stats", Capability: "keyboard", State: domain.Unsupported})
 		} else {
@@ -495,12 +525,21 @@ func (r *runner) controls(ctx context.Context) {
 }
 
 func (r *runner) clearMemory(scope string) {
+	now := time.Now().UnixMilli()
+	if (scope == "keys" || scope == "all") && r.stopKeys != nil {
+		// The collector owns a partially accumulated minute. Discard its final
+		// delta and all queued deltas through its ordered exit message.
+		r.discardKeys = true
+		r.stopKeys()
+	}
 	clearApps := func() {
+		r.appsCleared = now
 		r.batch.Sessions = nil
 		r.session = domain.Session{}
 		r.Current = nil
 	}
 	clearSys := func() {
+		r.systemCleared = now
 		r.batch.System = nil
 		r.batch.AppResources = nil
 		r.Recent = nil
@@ -539,6 +578,7 @@ func (r *runner) accept(m message) {
 			}
 		}
 		if m.source == "key_stats" {
+			r.discardKeys = false
 			if r.stopKeys != nil {
 				r.stopKeys()
 				r.stopKeys = nil
@@ -547,7 +587,7 @@ func (r *runner) accept(m message) {
 				r.notify()
 			}
 		}
-		if m.err != nil && !m.canceled {
+		if !m.canceled && (m.err != nil || m.source == "key_stats" || strings.HasPrefix(m.source, "ai:")) {
 			r.report(domain.Status{Source: m.source, Capability: "collector", State: domain.Error, Detail: "collector_failed"})
 			if m.source != "key_stats" || r.KeyboardEnabled {
 				attempt := r.restarts[m.source]
@@ -556,6 +596,13 @@ func (r *runner) accept(m message) {
 				r.retryAt[m.source] = time.Now().Add(delay)
 			}
 		}
+		return
+	}
+	ev := m.event
+	if (ev.Keys != nil && r.discardKeys) ||
+		(ev.Foreground != nil && r.appsCleared != 0 && ev.Foreground.ObservedAt.UnixMilli() <= r.appsCleared) ||
+		(ev.System != nil && r.systemCleared != 0 && ev.System.AtMS <= r.systemCleared) ||
+		(ev.AppResources != nil && r.systemCleared != 0 && ev.AppResources.AtMS-ev.AppResources.IntervalMS <= r.systemCleared) {
 		return
 	}
 	if m.event.Status != nil && ((m.source == "key_stats" && !r.KeyboardEnabled) || (strings.HasPrefix(m.source, "ai:") && !r.aiEnabled(m.source))) {
@@ -578,20 +625,25 @@ func (r *runner) run(ctx context.Context) error {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	next := time.Now().Add(flushInterval)
-	var retry time.Time
-	failures := 0
-	for {
+	r.activityDirty = true
+	r.refreshActivity(ctx)
+	if r.ActivityDays != nil {
+		r.publish()
+	}
+	// A producer can report cancellation before the select sees shutdown.
+	// Drain its final events without restarting it on the queued control wakeup.
+	for ctx.Err() == nil {
 		periodic := false
 		push := false
 		// Backpressure keeps an outage from queuing unlimited pages in RAM.
 		// The failed batch stays intact until its transaction commits.
 		events := r.events
-		if !retry.IsZero() {
+		if !r.retry.IsZero() {
 			events = nil
 		}
 		select {
 		case <-ctx.Done():
-			return r.drain()
+			continue
 		case op := <-r.ops:
 			op(r)
 		case <-r.changed:
@@ -600,8 +652,9 @@ func (r *runner) run(ctx context.Context) error {
 		case m := <-events:
 			r.accept(m)
 		case now := <-tick.C:
+			r.syncAccounts(now)
 			push = true
-			if retry.IsZero() && r.LastCommitMS == 0 && now.After(r.last) {
+			if r.retry.IsZero() && r.LastCommitMS == 0 && now.After(r.last) {
 				// Include the first still-open session before the next app poll.
 				r.extend(now)
 			}
@@ -634,6 +687,7 @@ func (r *runner) run(ctx context.Context) error {
 			todayMS := dayStart(now).UnixMilli()
 			if todayMS != r.dayStartMS {
 				r.dayStartMS = todayMS
+				r.activityDirty = true
 				if r.RetentionDays > 0 {
 					cutoff := domain.RetentionCutoff(now, r.RetentionDays)
 					if cutoff != r.cutoff && r.prune(ctx, cutoff) {
@@ -647,25 +701,24 @@ func (r *runner) run(ctx context.Context) error {
 				periodic = true
 			}
 		}
-		if !retry.IsZero() {
-			periodic = !time.Now().Before(retry)
+		if !r.retry.IsZero() {
+			periodic = !time.Now().Before(r.retry)
 		}
-		if periodic || (retry.IsZero() && len(r.batch.AI.Usage) >= 256) {
+		if periodic || (r.retry.IsZero() && len(r.batch.AI.Usage) >= 256) {
 			first := r.LastCommitMS == 0
 			if err := r.commit(); err != nil {
 				r.report(domain.Status{Source: "storage", Capability: "write", State: domain.Error, Detail: "commit_failed"})
-				retry = time.Now().Add(restartBackoffs[min(failures, len(restartBackoffs)-1)])
-				failures++
+				r.retry = time.Now().Add(restartBackoffs[min(r.failures, len(restartBackoffs)-1)])
+				r.failures++
 				r.publish()
 				continue
 			}
-			if failures > 0 {
-				r.Status = slices.DeleteFunc(r.Status, func(s domain.Status) bool { return s.Source == "storage" && s.Capability == "write" })
-				failures = 0
-				retry = time.Time{}
+			if r.failures > 0 {
+				r.resetRetry()
 			}
 			if periodic || first {
 				next = time.Now().Add(flushInterval)
+				r.refreshActivity(ctx)
 				if r.dirty || r.Selected == domain.Last24Hours {
 					r.refresh(ctx)
 				}
@@ -676,6 +729,27 @@ func (r *runner) run(ctx context.Context) error {
 			r.publish()
 		}
 	}
+	return r.drain()
+}
+
+func (r *runner) resetRetry() {
+	r.Status = slices.DeleteFunc(r.Status, func(s domain.Status) bool { return s.Source == "storage" && s.Capability == "write" })
+	r.retry = time.Time{}
+	r.failures = 0
+}
+
+func (r *runner) refreshActivity(ctx context.Context) {
+	if !r.activityDirty {
+		return
+	}
+	days, err := r.store.ReadActivity(ctx, time.Now())
+	if err != nil {
+		r.report(domain.Status{Source: "storage", Capability: "activity", State: domain.Error, Detail: "read_failed"})
+		return
+	}
+	r.Status = slices.DeleteFunc(r.Status, func(s domain.Status) bool { return s.Source == "storage" && s.Capability == "activity" })
+	r.ActivityDays = days
+	r.activityDirty = false
 }
 
 func (r *runner) drain() error {
@@ -703,6 +777,10 @@ func (r *runner) commit() error {
 	}
 	if err := r.store.Write(r.ioCtx, r.batch); err != nil {
 		return fmt.Errorf("commit telemetry: %w", err)
+	}
+	b := &r.batch
+	if len(b.Sessions)+len(b.Keys)+len(b.AI.Usage)+len(b.AI.ReplacedCodexIDs) > 0 {
+		r.activityDirty = true
 	}
 	r.batch = domain.Batch{}
 	r.LastCommitMS = time.Now().UnixMilli()

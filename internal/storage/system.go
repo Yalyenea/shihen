@@ -38,7 +38,7 @@ func systemQueries() (string, string) {
 		cols = append(cols, col)
 		updates = append(updates, col+"=CASE WHEN excluded.at_ms>=at_ms THEN coalesce(excluded."+col+","+col+") ELSE "+col+" END")
 		fields = append(fields, `(SELECT m2.`+col+` FROM sys_metrics m2 WHERE m2.minute_ms>lo-60000 AND m2.minute_ms<hi
-		 AND m2.at_ms>=lo AND m2.at_ms<hi AND m2.`+col+` IS NOT NULL ORDER BY m2.at_ms DESC LIMIT 1)`)
+		 AND m2.at_ms>=lo AND m2.at_ms<hi AND m2.`+col+` IS NOT NULL ORDER BY m2.minute_ms DESC LIMIT 1)`)
 	}
 	write := `INSERT INTO sys_metrics(` + strings.Join(cols, ",") + `) VALUES (?` + strings.Repeat(",?", len(cols)-1) + `)
 	 ON CONFLICT(minute_ms) DO UPDATE SET ` + strings.Join(updates, ",")

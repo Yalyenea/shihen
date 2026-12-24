@@ -105,10 +105,16 @@ func (ns *nettopStream) runOnce(ctx context.Context) {
 
 // parseNettopLine parses lines formatted as "<name>.<pid>,<bytes_in>,<bytes_out>,".
 func parseNettopLine(line string) (int32, netCounter, bool) {
-	parts := strings.Split(line, ",")
-	if len(parts) < 3 {
+	line = strings.TrimSuffix(line, ",")
+	last := strings.LastIndexByte(line, ',')
+	if last < 0 {
 		return 0, netCounter{}, false
 	}
+	first := strings.LastIndexByte(line[:last], ',')
+	if first < 0 {
+		return 0, netCounter{}, false
+	}
+	parts := [3]string{line[:first], line[first+1 : last], line[last+1:]}
 	dot := strings.LastIndexByte(parts[0], '.')
 	if dot <= 0 || dot >= len(parts[0])-1 {
 		return 0, netCounter{}, false

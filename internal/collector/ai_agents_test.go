@@ -37,8 +37,8 @@ func TestOpenCodeLateTokens(t *testing.T) {
 		('b','s',11,'{"role":"assistant","tokens":{"input":3,"output":5}}'),
 		('c','s',11,'{"role":"user"}')`)
 	const salt = "0123456789abcdef0123456789abcdef"
-	cur := restoreOpenCodeCursor([]domain.Cursor{{
-		Source: openCodeSource, StreamHash: openCodeStream,
+	cur := restoreMessageCursor("opencode", []domain.Cursor{{
+		Source: "ai:opencode", StreamHash: "opencode:messages",
 		Generation: `{"salt":"` + salt + `","pending":{}}`,
 	}})
 	scan := func() (pages []domain.AIPage) {
@@ -55,7 +55,7 @@ func TestOpenCodeLateTokens(t *testing.T) {
 	if len(first) != 1 || len(first[0].Usage) != 1 || cur.Salt != salt || cur.Pending["a"] == "" || cur.LastID != "c" {
 		t.Fatal("initial scan failed", cur, first)
 	}
-	cur = restoreOpenCodeCursor(first[0].Cursors)
+	cur = restoreMessageCursor("opencode", first[0].Cursors)
 	if got := scan(); len(got) != 0 {
 		t.Fatal("unmodified rows replayed", got)
 	}
@@ -214,6 +214,18 @@ func TestAgyUsage(t *testing.T) {
 	if err != nil || len(more.Usage) != 1 || more.Usage[0].EventID != u.EventID {
 		t.Fatal("response identity", more, err)
 	}
+	if _, err := db.Execute(ctx, "UPDATE gen_metadata SET data=? WHERE idx=0", data); err != nil {
+		t.Fatal(err)
+	}
+	resumedScanner := newScanner("agy", home, more.Cursors)
+	late, err := resumedScanner.scanAgy(ctx, path, from)
+	if err != nil || len(late.Usage) != 1 || len(late.Cursors) != 1 || late.Cursors[0].Position != 3 {
+		t.Fatal("missed earlier generation", late, err)
+	}
+	again, err := newScanner("agy", home, late.Cursors).scanAgy(ctx, path, from)
+	if err != nil || len(again.Usage) != 0 || len(again.Cursors) != 0 {
+		t.Fatal(again, err)
+	}
 }
 
 func TestPiAndQoderCNUsage(t *testing.T) {
@@ -275,6 +287,40 @@ func TestQoderQuotaControlOnly(t *testing.T) {
 		}
 		if json.Unmarshal([]byte(lines[i]), &f) != nil || f.Type != "control_request" || f.Request.Subtype != method {
 			t.Fatal(lines[i])
+		}
+	}
+}
+
+func TestQuotaCommandIsolation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	home := t.TempDir()
+	path := filepath.Join(home, "cli")
+	script := `#!/bin/sh
+case "$1" in
+auth) echo '{"loggedIn":true,"authMethod":"claude.ai"}' ;;
+--settings)
+ test "$2" = '{"disableAllHooks":true}' || exit 1
+ echo '[{"type":"assistant","usage_report":{"rate_limits":{"limits":[{"kind":"weekly_all","percent":23}]}}}]' ;;
+--sdk)
+ read -r init
+ echo '{"type":"control_response","response":{"request_id":"init","subtype":"success"}}'
+ read -r quota
+ echo '{"type":"control_response","response":{"request_id":"quota","subtype":"success","response":{"usage":{"userQuota":{"total":100,"remaining":10}}}}}'
+ exec /bin/sleep 10 ;;
+esac
+`
+	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, agent := range []string{"claude", "qoder"} {
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		result := newScanner(agent, home, nil).readQuota(ctx, path, home)
+		err := ctx.Err()
+		cancel()
+		if err != nil || len(result.quotas) != 1 {
+			t.Fatal(agent, err, result)
 		}
 	}
 }

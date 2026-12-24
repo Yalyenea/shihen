@@ -42,12 +42,12 @@ func main() {
 
 	bgFlag := slices.Contains(os.Args[1:], "--background")
 
-	sigCh := make(chan os.Signal, 2)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		<-sigCh
-		mygo.App.Quit()
-	}()
+	// MyGo installs its own two-stage signal handler on Unix.
+	if runtime.GOOS == "windows" {
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+		go func() { <-sigCh; signal.Stop(sigCh); mygo.App.Quit() }()
+	}
 
 	var (
 		mu                  sync.Mutex
@@ -231,7 +231,7 @@ func main() {
 		}
 		appName := mygo.App.Name()
 
-		trayOpts := mygo.TrayOptions{MonospacedTitle: true, ToolTip: appName}
+		trayOpts := mygo.TrayOptions{ID: "main", MonospacedTitle: true, ToolTip: appName}
 		if runtime.GOOS != "darwin" {
 			trayOpts.Icon = trayIcon
 		}
@@ -365,10 +365,14 @@ func main() {
 
 		applyTray(nil, trayCfg)
 
+		// The fanout runs off the main thread. Render from the latest state
+		// when dispatched, so a queued stacked icon cannot overwrite a new style.
+		trayPending := false
 		onSnapshot := func(snap *domain.Snapshot) {
 			mu.Lock()
 			lastSnap = snap
-			cfg := trayCfg
+			schedule := !trayPending
+			trayPending = true
 			saveP := false
 			if prefsLoaded && prefsPath != "" {
 				if snap.IdleMinutes > 0 && snap.IdleMinutes != prefs.effectiveIdleMinutes() {
@@ -386,7 +390,17 @@ func main() {
 			}
 			fl, panelSnap := flyout, flyoutSnap
 			mu.Unlock()
-			applyTray(snap, cfg)
+			if schedule {
+				mygo.App.WhenReady(func() {
+					mu.Lock()
+					trayPending = false
+					latest, cfg := lastSnap, trayCfg
+					mu.Unlock()
+					if bootCtx.Err() == nil {
+						applyTray(latest, cfg)
+					}
+				})
+			}
 			if fl != nil {
 				fl.Update(func() {
 					panelSnap.Set(snap)
@@ -426,7 +440,9 @@ func main() {
 				agents = append(agents, agent)
 			}
 		}
+		accounts := service.NewAccounts()
 		host := shihenui.HostActions{
+			Accounts: accounts,
 			QuickViewShortcut: func() (ui.KeyShortcut, bool) {
 				mu.Lock()
 				saved := prefs.QuickViewKey
@@ -448,6 +464,8 @@ func main() {
 				return nil
 			},
 			HistorySettings: prefs.HistorySettings,
+			IdleMinutes:     prefs.effectiveIdleMinutes(),
+			RetentionDays:   prefs.RetentionDays,
 			KeyboardEnabled: prefs.KeyboardEnabled,
 			SetKeyboard: func(enabled bool) {
 				updatePrefs(func(p *appPrefs) {
@@ -493,7 +511,9 @@ func main() {
 			SetStartHidden: func(on bool) {
 				updatePrefs(func(p *appPrefs) { p.StartHidden = on })
 			},
-			SidebarOpen: prefs.SidebarOpen,
+			SeparateRanges:    prefs.SeparateRanges,
+			SetSeparateRanges: func(on bool) { updatePrefs(func(p *appPrefs) { p.SeparateRanges = on }) },
+			SidebarOpen:       prefs.SidebarOpen,
 			SetSidebarOpen: func(on bool) {
 				updatePrefs(func(p *appPrefs) { p.SidebarOpen = on })
 			},
@@ -556,8 +576,13 @@ func main() {
 
 		// Keep navigation and preferences, but release the native surface and
 		// its rendering buffers when only the menu bar is in use.
-		view := shihenui.Boot(dashSig, nil, errSig, trayCfg, nil, onTrayChange, host)
+		mainSnap := ui.NewSignalFunc[*domain.Snapshot](nil, nil)
+		view := shihenui.Boot(dashSig, mainSnap, errSig, trayCfg, nil, onTrayChange, host)
 		createMain = func() *mygo.Window {
+			mu.Lock()
+			latest := lastSnap
+			mu.Unlock()
+			mainSnap.Set(latest)
 			w := mygo.NewWindow(mygo.WindowOptions{
 				Title:          appName,
 				Width:          960,
@@ -629,6 +654,7 @@ func main() {
 			}
 
 			engine := service.New(store, sources)
+			engine.AttachAccounts(accounts, store)
 			// Apply persisted idle & retention settings before Start so initial prune honors user config.
 			engine.SetHistory(p.HistorySettings)
 			engine.SetKeyboard(p.KeyboardEnabled)
@@ -782,6 +808,7 @@ type appPrefs struct {
 	AISettings      domain.AISettings      `json:"ai,omitzero"`
 	Theme           string                 `json:"theme,omitempty"`
 	SidebarOpen     bool                   `json:"sidebar_open"`
+	SeparateRanges  bool                   `json:"separate_ranges,omitempty"`
 	StartHidden     bool                   `json:"start_hidden"`
 	KeyboardEnabled bool                   `json:"keyboard_enabled"`
 	IdleMinutes     int                    `json:"idle_minutes,omitempty"`

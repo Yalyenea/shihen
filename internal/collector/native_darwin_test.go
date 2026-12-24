@@ -42,6 +42,9 @@ func TestDarwinPerAppParsingAndSample(t *testing.T) {
 	if pid, nc, ok := parseNettopLine("com.metacubex.C.34876,38844558,18741261,"); !ok || pid != 34876 || nc.name != "com.metacubex.C" || nc.rx != 38844558 || nc.tx != 18741261 {
 		t.Fatalf("parseNettopLine: pid=%d nc=%+v ok=%v", pid, nc, ok)
 	}
+	if pid, c, ok := parseNettopLine("Editor, Inc.12,45,67,"); !ok || pid != 12 || c.name != "Editor, Inc" || c.rx != 45 || c.tx != 67 {
+		t.Fatal(pid, c, ok)
+	}
 	if pid, uid, pcpu, rss, comm, ok := parsePSLine("423 88 39.7 120048 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer"); !ok || pid != 423 || uid != 88 || pcpu != 39.7 || rss != 120048 || comm != "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer" {
 		t.Fatalf("parsePSLine: pid=%d uid=%d cpu=%.1f rss=%d comm=%q ok=%v", pid, uid, pcpu, rss, comm, ok)
 	}

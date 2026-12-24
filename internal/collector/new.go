@@ -50,7 +50,8 @@ func (d *desktop) Sources() []domain.Collector {
 		source{"app_usage", d.runApp},
 		source{"key_stats", d.runKeys},
 		source{"sys_metrics", d.runSystem},
-		newAI("codex"), newAI("claude"), newOpenCode(), newAI("qoder"), newAI("qoder-cn"), newAI("pi"), newAgy(),
+		newAI("codex"), newAI("claude"), newOpenCode(), newAI("qoder"), newAI("qoder-cn"), newAI("pi"), newAgy(), newDevin(),
+		newAI("kimi"), newAI("qwen"), newAI("omp"), newHermes(), newCopilot(), newCline(), newKilo(), newAmp(),
 	}
 }
 

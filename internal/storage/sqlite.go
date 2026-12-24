@@ -17,12 +17,19 @@ type store struct {
 	// those statements agree on a single revision, including during export.
 	mu    sync.Mutex
 	hours []domain.Bucket
+	days  []domain.ActivityDay
 	db    *sqlite.DB
 	path  string
 	file  bool
 }
 
-func Open(ctx context.Context, path string) (domain.Store, error) {
+// Database shares a connection between telemetry and the account manager.
+type Database interface {
+	domain.Store
+	domain.AccountStore
+}
+
+func Open(ctx context.Context, path string) (Database, error) {
 	db, err := sqlite.Open(ctx, path, sqlite.OpenOptions{BusyTimeout: time.Second})
 	if err != nil {
 		return nil, err
@@ -50,6 +57,8 @@ var retainedTables = []string{
 	"app_sys_metrics WHERE minute_ms < ?",
 	"ai_usage WHERE at_ms < ?",
 	"ai_quota WHERE at_ms < ?",
+	"api_samples WHERE at_ms < ?",
+	"api_days WHERE start_ms < ?",
 }
 
 // CountBefore reports deletable history rows, excluding scanner metadata.
@@ -71,11 +80,14 @@ func (s *store) Prune(ctx context.Context, beforeMS int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.hours = nil
-	var batch []sqlite.Statement
+	s.days = nil
+	batch := []sqlite.Statement{{SQL: "UPDATE app_usage SET start_ms=?,switched=0 WHERE start_ms<? AND end_ms>?", Args: []any{beforeMS, beforeMS, beforeMS}}}
 	for _, table := range retainedTables {
 		batch = append(batch, sqlite.Statement{SQL: "DELETE FROM " + table, Args: []any{beforeMS}})
 	}
 	batch = append(batch, sqlite.Statement{SQL: "DELETE FROM ai_cursor WHERE updated_ms < ?", Args: []any{beforeMS}})
+	// A subsequent provider sync may include days the user already pruned.
+	batch = append(batch, sqlite.Statement{SQL: "UPDATE ai_history SET api_pruned_ms=max(api_pruned_ms,?) WHERE id=1", Args: []any{beforeMS}})
 	for _, q := range []string{
 		"DELETE FROM resource_apps WHERE id NOT IN (SELECT app_key FROM app_sys_metrics)",
 		"DELETE FROM ai_series WHERE id NOT IN (SELECT series FROM ai_usage)",

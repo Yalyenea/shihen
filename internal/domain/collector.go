@@ -1,6 +1,12 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+var ErrClearCompact = errors.New("data cleared but database compaction failed")
 
 // State describes the operational health of a collector capability.
 type State string
@@ -62,6 +68,7 @@ type Cursor struct {
 type Store interface {
 	LoadCursors(ctx context.Context, source string) ([]Cursor, error)
 	Write(ctx context.Context, batch Batch) error
+	ReadActivity(ctx context.Context, now time.Time) ([]ActivityDay, error)
 	Read(ctx context.Context, window Window) (History, error)
 	Prune(ctx context.Context, beforeMS int64) error
 	CountBefore(ctx context.Context, beforeMS int64) (int64, error)

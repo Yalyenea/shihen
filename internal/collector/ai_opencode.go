@@ -11,18 +11,15 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"shihen/internal/domain"
 )
 
-const (
-	openCodeSource = "ai:opencode"
-	openCodeStream = "opencode:messages"
-)
-
 type openCodeCursor struct {
+	agent       string
 	Salt        string            `json:"salt"`
 	LastCreated int64             `json:"last_created"`
 	LastID      string            `json:"last_id"`
@@ -41,58 +38,82 @@ func (c openCodeCursor) hash(values ...string) string {
 
 // newOpenCode reads assistant token accounting incrementally from ~/.local/share/opencode/opencode.db.
 func newOpenCode() source {
-	return source{openCodeSource, func(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
+	return newMessageDB("opencode", func(home string) string {
+		return filepath.Join(home, ".local", "share", "opencode", "opencode.db")
+	})
+}
+
+// Kilo's CLI and local IDE sessions use OpenCode's message schema.
+func newMessageDB(agent string, path func(string) string) source {
+	id := "ai:" + agent
+	return source{id, func(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return waitStatus(ctx, emit, status(openCodeSource, "usage", domain.Unsupported))
+			return waitStatus(ctx, emit, status(id, "usage", domain.Unsupported))
 		}
-		dbPath := filepath.Join(home, ".local", "share", "opencode", "opencode.db")
-		cur := restoreOpenCodeCursor(resume)
+		dbPath := path(home)
+		cur := restoreMessageCursor(agent, resume)
+		var seen dbStamp
 		h := health{}
 
 		return poll(ctx, 10*time.Second, func() error {
-			info, err := os.Stat(dbPath)
+			info, err := os.Lstat(dbPath)
 			if err != nil {
+				seen = dbStamp{}
 				if errors.Is(err, os.ErrNotExist) {
-					st := status(openCodeSource, "usage", domain.Unsupported)
+					st := status(id, "usage", domain.Unsupported)
 					st.Detail = "no_sessions"
 					return h.report(emit, st)
 				}
 				if errors.Is(err, os.ErrPermission) {
-					return h.report(emit, usageDenied(openCodeSource))
+					return h.report(emit, usageDenied(id))
 				}
-				st := status(openCodeSource, "usage", domain.Error)
-				st.Detail = "opencode_stat"
+				st := status(id, "usage", domain.Error)
+				st.Detail = agent + "_stat"
 				return h.report(emit, st)
 			}
-			if info.IsDir() {
-				return h.report(emit, status(openCodeSource, "usage", domain.Unsupported))
+			if !info.Mode().IsRegular() {
+				return h.report(emit, status(id, "usage", domain.Unsupported))
 			}
 
 			fromMS := startDay(time.Now()).AddDate(0, 0, -89).UnixMilli()
+			wal, walErr := os.Stat(dbPath + "-wal")
+			stamp := dbStamp{info, wal, fromMS}
+			cacheable := walErr == nil || errors.Is(walErr, os.ErrNotExist)
+			if cacheable && seen.matches(stamp) {
+				return h.report(emit, status(id, "usage", domain.Active))
+			}
+			seen = dbStamp{}
 			if err := scanOpenCodeDB(ctx, dbPath, fromMS, &cur, emit); err != nil {
-				st := status(openCodeSource, "usage", domain.Error)
-				st.Detail = "opencode_read"
+				st := status(id, "usage", domain.Error)
+				st.Detail = agent + "_read"
 				return h.report(emit, st)
 			}
-			return h.report(emit, status(openCodeSource, "usage", domain.Active))
+			if cacheable {
+				seen = stamp
+			}
+			return h.report(emit, status(id, "usage", domain.Active))
 		})
 	}}
 }
 
-func restoreOpenCodeCursor(resume []domain.Cursor) openCodeCursor {
+func restoreMessageCursor(agent string, resume []domain.Cursor) openCodeCursor {
 	for _, c := range resume {
-		if c.Source != openCodeSource || c.StreamHash != openCodeStream {
+		if c.Source != "ai:"+agent || c.StreamHash != agent+":messages" {
 			continue
 		}
 		var saved openCodeCursor
 		if json.Unmarshal([]byte(c.Generation), &saved) == nil && len(saved.Salt) == 32 {
+			if saved.Pending == nil {
+				saved.Pending = make(map[string]string)
+			}
+			saved.agent = agent
 			return saved
 		}
 	}
 	var salt [16]byte
 	_, _ = rand.Read(salt[:])
-	return openCodeCursor{Salt: hex.EncodeToString(salt[:]), Pending: make(map[string]string)}
+	return openCodeCursor{agent: agent, Salt: hex.EncodeToString(salt[:]), Pending: make(map[string]string)}
 }
 
 func (cur *openCodeCursor) publish(next openCodeCursor, page domain.AIPage, emit func(domain.Event) error) error {
@@ -101,7 +122,7 @@ func (cur *openCodeCursor) publish(next openCodeCursor, page domain.AIPage, emit
 		return err
 	}
 	page.Cursors = []domain.Cursor{{
-		Source: openCodeSource, StreamHash: openCodeStream, Generation: string(gen),
+		Source: "ai:" + cur.agent, StreamHash: cur.agent + ":messages", Generation: string(gen),
 		Position: next.LastCreated, UpdatedMS: time.Now().UnixMilli(),
 	}}
 	if err := emit(domain.Event{AI: &page}); err != nil {
@@ -224,17 +245,24 @@ func (cur *openCodeCursor) consume(row []any, page *domain.AIPage) error {
 	outTotal := t.Output + t.Reasoning
 	provider := m.ProviderID
 	if provider == "" {
-		provider = "opencode"
+		provider = cur.agent
+	}
+	if cur.agent == "kilo" {
+		// Kilo Gateway IDs are vendor/model pairs.
+		if _, name, ok := strings.Cut(m.ModelID, "/"); ok {
+			m.ModelID = name
+		}
+		provider = modelName(provider)
 	}
 	u := domain.Usage{
 		AIGroup: domain.AIGroup{
-			Source:   openCodeSource,
+			Source:   "ai:" + cur.agent,
 			Provider: provider,
 			Account:  "local",
-			Agent:    "opencode",
+			Agent:    cur.agent,
 			Model:    modelName(m.ModelID),
 		},
-		EventID:         cur.hash("opencode", id),
+		EventID:         cur.hash(cur.agent, id),
 		AtMS:            created,
 		SessionHash:     new(cur.hash("session", sessID)),
 		InputTokens:     new(inTotal),

@@ -40,6 +40,9 @@ func (s *testStore) Export(_ context.Context, _ domain.Window, format, path stri
 	return nil
 }
 func (s *testStore) Close() error { s.closed++; return nil }
+func (s *testStore) ReadActivity(context.Context, time.Time) ([]domain.ActivityDay, error) {
+	return nil, nil
+}
 func (s *testStore) Read(_ context.Context, w domain.Window) (domain.History, error) {
 	return domain.History{Window: w, AI: []domain.AITotal{{Requests: new(int64(len(s.writes)))}}}, nil
 }
@@ -226,6 +229,7 @@ func TestAIFlushSchedule(t *testing.T) {
 			return nil
 		}}
 		e := New(db, []domain.Collector{ai})
+		e.SetAI(domain.AISettings{}.WithAgent("test", true))
 		if err := e.Start(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -436,14 +440,13 @@ func TestAICollectionSwitches(t *testing.T) {
 			}}
 		}
 		e := New(db, []domain.Collector{makeAgent(0, "ai:agy"), makeAgent(1, "ai:qoder")})
-		cfg := domain.AISettings{Disabled: true}.WithAgent("agy", false)
-		e.SetAI(cfg)
+		var cfg domain.AISettings
 		if err := e.Start(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
 		if runs != [2]int{} {
-			t.Fatal("started while disabled", runs)
+			t.Fatal("started without opt-in", runs)
 		}
 		set := func(want [2]int) {
 			t.Helper()
@@ -453,6 +456,9 @@ func TestAICollectionSwitches(t *testing.T) {
 				t.Fatal("active", active, "want", want)
 			}
 		}
+		cfg.Disabled = true
+		cfg = cfg.WithAgent("qoder", true)
+		set([2]int{})
 		cfg.Disabled = false
 		set([2]int{0, 1})
 		cfg = cfg.WithAgent("agy", true)
@@ -550,6 +556,92 @@ func TestWriteRetryResumesWithoutRestart(t *testing.T) {
 		}
 		if err := e.Shutdown(t.Context()); err != nil || len(db.writes) != 2 {
 			t.Fatal(err, "repeated commit")
+		}
+	})
+}
+
+type calendarStore struct {
+	testStore
+	reads int
+}
+
+func (s *calendarStore) ReadActivity(context.Context, time.Time) ([]domain.ActivityDay, error) {
+	s.reads++
+	if len(s.clears) > 0 {
+		return nil, errors.New("read failed")
+	}
+	return []domain.ActivityDay{{Keystrokes: 1}}, nil
+}
+func (s *calendarStore) Clear(ctx context.Context, scope string) error {
+	s.testStore.Clear(ctx, scope)
+	return domain.ErrClearCompact
+}
+
+func TestActivityRefreshAndClearDuringRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := new(calendarStore)
+		db.fail = errors.New("busy")
+		var starts int
+		keys := testSource{"key_stats", func(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
+			starts++
+			if starts == 1 {
+				emit(domain.Event{Keys: &domain.KeyMinute{MinuteMS: time.Now().Truncate(time.Minute).UnixMilli(), ObservedMS: 100, Counts: domain.KeyCounts{Alpha: 2}}})
+				<-ctx.Done()
+				return emit(domain.Event{Keys: &domain.KeyMinute{MinuteMS: time.Now().Truncate(time.Minute).UnixMilli(), ObservedMS: 50, Counts: domain.KeyCounts{Alpha: 4}}})
+			}
+			<-ctx.Done()
+			return nil
+		}}
+		e := New(db, []domain.Collector{keys})
+		e.SetKeyboard(true)
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		first := latest(t, e)
+		if db.reads != 1 || len(first.ActivityDays) != 1 || len(db.writes) != 1 {
+			t.Fatal("initial", db)
+		}
+		e.Select(domain.Days30)
+		synctest.Wait()
+		if db.reads != 1 {
+			t.Fatal("range switch refreshed calendar")
+		}
+		if err := e.Clear(t.Context(), "keys"); !errors.Is(err, domain.ErrClearCompact) {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if starts != 2 || latest(t, e).ActivityDays != nil || first.ActivityDays[0].Keystrokes != 1 {
+			t.Fatal("stale after delete", starts)
+		}
+		if err := e.Shutdown(t.Context()); err != nil || len(db.writes) != 1 {
+			t.Fatal("old delta reinserted", err, db.writes)
+		}
+	})
+}
+
+func TestKeyboardUnexpectedExitBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		e := New(new(testStore), []domain.Collector{testSource{"key_stats", func(ctx context.Context, _ []domain.Cursor, _ func(domain.Event) error) error {
+			if calls.Add(1) > 1 {
+				<-ctx.Done()
+			}
+			return nil
+		}}})
+		e.SetKeyboard(true)
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		e.Select(domain.Days7)
+		synctest.Wait()
+		if calls.Load() != 1 {
+			t.Fatal("bypassed backoff")
+		}
+		time.Sleep(restartBackoffs[0] + time.Second)
+		if err := e.Shutdown(t.Context()); err != nil || calls.Load() != 2 {
+			t.Fatal(err, calls.Load())
 		}
 	})
 }

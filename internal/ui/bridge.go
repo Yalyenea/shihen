@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -86,10 +87,13 @@ func navItems(off domain.ResourceMask) []navItem {
 // HostActions connects the pure UI package to OS/host actions owned by cmd/shihen.
 // Zero values are valid for headless tests via Root(dash).
 type HostActions struct {
+	Accounts             domain.AccountManager
 	QuickViewShortcut    func() (ui.KeyShortcut, bool)
 	SetQuickViewShortcut func(ui.KeyShortcut) error
 	HistorySettings      domain.HistorySettings
 	SetHistory           func(domain.HistorySettings)
+	IdleMinutes          int
+	RetentionDays        *int
 	KeyboardEnabled      bool
 	SetKeyboard          func(bool)
 	AIAgents             []string
@@ -106,6 +110,8 @@ type HostActions struct {
 	SetStartHidden       func(bool)
 	SidebarOpen          bool
 	SetSidebarOpen       func(bool)
+	SeparateRanges       bool
+	SetSeparateRanges    func(bool)
 	RequestPermission    func(kind string)
 	OpenPermission       func(kind string)
 	ShowDBInFolder       func()
@@ -115,32 +121,44 @@ type HostActions struct {
 
 // appState owns reactive UI signals for a mounted window.
 type appState struct {
+	revealAccounts  bool
+	revealAgents    bool
+	revealAccountID string
 	*windowState
-	historyFrame *ui.Memo[*domain.Snapshot]
-	dash         domain.Dashboard
-	host         HostActions
-	ctx          *ui.Context
-	alive        atomic.Bool
+	historyFrame  *ui.Memo[*domain.Snapshot]
+	systemHistory *ui.Memo[*domain.Snapshot]
+	activityDays  *ui.Memo[[]domain.ActivityDay]
+	accountViews  *ui.Memo[[]domain.AccountView]
+
+	dash  domain.Dashboard
+	host  HostActions
+	ctx   *ui.Context
+	alive atomic.Bool
 }
 
 // MyGo rebuilds the native view on a locale change. Keep window preferences,
 // navigation and the latest snapshot outside that view's subscription lifetime.
 type windowState struct {
-	recording      *ui.Signal[domain.HistorySettings]
-	aiSettings     domain.AISettings
-	aiEnabled      *ui.Signal[bool]
-	snap           *ui.Signal[*domain.Snapshot]
-	page           *ui.Signal[string]
-	sysTab         *ui.Signal[string]
-	sysMode        *ui.Signal[string]
-	aiAgent        *ui.Signal[string]
-	aiChartMode    *ui.Signal[string]
-	trayCfg        *ui.Signal[TrayConfig]
-	onTrayChange   func(TrayConfig)
-	sidebarOpen    *ui.Signal[bool]
-	selectedRange  *ui.Signal[domain.Range]
-	customFromMS   *ui.Signal[int64]
-	customToMS     *ui.Signal[int64]
+	storageBusy  atomic.Bool
+	recording    *ui.Signal[domain.HistorySettings]
+	aiSettings   domain.AISettings
+	aiEnabled    *ui.Signal[bool]
+	snap         *ui.Signal[*domain.Snapshot]
+	page         *ui.Signal[string]
+	sysTab       *ui.Signal[string]
+	sysMode      *ui.Signal[string]
+	aiAgent      *ui.Signal[string]
+	showAccounts *ui.Signal[bool]
+	aiChartMode  *ui.Signal[string]
+	trayCfg      *ui.Signal[TrayConfig]
+	onTrayChange func(TrayConfig)
+	sidebarOpen  *ui.Signal[bool]
+	*rangeState
+	pageRanges     map[string]rangeSelection
+	exportRange    *rangeState
+	activityMetric *ui.Signal[domain.ResourceMask]
+	activityApp    *ui.Signal[string]
+	activityOpen   map[domain.ResourceMask]*ui.Signal[bool]
 	keyboard       *ui.Signal[bool]
 	theme          *ui.Signal[string]
 	autostart      *ui.Signal[bool]
@@ -149,6 +167,17 @@ type windowState struct {
 	retentionDays  *ui.Signal[int]
 	dbStats        *ui.Signal[*domain.DBStats]
 	settingsNotice *ui.Signal[string]
+}
+
+type rangeState struct {
+	target        domain.Dashboard
+	selectedRange *ui.Signal[domain.Range]
+	customFromMS  *ui.Signal[int64]
+	customToMS    *ui.Signal[int64]
+}
+
+func newRangeState() *rangeState {
+	return &rangeState{selectedRange: ui.NewSignal(domain.Today), customFromMS: ui.NewSignal(int64(0)), customToMS: ui.NewSignal(int64(0))}
 }
 
 func normalizeThemeMode(mode string) string {
@@ -165,7 +194,15 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 	if snap == nil {
 		snap = ui.NewSignalFunc[*domain.Snapshot](nil, nil)
 	}
-	return &windowState{
+	idle := host.IdleMinutes
+	if idle <= 0 {
+		idle = 5
+	}
+	retention := 365
+	if host.RetentionDays != nil {
+		retention = *host.RetentionDays
+	}
+	state := &windowState{
 		recording:      ui.NewSignal(host.HistorySettings),
 		aiSettings:     host.AISettings,
 		aiEnabled:      ui.NewSignal(!host.AISettings.Disabled),
@@ -174,22 +211,31 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		sysTab:         ui.NewSignal(SysTabOverview),
 		sysMode:        ui.NewSignal(SysModeLive),
 		aiAgent:        ui.NewSignal("all"),
+		showAccounts:   ui.NewSignal(false),
 		aiChartMode:    ui.NewSignal("total"),
 		trayCfg:        ui.NewSignal(initialTray.normalized()),
 		onTrayChange:   onTrayChange,
 		sidebarOpen:    ui.NewSignal(host.SidebarOpen),
-		selectedRange:  ui.NewSignal(domain.Today),
-		customFromMS:   ui.NewSignal(int64(0)),
-		customToMS:     ui.NewSignal(int64(0)),
+		rangeState:     newRangeState(),
+		exportRange:    newRangeState(),
+		activityMetric: ui.NewSignal(domain.ActivityMonitor),
+		activityApp:    ui.NewSignal(""),
+		activityOpen: map[domain.ResourceMask]*ui.Signal[bool]{
+			domain.ActivityMonitor: ui.NewSignal(true),
+			domain.KeyboardMonitor: ui.NewSignal(true),
+			domain.AIMonitor:       ui.NewSignal(true),
+		},
 		keyboard:       ui.NewSignal(host.KeyboardEnabled),
 		theme:          ui.NewSignal(normalizeThemeMode(host.Theme)),
 		autostart:      ui.NewSignal(host.Autostart),
 		startHidden:    ui.NewSignal(host.StartHidden),
-		idleMinutes:    ui.NewSignal(5),
-		retentionDays:  ui.NewSignal(365),
+		idleMinutes:    ui.NewSignal(idle),
+		retentionDays:  ui.NewSignal(retention),
 		dbStats:        ui.NewSignalFunc[*domain.DBStats](nil, nil),
 		settingsNotice: ui.NewSignal(""),
 	}
+	state.setSeparateRanges(host.SeparateRanges)
+	return state
 }
 
 func (st *appState) post(fn func()) {
@@ -215,28 +261,28 @@ func (st *appState) updateTray(fn func(*TrayConfig)) {
 	}
 }
 
-func (st *appState) selectPreset(r domain.Range) {
+func (st *rangeState) selectPreset(r domain.Range) {
 	st.selectedRange.Set(r)
 	st.customFromMS.Set(0)
 	st.customToMS.Set(0)
-	if st.dash != nil {
-		st.dash.Select(r)
+	if st.target != nil {
+		st.target.Select(r)
 	}
 }
 
-func (st *appState) selectCustom(fromMS, toMS int64) {
+func (st *rangeState) selectCustom(fromMS, toMS int64) {
 	if toMS <= fromMS {
 		return
 	}
 	st.selectedRange.Set(domain.Custom)
 	st.customFromMS.Set(fromMS)
 	st.customToMS.Set(toMS)
-	if st.dash != nil {
-		st.dash.SelectCustom(fromMS, toMS)
+	if st.target != nil {
+		st.target.SelectCustom(fromMS, toMS)
 	}
 }
 
-func (st *appState) rangeLabel() string {
+func (st *rangeState) rangeLabel() string {
 	return formatRangeLabel(st.selectedRange.Get(), st.customFromMS.Get(), st.customToMS.Get())
 }
 
@@ -368,7 +414,7 @@ func (st *appState) showDBInFolder() {
 	}
 }
 
-func (st *appState) currentWindow() domain.Window {
+func (st *rangeState) currentWindow() domain.Window {
 	return domain.ResolveWindow(time.Now(), st.selectedRange.Peek(), st.customFromMS.Peek(), st.customToMS.Peek())
 }
 
@@ -391,15 +437,22 @@ func (st *appState) refreshDBStats() {
 }
 
 func (st *appState) clearData(scope string) {
-	if st.dash == nil {
+	if st.dash == nil || !st.storageBusy.CompareAndSwap(false, true) {
 		return
 	}
+
 	st.settingsNotice.Set(locales.Clearing())
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		err := st.dash.Clear(ctx, scope)
+		st.storageBusy.Store(false)
 		st.post(func() {
+			if errors.Is(err, domain.ErrClearCompact) {
+				st.settingsNotice.Set(locales.CompactWarning())
+				st.refreshDBStats()
+				return
+			}
 			if err != nil {
 				st.settingsNotice.Set(fmt.Sprintf(locales.ClearError(), err))
 				return
@@ -411,12 +464,14 @@ func (st *appState) clearData(scope string) {
 }
 
 func (st *appState) exportData(format string) {
-	if st.host.ExportData == nil {
+	if st.host.ExportData == nil || !st.storageBusy.CompareAndSwap(false, true) {
 		return
 	}
-	win := st.currentWindow()
+
+	win := st.exportRange.currentWindow()
 	go func() {
 		path, err := st.host.ExportData(format, win)
+		st.storageBusy.Store(false)
 		st.post(func() {
 			if err != nil {
 				st.settingsNotice.Set(fmt.Sprintf(locales.ExportError(), err))
