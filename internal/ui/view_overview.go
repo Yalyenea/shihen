@@ -19,37 +19,31 @@ func viewOverview(st *appState, off domain.ResourceMask) {
 		})
 		return
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Gap(24)).Children(func() {
-		// 1-line quiet alert strip shown only when a collector needs permission or errored.
+	ui.Column().Style(pageLayout()).Children(func() {
 		ui.Dynamic(func() {
 			issue := firstHealthIssue(st.historyFrame.Get(), off)
 			if issue == nil {
 				return
 			}
-			bg := colWarnBg
+
 			dotCol := colAmber
-			textCol := colAmber
-			msg := issueSummaryText(*issue)
 			if issue.State == domain.Error {
-				bg = colDangerBg
 				dotCol = colRose
-				textCol = colRose
 			}
+			msg := issueSummaryText(*issue)
 			ui.Row().Style(
 				s.Width(s.Fill),
-				s.Padding(9, 12),
-				s.Radius(10),
-				s.Background(bg),
+				s.Padding(5, 0),
 				s.Align(s.Center),
 				s.Gap(10),
 				s.Cursor(s.CursorPointer),
-				s.Hover(s.Background(colHover)),
+				s.TextColor(colMuted), s.Hover(s.TextColor(colAccent)),
 			).Label(locales.OverviewAlert()).OnClick(func() {
 				st.openHealthSettings(issue)
 			}).Children(func() {
 				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(3.5), s.Background(dotCol), s.NoShrink(true))
-				ui.Text(msg).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(textCol), s.SingleLine(true), s.Grow(1))
-				ui.Row().Style(stMicroLabel, s.Align(s.Center), s.Gap(3)).Children(func() {
+				ui.Text(msg).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(colInk), s.MinWidth(0), s.Grow(1))
+				ui.Row().Style(s.FontSize(12), s.FontWeight(s.Medium), s.NoShrink(true), s.Align(s.Center), s.Gap(3)).Children(func() {
 					ui.Text(locales.GoSettings())
 					ui.Icon(icoChevronRight).Style(stChevron)
 				})
@@ -66,9 +60,9 @@ func viewOverview(st *appState, off domain.ResourceMask) {
 			activityHeatmap(st, off)
 		}
 		if (domain.ActivityMonitor|domain.AIMonitor)&^off != 0 {
-			ui.Box().Style(s.Width(s.Fill), s.Columns(s.RepeatAutoFit(s.Fr(1).Min(342))), s.GapX(48), s.GapY(24)).Children(func() {
+			ui.Box().Style(s.Width(s.Fill), s.Columns(s.RepeatAutoFit(s.Fr(1).Min(342))), s.GapX(36), s.GapY(24), s.When(narrowWindow(), s.GapY(16))).Children(func() {
 				if off&domain.ActivityMonitor == 0 {
-					ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
+					st.section().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 						sectionHeader(locales.Apps(), func() {
 							viewAllLink(locales.ViewAllApps(), func() {
 								st.page.Set(PageApps)
@@ -79,7 +73,7 @@ func viewOverview(st *appState, off domain.ResourceMask) {
 				}
 
 				if off&domain.AIMonitor == 0 {
-					ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
+					st.section().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 						ui.DynamicOn(func() bool {
 							f := st.historyFrame.Get()
 							return f != nil && f.History != nil && len(f.History.Quotas) == 0 && len(f.History.AI) > 0
@@ -111,14 +105,14 @@ func viewAllLink(label string, open func()) {
 }
 
 func overviewHistory(st *appState, off domain.ResourceMask, showAllAI func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+	st.section().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 		st.pageToolbar(sectionHeader(locales.History(), func() { rangePicker(st.rangeState) }))
 		ui.Box().Style(
 			s.Width(s.Fill), s.Margin(0, -10, 0, -10),
 			s.Columns(s.RepeatAutoFit(s.Fr(1).Min(150))), s.Gap(8),
 		).Children(func() {
 			metric := func(label string, value func(*domain.History) string, open func()) {
-				kpi(label, func() string {
+				st.kpi(label, func() string {
 					snap := st.historyFrame.Get()
 					if snap == nil || snap.History == nil {
 						return "—"
@@ -144,45 +138,49 @@ func overviewHistory(st *appState, off domain.ResourceMask, showAllAI func()) {
 }
 
 func overviewLiveSystemStrip(st *appState, off domain.ResourceMask) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+	st.section().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 		sectionHeader(locales.LiveSystem(), func() {
 			viewAllLink(locales.LiveSystem(), func() {
 				st.openLiveSystem(SysTabOverview)
 			})
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Margin(0, -10, 0, -10), s.Wrap(true)).Children(func() {
-			item := func(kind domain.ResourceMask, label, tab string, width float32, value func(*domain.SystemPoint) string) {
+			item := func(kind domain.ResourceMask, label, tab string, icon *ui.SVG, color s.Color, width float32, value func(*domain.SystemPoint) string) {
 				if off&kind != 0 {
 					return
 				}
-				ui.Column().Style(s.Basis(width), s.Grow(1), s.Padding(8, 10), s.Gap(4), s.Radius(10),
-					s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover))).Label(locales.LiveSystem() + " · " + label).OnClick(func() { st.openLiveSystem(tab) }).Children(func() {
-					ui.Text(label).Style(stMicroLabel)
-					ui.Text(func() string { return value(latestSystem(st.snap.Get())) }).Style(stNum, s.SingleLine(true))
+				hover := ui.NewSignal(false)
+				ui.Column().Style(s.Basis(width), s.When(narrowWindow(), s.Basis(s.Percent(50))), s.Grow(1), s.Padding(8, 10), s.Gap(6),
+					s.Cursor(s.CursorPointer)).OnHover(hover.Set).Label(locales.LiveSystem() + " · " + label).OnClick(func() { st.openLiveSystem(tab) }).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+						ui.Icon(icon).Style(s.Width(15), s.Height(15), s.TextColor(color))
+						ui.Text(label).Style(stMicroLabel, s.When(hover.Get, s.TextColor(color)))
+					})
+					ui.Text(func() string { return value(latestSystem(st.snap.Get())) }).Style(stNum, s.SingleLine(true), s.When(hover.Get, s.TextColor(color)))
 				})
 			}
-			item(domain.CPU, "CPU", SysTabCompute, 82, func(pt *domain.SystemPoint) string { return fmtPct(ptCPU(pt)) })
-			item(domain.GPU, "GPU", SysTabCompute, 82, func(pt *domain.SystemPoint) string { return fmtPct(ptGPU(pt)) })
-			item(domain.Memory, locales.Memory(), SysTabMem, 154, func(pt *domain.SystemPoint) string {
+			item(domain.CPU, "CPU", SysTabCompute, icoChip, cpuUsage.color, 86, func(pt *domain.SystemPoint) string { return fmtPct(ptCPU(pt)) })
+			item(domain.GPU, "GPU", SysTabCompute, icoGPU, gpuUsage.color, 86, func(pt *domain.SystemPoint) string { return fmtPct(ptGPU(pt)) })
+			item(domain.Memory, locales.Memory(), SysTabMem, icoRAM, ramUsage.color, 154, func(pt *domain.SystemPoint) string {
 				pct := ptMemPct(pt)
 				if pct == nil {
 					return "—"
 				}
 				return fmt.Sprintf("%.0f%% · %s", *pct, fmtBytes(*pt.MemUsed))
 			})
-			item(domain.Disk, locales.Disk(), SysTabDisk, 210, func(pt *domain.SystemPoint) string {
+			item(domain.Disk, locales.Disk(), SysTabDisk, icoDrive, diskRead.color, 210, func(pt *domain.SystemPoint) string {
 				if pt == nil {
 					return "—"
 				}
 				return fmt.Sprintf("↓ %s · ↑ %s", fmtRateBPS(pt.ReadBPS), fmtRateBPS(pt.WriteBPS))
 			})
-			item(domain.Network, locales.Network(), SysTabNet, 214, func(pt *domain.SystemPoint) string {
+			item(domain.Network, locales.Network(), SysTabNet, icoNetwork, netDown.color, 214, func(pt *domain.SystemPoint) string {
 				if pt == nil {
 					return "—"
 				}
 				return fmt.Sprintf("↓ %s · ↑ %s", fmtRateBPS(pt.RxBPS), fmtRateBPS(pt.TxBPS))
 			})
-			item(domain.Power, locales.Power(), SysTabCompute, 148, fmtPowerBrief)
+			item(domain.Power, locales.Power(), SysTabCompute, icoPower, colAmber, 148, fmtPowerBrief)
 		})
 	})
 }
@@ -295,7 +293,7 @@ func overviewAISummary(st *appState) {
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
 			if len(h.Quotas) > 0 {
-				compactQuotas(h.Quotas, h.Window.ToMS)
+				st.shoot.compactQuotas(h.Quotas, h.Window.ToMS)
 			}
 			for _, a := range overviewTopAI(h.AI) {
 				inTok, outTok := a.input, a.output

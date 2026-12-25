@@ -78,7 +78,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg Tray
 			if n := bits.OnesCount16(uint16((domain.CPU | domain.Memory | domain.GPU) &^ off)); n > 0 {
 				ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(n, s.Fr(1))), s.Gap(6)).Children(func() {
 					metric := func(kind domain.ResourceMask, label string, color s.Color, get func(*domain.SystemPoint) *float64) {
-						ui.Column().Style(s.Padding(5, 6), s.Gap(3), s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover))).Label(locales.QuickMetric(label)).OnClick(func() { jump(Destination{Page: PageSystem, Metric: kind}) }).Children(func() {
+						shoot.target(ui.Column()).Style(s.Padding(5, 6), s.Gap(3), s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover))).Label(locales.QuickMetric(label)).OnClick(func() { jump(Destination{Page: PageSystem, Metric: kind}) }).Children(func() {
 							ui.Text(label).Style(stMicroLabel)
 							ui.Text(func() string { return fmtPct(get(latestSystem(snap.Get()))) }).Style(stNum, s.FontSize(20), s.FontWeight(s.Semibold))
 							ui.Text(func() string {
@@ -103,7 +103,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg Tray
 				})
 			}
 			if off&(domain.Network|domain.Disk) != domain.Network|domain.Disk {
-				ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				shoot.target(ui.Column()).Style(s.Width(s.Fill)).Children(func() {
 					rateRow := func(kind domain.ResourceMask, label, left, right string, get func(*domain.SystemPoint) (*float64, *float64)) {
 						ui.Box().Style(stFlyoutRow, s.Columns(s.Tracks(s.Fixed(64), s.Fr(1), s.Fr(1)))).Label(locales.QuickMetric(label)).OnClick(func() {
 							jump(Destination{Page: PageSystem, Metric: kind})
@@ -141,7 +141,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg Tray
 					p := latestSystem(snap.Get())
 					return p != nil && p.BatteryPct != nil
 				}, func() {
-					ui.Row().Style(stFlyoutRow, s.Gap(10)).Label(locales.QuickMetric(locales.Battery())).OnClick(func() { jump(Destination{Page: PageSystem, Metric: domain.Power}) }).Children(func() {
+					shoot.target(ui.Row()).Style(stFlyoutRow, s.Gap(10)).Label(locales.QuickMetric(locales.Battery())).OnClick(func() { jump(Destination{Page: PageSystem, Metric: domain.Power}) }).Children(func() {
 						ui.Text(locales.Battery()).Style(stMuted)
 						ui.Spacer()
 						ui.Text(func() string {
@@ -153,7 +153,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg Tray
 				})
 			}
 			if metrics := cfg.trayMetrics(off); len(metrics) > 0 {
-				flyoutApps(snap, metrics, cfg, jump)
+				flyoutApps(shoot, snap, metrics, cfg, jump)
 			}
 			if off&domain.ActivityMonitor == 0 {
 				ui.Dynamic(func() {
@@ -162,7 +162,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg Tray
 						return
 					}
 					h := cur.History
-					ui.Row().Style(stFlyoutRow, s.Gap(8)).Label(locales.QuickApps()).OnClick(func() { jump(Destination{Page: PageApps}) }).Children(func() {
+					shoot.target(ui.Row()).Style(stFlyoutRow, s.Gap(8)).Label(locales.QuickApps()).OnClick(func() { jump(Destination{Page: PageApps}) }).Children(func() {
 						ui.Text(locales.ActiveRange(formatRangeLabel(cur.Selected, cur.CustomFromMS, cur.CustomToMS))).Style(stMuted, s.SingleLine(true))
 						ui.Spacer()
 						ui.Text(fmtDurationMS(h.ActiveMS + h.UnfilteredMS)).Style(stNum)
@@ -188,7 +188,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg Tray
 						).OnHover(hover).Label(locales.QuickAI()).OnClick(func() {
 							jump(Destination{Page: PageAI})
 						}).Children(func() {
-							compactQuotas(h.LiveQuotas, cur.AsOfMS)
+							shoot.compactQuotas(h.LiveQuotas, cur.AsOfMS)
 						})
 						return
 					}
@@ -196,7 +196,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg Tray
 						return
 					}
 					summary := summarizeAI(h, "all").volume()
-					ui.Row().Style(
+					shoot.target(ui.Row()).Style(
 						s.Width(s.Fill),
 						s.Padding(5, 6),
 						s.Radius(8),
@@ -256,7 +256,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg Tray
 	}
 }
 
-func flyoutApps(snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, cfg TrayConfig, jump func(Destination)) {
+func flyoutApps(shoot *screenshots, snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, cfg TrayConfig, jump func(Destination)) {
 	sortBy := ui.NewSignal(cfg.rankIndex(metrics))
 	expanded := ui.NewSignal(false)
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2)).Children(func() {
@@ -280,12 +280,12 @@ func flyoutApps(snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, cfg
 			searchField(filter.query, locales.FilterApps(), locales.FilterApps()).Style(s.Width(s.Fill))
 		}
 		ui.DynamicOn(sortBy.Get, func(i int) {
-			flyoutRanking(snap, metrics[i], cfg.Rows, open, filter, jump)
+			flyoutRanking(shoot, snap, metrics[i], cfg.Rows, open, filter, jump)
 		})
 	})
 }
 
-func flyoutRanking(snap *ui.Signal[*domain.Snapshot], m resourceMetric, compactRows int, expanded bool, filter appFilter, jump func(Destination)) {
+func flyoutRanking(shoot *screenshots, snap *ui.Signal[*domain.Snapshot], m resourceMetric, compactRows int, expanded bool, filter appFilter, jump func(Destination)) {
 	const expandedRows = 10
 	frame, hover := hoverFrame(snap.Get)
 	apps := ui.NewMemoFunc(func() []domain.AppResource {
@@ -317,7 +317,7 @@ func flyoutRanking(snap *ui.Signal[*domain.Snapshot], m resourceMetric, compactR
 		}
 		return expandedRows * flyoutRowHeight
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Height(height), s.MinHeight(flyoutRowHeight)).OnHover(hover).Children(func() {
+	shoot.target(ui.Column()).Style(s.Width(s.Fill), s.Height(height), s.MinHeight(flyoutRowHeight)).OnHover(hover).Children(func() {
 		ui.Show(func() bool { return len(apps.Get()) > 0 }, func() {
 			peak := ui.NewMemo(func() float64 {
 				if items := apps.Get(); len(items) > 0 {

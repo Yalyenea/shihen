@@ -114,7 +114,7 @@ func (st *appState) temperature(name string) {
 }
 
 func (st *appState) chipKPI(name string, read func(*domain.SystemPoint) *float64) {
-	ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(6)).Children(func() {
+	st.section().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(6)).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
 			ui.Text(name).Style(stMicroLabel)
 			st.temperature(name)

@@ -64,39 +64,25 @@ func keyboardLayout(platform string) [][]keyCap {
 }
 
 var (
-	colHeat1         = colAccent.Alpha(.18)
-	colHeat2         = colAccent.Alpha(.36)
-	colHeat3         = colAmber.Alpha(.46)
-	colHeat4         = colRose.Alpha(.64)
-	colAmberStripBg  = colWarnBg
+	colHeat1 = colAccent.Alpha(.18)
+	colHeat2 = colAccent.Alpha(.36)
+	colHeat3 = colAmber.Alpha(.46)
+	colHeat4 = colRose.Alpha(.64)
+
 	colAmberBtnBg    = colAmber.Alpha(.16)
 	colAmberBtnHover = colAmber.Alpha(.25)
 )
 
 func viewKeys(st *appState) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(32)).Children(func() {
+	ui.Column().Style(pageLayout()).Children(func() {
 		st.pageToolbar(ui.Column().Style(s.Width(s.Fill), s.Gap(12))).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(14)).Children(func() {
-				ui.Switch(st.keyboard, locales.MonitorKeys()).OnChange(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+				ui.Switch(st.keyboard, locales.MonitorKeys()).Style(stMuted).Tooltip(locales.TrackingKeys()).OnChange(func() {
 					st.toggleKeyboard(st.keyboard.Peek())
-				})
-				ui.Dynamic(func() {
-					snap := st.historyFrame.Get()
-					if snap == nil {
-						return
-					}
-					for _, cs := range snap.Status {
-						if cs.Source == "key_stats" && cs.State == domain.Active {
-							ui.Text(locales.TrackingKeys()).Style(stSubtle, s.SingleLine(true))
-							return
-						}
-					}
 				})
 				ui.Spacer()
 				rangePicker(st.rangeState)
 			})
-
-			// Wrapped amber notice strip when permission is missing or collector errored.
 			ui.Dynamic(func() {
 				snap := st.historyFrame.Get()
 				if snap == nil {
@@ -125,14 +111,13 @@ func viewKeys(st *appState) {
 					}
 					ui.Row().Style(
 						s.Width(s.Fill),
-						s.Padding(10, 14),
-						s.Radius(10),
-						s.Background(colAmberStripBg),
+						s.Padding(4, 0),
 						s.Align(s.Center),
 						s.Gap(14),
 					).Children(func() {
+						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(3.5), s.Background(colAmber), s.NoShrink(true))
 						ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-							ui.Text(msg).Style(s.FontSize(12), s.TextColor(colAmber), s.LineHeight(1.45))
+							ui.Text(msg).Style(stBody, s.LineHeight(1.45))
 						})
 						if cs.State == domain.NeedsPermission && cs.Permission == domain.InputMonitoring {
 							ui.Text(locales.OpenSettings()).Style(
@@ -153,8 +138,8 @@ func viewKeys(st *appState) {
 			})
 		})
 
-		metricRow(func() {
-			kpi(locales.Keystrokes(), func() string {
+		st.metricRow(func() {
+			st.kpi(locales.Keystrokes(), func() string {
 				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil || (snap.History.Keys.ObservedMS == 0 && snap.History.Keys.Total == 0) {
 					return "—"
@@ -162,7 +147,7 @@ func viewKeys(st *appState) {
 				return fmtCount(snap.History.Keys.Total)
 			}, nil)
 
-			kpi(locales.Speed(), func() string {
+			st.kpi(locales.Speed(), func() string {
 				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil || snap.History.Keys.KPM == nil {
 					return "—"
@@ -170,7 +155,7 @@ func viewKeys(st *appState) {
 				return fmt.Sprintf("%.0f", *snap.History.Keys.KPM)
 			}, nil)
 
-			kpi(locales.TypingSpeed(), func() string {
+			st.kpi(locales.TypingSpeed(), func() string {
 				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil || snap.History.Keys.KPM == nil {
 					return "—"
@@ -178,7 +163,7 @@ func viewKeys(st *appState) {
 				return fmt.Sprintf("%.0f WPM", *snap.History.Keys.KPM/5.0)
 			}, nil)
 
-			kpi(locales.CorrectionRate(), func() string {
+			st.kpi(locales.CorrectionRate(), func() string {
 				snap := st.historyFrame.Get()
 				if snap == nil || snap.History == nil {
 					return "—"
@@ -200,7 +185,7 @@ func viewKeys(st *appState) {
 
 func keyDetails(st *appState) {
 	// Keyboard heatmap section with compact 5-dot scale legend.
-	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+	st.section().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Justify(s.SpaceBetween), s.Gap(12)).Children(func() {
 			ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 				ui.Text(locales.Heatmap()).Style(stSecTitle)
@@ -230,7 +215,7 @@ func keyDetails(st *appState) {
 
 	// Top shortcuts & category breakdown.
 	ui.Box().Style(sectionGrid(48)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+		st.section().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 			sectionHeader(locales.Shortcuts(), func() {
 				ui.Text(func() string {
 					snap := st.historyFrame.Get()
@@ -279,7 +264,7 @@ func keyDetails(st *appState) {
 			})
 		})
 
-		ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+		st.section().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 			sectionHeader(locales.KeyGroups(), func() {
 				ui.Text(func() string {
 					snap := st.historyFrame.Get()
@@ -339,7 +324,7 @@ func keyDetails(st *appState) {
 
 func keyCadence(st *appState) {
 	// Hourly/Daily typing cadence bar chart.
-	ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+	st.section().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 		sectionHeader(locales.TimeDistribution(), func() {
 			ui.Text(func() string {
 				snap := st.historyFrame.Get()

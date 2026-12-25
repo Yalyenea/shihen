@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -20,7 +21,8 @@ func TestActivityHeatmap(t *testing.T) {
 	dash := newFakeDashboard()
 	dash.initial = sampleSnapshot(now.UnixMilli())
 	dash.initial.ActivityDays = days
-	tt := ui.NewTester(RootWithHost(dash, HostActions{KeyboardEnabled: true}), 960, 820)
+	const width = 1360
+	tt := ui.NewTester(RootWithHost(dash, HostActions{KeyboardEnabled: true}), width, 820)
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")
 	tt.SetRegion(i18n.Region{Locale: "zh-Hans-CN", FirstWeekday: time.Monday})
@@ -32,6 +34,9 @@ func TestActivityHeatmap(t *testing.T) {
 		t.Fatal(box, tt.Texts())
 	}
 	g := layoutHeat(box.W, days, time.Monday, 0)
+	if box.W != heatLeft+float32(g.columns)*g.pitch || math.Abs(float64(box.X+box.W/2-width/2)) > 0.5 {
+		t.Fatal("heatmap bounds", box)
+	}
 	if g.columns != 53 || g.hit(heatLeft+g.pitch-1, heatTop+1) != -1 {
 		t.Fatal(g)
 	}

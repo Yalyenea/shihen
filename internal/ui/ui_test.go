@@ -1101,8 +1101,8 @@ func TestTrayQuotaRings(t *testing.T) {
 	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
-	for _, label := range []string{"Codex", "Qoder CN", "agy · Claude & GPT", "agy · Gemini", "5 小时", "7 天", "63%"} {
-		if !tt.HasText(label) {
+	for _, label := range []string{"Codex", "Qoder CN", "Claude & GPT", "Gemini", "5 小时", "7 天", "63%"} {
+		if !tt.HasExactText(label) {
 			t.Fatalf("missing %q: %v", label, tt.Texts())
 		}
 	}
@@ -1110,7 +1110,7 @@ func TestTrayQuotaRings(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	const tip = "agy · Gemini · 7 天"
+	const tip = "Antigravity · Gemini · 7 天"
 	if !tt.HasText(tip) {
 		t.Fatal("no quota tooltip", tt.Texts())
 	}

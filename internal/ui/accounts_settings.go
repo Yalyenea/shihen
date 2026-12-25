@@ -79,7 +79,7 @@ func accountSettings(st *appState) {
 			ui.Text(notice.Get).Style(stMuted, s.Width(s.Fill), s.TextColor(colTeal), s.When(busy, s.TextColor(colMuted)), s.When(failed, s.TextColor(colRose)))
 		})
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
+	st.section().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
 		ui.Show(func() bool { return !st.aiEnabled.Get() }, func() {
 			ui.Text(locales.AcctPaused()).Style(stMuted, s.Width(s.Fill), s.TextColor(colAmber))
 		})
@@ -115,7 +115,6 @@ func accountSettings(st *appState) {
 						ui.Text(locales.AcctSync()).Style(stMicroLabel)
 					})
 					for _, v := range list {
-						settingsDivider()
 						a := v.APIAccount
 						on := ui.NewSignal(a.Enabled)
 						ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Padding(6, 0)).Children(func() {

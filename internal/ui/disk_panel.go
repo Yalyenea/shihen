@@ -147,7 +147,7 @@ func drivePanel(st *appState) {
 		}()
 	}
 	apps := func() { start(dirs[0]) }
-	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+	st.section().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		ui.DynamicOn(scan.Get, func(result *diskScan) {
 			busy := result != nil && result.at.IsZero()
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
@@ -270,7 +270,7 @@ func driveOverview(st *appState, h driveReading, loading *ui.Signal[bool], refre
 	}, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(30)).Children(func() {
 			name, subtitle, _ := strings.Cut(h.Device, " · ")
-			ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+			st.section().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
 					ui.Text(name).Style(stSecTitle, s.FontSize(22), s.Grow(1), s.MinWidth(0), s.SingleLine(true)).Tooltip(h.Device)
 					ui.Row().Style(stInlineLink, s.Gap(6), s.Align(s.Center)).Label(locales.DriveRefresh()).Tooltip(locales.DriveRefresh()).OnClick(refresh).Children(func() {
@@ -294,7 +294,7 @@ func driveOverview(st *appState, h driveReading, loading *ui.Signal[bool], refre
 					return subtitle + " · " + fmtDiskBytes(total)
 				}).Style(stMuted, s.SingleLine(true))
 			})
-			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+			st.section().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 				row := func(i int, label string, reading func() string, tip string) {
 					line := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(9))
 					if tip != "" {
@@ -316,7 +316,7 @@ func driveOverview(st *appState, h driveReading, loading *ui.Signal[bool], refre
 				row(1, locales.DriveLife(), value(life, "%"), locales.DriveLifeTip())
 				row(2, locales.DriveSpare(), value(h.Spare, "%"), locales.DriveSpareTip())
 			})
-			ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(22)).Children(func() {
+			st.shoot.target(ui.Box()).Style(s.Width(s.Fill), s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(22)).Children(func() {
 				metric := func(label string, v func() string) {
 					ui.Column().Style(s.Gap(5)).Children(func() {
 						ui.Text(label).Style(stMicroLabel)

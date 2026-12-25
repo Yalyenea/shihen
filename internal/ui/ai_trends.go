@@ -84,7 +84,7 @@ func quotaPriority(source string) int {
 	return 1
 }
 
-func quotaTrend(h *domain.History, agent string, selected *ui.Signal[quotaTrack]) {
+func (st *appState) quotaTrend(h *domain.History, agent string, selected *ui.Signal[quotaTrack]) {
 	slots := trendSlots(h)
 	keys, tracks := quotaHistory(slots, agent)
 	if len(keys) == 0 {
@@ -102,7 +102,7 @@ func quotaTrend(h *domain.History, agent string, selected *ui.Signal[quotaTrack]
 		}
 		names[k] = name
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Gap(9)).Children(func() {
+	st.section().Style(s.Width(s.Fill), s.Gap(9)).Children(func() {
 		sectionHeader(locales.AiLimitTrend(), func() { ui.Text(trendCadence(h)).Style(stMuted) })
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4)).Children(func() {
 			for _, k := range keys {

@@ -77,8 +77,15 @@ func (a aiAggregate) volume() string {
 }
 
 func viewAI(st *appState) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
-		tabs := pageTabs(st.showAccounts, choice[bool]{false, locales.AiUsageTab()}, choice[bool]{true, locales.AiAccountsTab()})
+	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+		compact := narrowWindow()
+		tabs := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.Wrap(true)).Children(func() {
+			navigationTabs(compact).Children(func() {
+				navigationTab(locales.AiUsageTab(), compact, func() bool { return !st.showAccounts.Get() }, func() { st.showAccounts.Set(false) })
+				navigationTab(locales.AiAccountsTab(), compact, st.showAccounts.Get, func() { st.showAccounts.Set(true) })
+			})
+			ui.Show(func() bool { return !st.showAccounts.Get() }, func() { rangePicker(st.rangeState) })
+		})
 		ui.Show(st.showAccounts, func() { st.pageToolbar(tabs); viewAccounts(st) }, func() { viewAgentUsage(st) })
 	})
 }
@@ -88,7 +95,7 @@ func viewAgentUsage(st *appState) {
 	quotaSelection := ui.NewSignal(quotaTrack{})
 	barsMode := ui.NewSignal(false)
 	showCache := ui.NewSignal(false)
-	ui.Column().Style(s.Width(s.Fill), s.Gap(22)).Children(func() {
+	ui.Column().Style(pageLayout()).Children(func() {
 		if st.host.SetAI != nil && len(st.host.AIAgents) > 0 && len(st.aiSettings.EnabledAgents) == 0 {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Text(locales.AiNoneSelected()).Style(stMuted, s.Grow(1), s.MinWidth(0))
@@ -97,7 +104,7 @@ func viewAgentUsage(st *appState) {
 				})
 			})
 		}
-		st.pageToolbar(ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8), s.Wrap(true))).Children(func() {
+		st.pageToolbar(ui.Column().Style(s.Width(s.Fill))).Children(func() {
 			ui.Dynamic(func() {
 				ids := map[string]bool{}
 				for _, day := range st.activityDays.Get() {
@@ -122,7 +129,7 @@ func viewAgentUsage(st *appState) {
 						ids[strings.TrimPrefix(q.Source, "ai:")] = true
 					}
 				}
-				ui.Row().Style(s.Gap(4), s.Wrap(true)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Wrap(true)).Children(func() {
 					for _, id := range append([]string{"all"}, slices.Sorted(maps.Keys(ids))...) {
 						name := friendlyAgent(id, "")
 						label := locales.SourceLabel(name)
@@ -133,7 +140,6 @@ func viewAgentUsage(st *appState) {
 					}
 				})
 			})
-			rangePicker(st.rangeState)
 		})
 		ui.Dynamic(func() {
 			id := st.aiAgent.Get()
@@ -173,18 +179,18 @@ func viewAgentUsage(st *appState) {
 				ui.Text(locales.AiPartial()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
 			}
 			if len(a.rows) > 0 {
-				aiMetrics(*a)
+				st.aiMetrics(*a)
 				if a.estimate != nil {
 					ui.Text(locales.AiEstimate() + " · " + billMoney(a.estimate, "USD")).Style(stMuted).Tooltip(locales.AiEstimateHint())
 				}
 			}
 			if len(a.quotas) > 0 {
-				quotaRings(a.quotas)
+				st.quotaRings(a.quotas)
 			}
 		})
 		ui.Dynamic(func() {
 			if snap := st.historyFrame.Get(); snap != nil && snap.History != nil {
-				quotaTrend(snap.History, st.aiAgent.Get(), quotaSelection)
+				st.quotaTrend(snap.History, st.aiAgent.Get(), quotaSelection)
 			}
 		})
 		detailActivity(st, domain.AIMonitor, locales.ActivityTokens())
@@ -204,17 +210,17 @@ func viewAgentUsage(st *appState) {
 				return
 			}
 			aiTrend(st, snap.History, agent, *a, barsMode, showCache)
-			ui.Dynamic(func() { aiModels(a.rows, sortCol, desc) })
+			ui.Dynamic(func() { st.aiModels(a.rows, sortCol, desc) })
 		})
 	})
 }
 
-func aiMetrics(a aiAggregate) {
-	ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(16), s.When(narrowWindow(), s.Gap(8))).Children(func() {
+func (st *appState) aiMetrics(a aiAggregate) {
+	st.shoot.target(ui.Box()).Style(s.Width(s.Fill), s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(16), s.When(narrowWindow(), s.Gap(8))).Children(func() {
 		metric := func(name, value, detail, tip string) {
-			ui.Column().Style(s.Gap(4)).Tooltip(tip).Children(func() {
+			st.section().Style(s.Gap(6)).Tooltip(tip).Children(func() {
 				ui.Text(name).Style(stMicroLabel)
-				ui.Text(value).Style(stKPIVal, s.FontSize(23))
+				ui.Text(value).Style(stKPIVal, s.When(narrowWindow(), s.FontSize(21)))
 				if detail != "" {
 					ui.Text(detail).Style(stMuted)
 				}
@@ -252,7 +258,7 @@ func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate, barsM
 	} else if mode == "requests" && !a.counted {
 		mode = "total"
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+	st.section().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 		sectionHeader(locales.UsageTrend(), func() {
 			ui.Text(trendCadence(h)).Style(stMuted)
 			if mode != "split" {
@@ -329,7 +335,7 @@ func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate, barsM
 	})
 }
 
-func aiModels(src []domain.AITotal, col *ui.Signal[string], desc *ui.Signal[bool]) {
+func (st *appState) aiModels(src []domain.AITotal, col *ui.Signal[string], desc *ui.Signal[bool]) {
 	key, down := col.Get(), desc.Get()
 	rows := slices.Clone(src)
 	fresh := func(r domain.AITotal) int64 {
@@ -356,8 +362,8 @@ func aiModels(src []domain.AITotal, col *ui.Signal[string], desc *ui.Signal[bool
 		return cmp.Or(x, cmp.Compare(a.Model, b.Model))
 	})
 	cols := s.Of(s.Width(s.Fill), s.Columns(s.Tracks(s.Fixed(84), s.Fr(1), s.Fixed(84), s.Fixed(84), s.Fixed(84), s.Fixed(84))), s.Gap(8),
-		s.When(narrowWindow(), s.Columns(s.Tracks(s.Fixed(62), s.Fr(1), s.Fixed(60), s.Fixed(60), s.Fixed(60), s.Fixed(60))), s.Gap(4)))
-	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		s.When(narrowWindow(), s.Columns(s.Tracks(s.Fixed(62), s.Fr(1), s.Fixed(70), s.Fixed(76), s.Fixed(55), s.Fixed(56))), s.Gap(7)))
+	st.section().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 		ui.Box().Style(cols).Children(func() {
 			ui.Text(locales.Source()).Style(stMicroLabel)
 			ui.Text(locales.Model()).Style(stMicroLabel)
@@ -433,22 +439,19 @@ func quotaGroups(qs []domain.Quota) (pools map[string][]domain.Quota, general, a
 	return
 }
 
-func quotaRings(qs []domain.Quota) {
+func (st *appState) quotaRings(qs []domain.Quota) {
 	// Keep each pair together on narrow windows and separate different accounts.
 	pools, general, agy := quotaGroups(qs)
 	section := func(label string, width float32, names []string) {
 		if len(names) == 0 {
 			return
 		}
-		ui.Column().Style(s.Width(width), s.Grow(1), s.Gap(10)).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-				ui.Text(label).Style(stSecTitle)
-				ui.Box().Style(s.Grow(1), s.Height(1), s.Background(colTrack))
-			})
+		st.section().Style(s.Width(width), s.Grow(1), s.Gap(10)).Children(func() {
+			ui.Text(label).Style(stSecTitle)
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12)).Children(func() {
 				for _, name := range names {
 					windows := pools[name]
-					ui.Column().Style(s.Width(float32(max(122, len(windows)*84))), s.Grow(1), s.MaxWidth(310), s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Column().Style(s.Width(float32(max(122, len(windows)*84))), s.Grow(1), s.MaxWidth(float32(max(156, len(windows)*96))), s.Align(s.Center), s.Gap(6)).Children(func() {
 						ui.Text(name).Style(stBody, s.FontWeight(s.Medium))
 						ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(len(windows), s.Fr(1)))).Children(func() {
 							for _, q := range windows {
@@ -462,9 +465,9 @@ func quotaRings(qs []domain.Quota) {
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(18)).Children(func() {
 		section(locales.QuotaWindows(), 260, general)
-		label := "agy"
+		label := friendlyAgent("agy", "")
 		if len(general) == 0 {
-			label = locales.QuotaWindows() + " · agy"
+			label = locales.QuotaWindows() + " · " + label
 		}
 		section(label, 360, agy)
 	})
@@ -495,7 +498,7 @@ func renderQuotaRing(q domain.Quota) {
 	}
 	ui.Column().Style(s.Align(s.Center), s.Gap(5)).Tooltip(tip).Children(func() {
 		quotaDial(left, 58, 4, 13)
-		ui.Text(period).Style(stMuted, s.SingleLine(true))
+		ui.Text(period).Style(stMuted, s.FontSize(11), s.SingleLine(true))
 	})
 }
 
@@ -522,23 +525,17 @@ func quotaDial(left float64, size, stroke, font float32) {
 	}).Children(func() { ui.Text(text).Style(stNum, s.FontSize(font), s.FontWeight(s.Semibold)) })
 }
 
-func compactQuotas(qs []domain.Quota, nowMS int64) {
+func (ctrl *screenshots) compactQuotas(qs []domain.Quota, nowMS int64) {
 	pools, general, agy := quotaGroups(qs)
-	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4)).Children(func() {
+	ctrl.target(ui.Row()).Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4)).Children(func() {
 		for _, name := range append(general, agy...) {
 			group := pools[name]
-			title := name
-			if group[0].Source == "ai:agy" {
-				title = "agy · " + title
-			}
-			ui.Column().Style(s.Width(float32(max(51, 46*len(group)))), s.Grow(1), s.Align(s.Center), s.Gap(4)).Children(func() {
-				ui.Text(title).Style(stMicroLabel, s.FontSize(10), s.SingleLine(true))
+			ui.Column().Style(s.Width(float32(max(56, 46*len(group)))), s.Grow(1), s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Text(name).Style(stNum, s.FontSize(11), s.SingleLine(true)).Tooltip(name)
 				ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(len(group), s.Fr(1)))).Children(func() {
 					for _, q := range group {
 						_, period := quotaLabels(q)
-						if q.Scope == "weekly" {
-							period = locales.QuotaWeek()
-						}
+
 						tip := friendlyQuotaTitle(q)
 						if q.ResetMS != nil {
 							tip += " · " + fmtResetUntil(*q.ResetMS, nowMS)
@@ -551,7 +548,7 @@ func compactQuotas(qs []domain.Quota, nowMS int64) {
 							} else if q.UsedPct != nil {
 								quotaDial(100-*q.UsedPct, 36, 2.6, 10)
 							}
-							ui.Text(period).Style(stMuted, s.FontSize(10), s.SingleLine(true))
+							ui.Text(period).Style(stSubtle, s.FontSize(10), s.SingleLine(true))
 						})
 					}
 				})

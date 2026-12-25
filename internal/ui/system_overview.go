@@ -38,7 +38,7 @@ func sysViewOverview(st *appState, off domain.ResourceMask) {
 	}
 	resource := func(name, tab string, icon *ui.SVG, color s.Color, value func() string, body func()) {
 		hover := ui.NewSignal(false)
-		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(10), s.When(compact, s.Gap(6)), s.Cursor(s.CursorPointer)).OnHover(hover.Set).Label(locales.SystemResource(name)).
+		st.section().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(10), s.When(compact, s.Gap(6)), s.Cursor(s.CursorPointer)).OnHover(hover.Set).Label(locales.SystemResource(name)).
 			OnClick(func() { st.openLiveSystem(tab) }).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7)).Children(func() {
 				ui.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(color), s.When(compact, s.Width(15), s.Height(15)))
@@ -155,7 +155,7 @@ func sysViewOverview(st *appState, off domain.ResourceMask) {
 		row(enabled&(domain.Power|domain.Thermal|domain.Disk), func() {
 			status := func(name, tab string, icon *ui.SVG, reading func(*domain.SystemPoint) string) {
 				hover := ui.NewSignal(false)
-				ui.Row().Style(s.MinWidth(0), s.Align(s.Center), s.Gap(10), s.When(compact, s.Gap(5)), s.Cursor(s.CursorPointer)).OnHover(hover.Set).
+				st.shoot.target(ui.Row()).Style(s.MinWidth(0), s.Align(s.Center), s.Gap(10), s.When(compact, s.Gap(5)), s.Cursor(s.CursorPointer)).OnHover(hover.Set).
 					Label(locales.SystemResource(name)).OnClick(func() { st.openLiveSystem(tab) }).Children(func() {
 					ui.Icon(icon).Style(s.Width(19), s.Height(19), s.TextColor(colAccent), s.When(compact, s.Height(15), s.Width(15)))
 					ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Gap(3)).Children(func() {

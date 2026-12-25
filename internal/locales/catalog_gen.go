@@ -1702,25 +1702,25 @@ func (msgs Messages) Collapse() string {
 	return Catalog.Format(msgs.locale, "collapse", nil)
 }
 
-// MonitorKeys says "监听键盘"
+// MonitorKeys says "按键统计"
 // in the language the app shows.
 func MonitorKeys() string {
 	return Catalog.Say("monitorKeys", nil)
 }
 
-// MonitorKeys says "监听键盘"
+// MonitorKeys says "按键统计"
 // in the language of msgs.
 func (msgs Messages) MonitorKeys() string {
 	return Catalog.Format(msgs.locale, "monitorKeys", nil)
 }
 
-// TrackingKeys says "采集中 · 汇总键位和快捷键次数，不记录输入文本"
+// TrackingKeys says "仅统计按键和快捷键次数，不保存输入内容。"
 // in the language the app shows.
 func TrackingKeys() string {
 	return Catalog.Say("trackingKeys", nil)
 }
 
-// TrackingKeys says "采集中 · 汇总键位和快捷键次数，不记录输入文本"
+// TrackingKeys says "仅统计按键和快捷键次数，不保存输入内容。"
 // in the language of msgs.
 func (msgs Messages) TrackingKeys() string {
 	return Catalog.Format(msgs.locale, "trackingKeys", nil)
@@ -7762,13 +7762,13 @@ func (msgs Messages) ShotError() string {
 	return Catalog.Format(msgs.locale, "shotError", nil)
 }
 
-// ShotDrag says "拖动框选，按 Esc 取消"
+// ShotDrag says "单击截取 · 拖动框选 · 空格选窗口 · Esc 取消"
 // in the language the app shows.
 func ShotDrag() string {
 	return Catalog.Say("shotDrag", nil)
 }
 
-// ShotDrag says "拖动框选，按 Esc 取消"
+// ShotDrag says "单击截取 · 拖动框选 · 空格选窗口 · Esc 取消"
 // in the language of msgs.
 func (msgs Messages) ShotDrag() string {
 	return Catalog.Format(msgs.locale, "shotDrag", nil)

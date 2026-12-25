@@ -81,6 +81,7 @@ func activityColor(i int) s.Color {
 }
 
 const heatLeft, heatTop, heatGap = float32(30), float32(19), float32(3)
+const heatMaxPitch = 17
 
 type heatLayout struct {
 	columns, first, offset, n int
@@ -95,7 +96,7 @@ func layoutHeat(width float32, days []domain.ActivityDay, week time.Weekday, bac
 	weeks := (offset + len(days) + 6) / 7
 	space := width - heatLeft
 	cols := max(1, min(weeks, int(space/13)))
-	return heatLayout{cols, max(0, weeks-cols-back), offset, len(days), min(17, max(1, space/float32(cols)))}
+	return heatLayout{cols, max(0, weeks-cols-back), offset, len(days), min(heatMaxPitch, max(1, space/float32(cols)))}
 }
 
 func (g heatLayout) index(col, row int) int { return (col+g.first)*7 + row - g.offset }
@@ -144,7 +145,7 @@ func activityHeatmap(st *appState, off domain.ResourceMask) {
 	days := st.activityDays
 	data := ui.NewMemo(func() *activityScale { return activityStats(days.Get(), metric.Get()) })
 	ui.Show(func() bool { return len(days.Get()) > 0 }, func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		st.section().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(6)).Children(func() {
 				ui.Text(locales.ActivityYear()).Style(stSecTitle)
 				ui.Spacer()
@@ -168,7 +169,9 @@ func activityCanvas(st *appState, data *ui.Memo[*activityScale], metrics []choic
 	months := i18n.Months(locale, i18n.Abbreviated, true)
 	weekdays := i18n.Weekdays(locale, i18n.Short, true)
 	hover, back := ui.NewSignal(-1), ui.NewSignal(0)
-	area := ui.Box().Style(s.Width(s.Fill)).Label(locales.ActivityGrid()).Focusable()
+	// The rolling 365 days always span 53 week columns.
+	chartWidth := s.Of(s.Width(s.Fill), s.MaxWidth(heatLeft+53*heatMaxPitch), s.AlignSelf(s.Center))
+	area := ui.Box().Style(chartWidth).Label(locales.ActivityGrid()).Focusable()
 	size := area.Size()
 	layout := ui.NewMemo(func() heatLayout {
 		return layoutHeat(size.Get().Width, data.Get().days, region.Get().FirstWeekday, back.Get())
@@ -316,7 +319,7 @@ func activityCanvas(st *appState, data *ui.Memo[*activityScale], metrics []choic
 		region.Get()
 		area.Repaint()
 	})
-	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(5)).Children(func() {
+	ui.Row().Style(chartWidth, s.Wrap(true), s.Align(s.Center), s.Gap(5)).Children(func() {
 		ui.Text(func() string {
 			a := data.Get()
 			return fmt.Sprintf(locales.ActivitySummary(), activityNumber(a.total, a.metric), a.count)

@@ -21,14 +21,12 @@ func viewApps(st *appState) {
 	expanded := ui.NewSignal(false)
 	focusHint := locales.FocusHint()
 
-	ui.Column().Style(s.Width(s.Fill), s.Gap(34)).Children(func() {
+	ui.Column().Style(pageLayout()).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-			st.pageToolbar(ui.Row().Style(s.Width(s.Fill), s.Justify(s.End))).Children(func() {
-				rangePicker(st.rangeState)
-			})
-			metricRow(func() {
+			st.pageToolbar(sectionHeader(locales.History(), func() { rangePicker(st.rangeState) }))
+			st.metricRow(func() {
 				currentHint := locales.CurrentAppHint()
-				ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(10), s.Gap(6)).Tooltip(currentHint).Children(func() {
+				st.section().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(6)).Tooltip(currentHint).Children(func() {
 					ui.Text(locales.Current()).Style(stMicroLabel)
 					ui.Text(func() string {
 						snap := st.historyFrame.Get()
@@ -39,7 +37,7 @@ func viewApps(st *appState) {
 					}).Style(stKPIVal, s.SingleLine(true))
 				})
 
-				kpi(locales.Active(), func() string {
+				st.kpi(locales.Active(), func() string {
 					snap := st.historyFrame.Get()
 					if snap == nil || snap.History == nil {
 						return "—"
@@ -47,7 +45,7 @@ func viewApps(st *appState) {
 					return fmtDurationMS(snap.History.ActiveMS + snap.History.UnfilteredMS)
 				}, nil).Tooltip(locales.ActiveTimeHint())
 
-				kpi(locales.Focus(), func() string {
+				st.kpi(locales.Focus(), func() string {
 					snap := st.historyFrame.Get()
 					if snap == nil || snap.History == nil {
 						return "—"
@@ -55,7 +53,7 @@ func viewApps(st *appState) {
 					return fmtDurationMS(snap.History.FocusMS)
 				}, nil).Tooltip(focusHint)
 
-				kpi(locales.Idle(), func() string {
+				st.kpi(locales.Idle(), func() string {
 					snap := st.historyFrame.Get()
 					if snap == nil || snap.History == nil {
 						return "—"
@@ -66,7 +64,7 @@ func viewApps(st *appState) {
 		})
 
 		detailActivity(st, domain.ActivityMonitor, locales.ActiveTime())
-		ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
+		st.section().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
 			sectionHeader(locales.TimeDistribution(), nil)
 			ui.Dynamic(func() {
 				snap := st.historyFrame.Get()
@@ -96,7 +94,7 @@ func viewApps(st *appState) {
 			})
 		})
 
-		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+		st.section().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 			sectionHeader(locales.Ranking(), func() {
 				compactSearchField(query, locales.FilterApps(), locales.FilterRanking())
 			})
@@ -162,9 +160,10 @@ func viewApps(st *appState) {
 
 				onToggle := func(key string) { toggleSort(sortCol, sortDesc, key) }
 
-				cols := s.Columns(s.Tracks(s.Fr(1), s.Fr(0.65).Max(140), s.Fixed(78), s.Fixed(74), s.Fixed(58)))
-				ui.Column().Style(s.Width(s.Fill), s.Margin(0, -10, 0, -10), s.Gap(4)).Children(func() {
-					ui.Box().Style(s.Width(s.Fill), cols, s.Gap(14), s.Padding(4, 10, 6, 10)).Children(func() {
+				cols := s.Of(s.Columns(s.Tracks(s.Fr(1), s.Fr(0.65).Max(140), s.Fixed(78), s.Fixed(74), s.Fixed(64))), s.Gap(14),
+					s.When(narrowWindow(), s.Columns(s.Tracks(s.Fr(1), s.Fr(.6).Max(100), s.Fixed(66), s.Fixed(62), s.Fixed(68))), s.Gap(8)))
+				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+					ui.Box().Style(s.Width(s.Fill), cols, s.Padding(4, 0, 6, 0)).Children(func() {
 						ui.Text(locales.Apps()).Style(stMicroLabel)
 						ui.Text(locales.Share()).Style(stMicroLabel)
 						sortableColHeader(locales.Active(), "active", activeCol, desc, onToggle)
@@ -180,10 +179,8 @@ func viewApps(st *appState) {
 							barCol = colTeal
 						}
 						ui.Box().Style(
-							s.Width(s.Fill), cols, s.Gap(14), s.Align(s.Center),
-							s.Padding(9, 10),
-							s.Radius(10),
-							s.Hover(s.Background(colHover)),
+							s.Width(s.Fill), cols, s.Align(s.Center),
+							s.Padding(9, 0),
 						).Children(func() {
 							st.appFilter.name(a.Name, a.Name, foregroundApp(a))
 							ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {

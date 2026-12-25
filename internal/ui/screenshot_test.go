@@ -77,17 +77,27 @@ func TestScreenshotSelection(t *testing.T) {
 	}
 	tt.Frame()
 	prefs = ScreenshotPrefs{Plain: true, Save: true}
-	for i := range 2 {
+	start := func() {
 		tt.Key(ui.Cmd, ui.KeyK)
-		waitForText(t, tt, "拖动框选，按 Esc 取消")
-		if i == 0 {
-			tt.Key(0, ui.KeyEscape)
-			tt.Frame()
-			if tt.HasText("拖动框选，按 Esc 取消") || len(out) > 0 {
-				t.Fatal("Escape didn't cancel")
-			}
+		waitForText(t, tt, "单击截取")
+	}
+	cancelled := func() {
+		t.Helper()
+		tt.Frame()
+		if tt.HasText("单击截取") || len(out) > 0 {
+			t.Fatal("Escape didn't cancel selection")
 		}
 	}
+	start()
+	tt.Key(ui.Cmd, ui.KeyEscape)
+	cancelled()
+	start()
+	tt.Press(ui.Point{X: 30, Y: 40}, 0)
+	tt.MoveTo(ui.Point{X: 200, Y: 150})
+	tt.Key(0, ui.KeyEscape)
+	tt.Release(ui.Point{X: 200, Y: 150})
+	cancelled()
+	start()
 	tt.Drag(ui.Point{X: 200, Y: 150}, ui.Point{X: 30, Y: 40})
 	waitForText(t, tt, "截图已保存")
 	second := <-out
@@ -97,6 +107,68 @@ func TestScreenshotSelection(t *testing.T) {
 	}
 	if !second.save || crop.Bounds().Size() != image.Pt(340, 220) || crop.At(0, 0) != (color.RGBA{255, 0, 0, 255}) {
 		t.Fatal("unexpected crop", crop.Bounds(), crop.At(0, 0), second.save)
+	}
+}
+
+func TestScreenshotPickElementAndWindow(t *testing.T) {
+	d := newFakeDashboard()
+	d.initial = sampleSnapshot(0)
+	var src bytes.Buffer
+	out := make(chan []byte, 1)
+	host := &ScreenshotHost{
+		Capture:     func() ([]byte, error) { return src.Bytes(), nil },
+		Preferences: func() ScreenshotPrefs { return ScreenshotPrefs{Plain: true} },
+		Output:      func(b []byte, _ bool) (bool, error) { out <- b; return true, nil },
+	}
+	tt := ui.NewTester(RootWithHost(d, HostActions{Screenshot: host}), 960, 680)
+	defer tt.Close()
+	tt.SetScale(2)
+	tt.SetLocale("zh-Hans")
+	waitForText(t, tt, "Terminal")
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("系统")
+	tt.Frame()
+	cpu, ok := tt.Find("性能总览 · CPU")
+	if !ok {
+		t.Fatal(tt.Texts())
+	}
+	if err := png.Encode(&src, tt.Image()); err != nil {
+		t.Fatal(err)
+	}
+	click("快捷截图…")
+	click("框选截图")
+	waitForText(t, tt, "单击截取")
+	tt.MoveTo(cpu.Center())
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if tt.HasText("单击截取") || len(out) > 0 {
+		t.Fatal("menu capture wasn't cancelled")
+	}
+	for _, whole := range []bool{false, true} {
+		tt.Key(ui.Cmd, ui.KeyK)
+		waitForText(t, tt, "单击截取")
+		tt.MoveTo(cpu.Center())
+		if whole {
+			tt.Key(0, ui.KeySpace)
+		}
+		tt.ClickAt(cpu.Center())
+		waitForText(t, tt, "截图已复制")
+		img, err := png.Decode(bytes.NewReader(<-out))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := image.Pt(int(cpu.W)+2*shotInset, int(cpu.H)+2*shotInset).Mul(2)
+		if whole {
+			want = image.Pt(1920, 1360)
+		}
+		if img.Bounds().Size() != want || !tt.HasText("性能总览 · GPU") {
+			t.Fatalf("whole=%v: crop %v, want %v; page %v", whole, img.Bounds(), want, tt.Texts())
+		}
 	}
 }
 

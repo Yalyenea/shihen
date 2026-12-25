@@ -28,7 +28,7 @@ var (
 	colActiveBg = colAccent.Alpha(.13)
 	colTrack    = colInk.Alpha(.085)
 	colBarIdle  = colInk.Alpha(.16)
-	colWarnBg   = colAmber.Alpha(.11)
+
 	colDangerBg = colRose.Alpha(.12)
 )
 
@@ -316,6 +316,23 @@ func makeThemes() (*ui.Theme, *ui.Theme) {
 	return &light, &dark
 }
 
+func pageLayout() s.Attr {
+	return s.Of(s.Width(s.Fill), s.Gap(24), s.When(narrowWindow(), s.Gap(16)))
+}
+
+func navigationTabs(compact func() bool) ui.Element {
+	return ui.Row().Style(s.Gap(24), s.When(compact, s.Gap(14)), s.Align(s.Center), s.Wrap(true))
+}
+
+func navigationTab(label string, compact, selected func() bool, click func()) {
+	ui.Text(label).Style(
+		stMicroLabel, s.FontSize(13), s.Padding(7, 0), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(colAccent)),
+		s.When(compact, s.FontSize(12)),
+		s.BorderWidth(0, 0, 2, 0), s.BorderColor(colAccent.Alpha(0)),
+		s.When(selected, s.TextColor(colInk), s.FontWeight(s.Semibold), s.BorderColor(colAccent)),
+	).Label(label).OnClick(click)
+}
+
 func pageTabs[T comparable](active *ui.Signal[T], options ...choice[T]) ui.Element {
 	return ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 		for _, tab := range options {
@@ -344,19 +361,27 @@ func metricGrid() s.Attr {
 		s.When(narrowWindow(), s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(8)))
 }
 
-func metricRow(cells func()) {
-	ui.Box().Style(
+func (st *appState) section() ui.Element { return st.shoot.target(ui.Column()) }
+
+func (st *appState) metricRow(cells func()) {
+	st.shoot.target(ui.Box()).Style(
 		s.Width(s.Fill),
 		s.Margin(0, -10, 0, -10),
 		metricGrid(),
 	).Children(cells)
 }
 
-func kpi(label string, value func() string, onClick func()) ui.Element {
-	cell := ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(10), s.Gap(6))
+func (st *appState) kpi(label string, value func() string, onClick func()) ui.Element {
+	cell := st.section().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(6))
 	if onClick != nil {
-		cell.Style(s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover)))
-		cell.OnClick(onClick)
+		hover := ui.NewSignal(false)
+		return cell.Style(s.Cursor(s.CursorPointer)).OnHover(hover.Set).OnClick(onClick).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.TextColor(colMuted), s.When(hover.Get, s.TextColor(colAccent))).Children(func() {
+				ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.NoWrap(true))
+				ui.Icon(icoJump).Style(stChevron)
+			})
+			ui.Text(value).Style(stKPIVal, s.When(narrowWindow(), s.FontSize(21)), s.When(hover.Get, s.TextColor(colAccent)))
+		})
 	}
 	return cell.Children(func() {
 		ui.Text(label).Style(stMicroLabel)
@@ -515,7 +540,7 @@ func friendlyAgent(agent, source string) string {
 	case a == "qoder" || source == "ai:qoder":
 		return "Qoder"
 	case a == "agy" || source == "ai:agy":
-		return "agy"
+		return "Antigravity"
 	case a == "devin" || source == "ai:devin":
 		return "Devin"
 	case a == "gemini":
@@ -546,7 +571,7 @@ func friendlyAgent(agent, source string) string {
 func friendlyQuotaTitle(q domain.Quota) string {
 	name, window := quotaLabels(q)
 	if q.Source == "ai:agy" {
-		name = "agy · " + name
+		name = friendlyAgent("", q.Source) + " · " + name
 	}
 	return name + " · " + window
 }
@@ -576,7 +601,7 @@ func quotaLabels(q domain.Quota) (string, string) {
 	case scope == "session" && q.Source == "ai:claude":
 		scope = locales.QuotaShort()
 	case scope == "weekly" || scope == "weekly_all":
-		scope = locales.WeeklyLimit()
+		scope = locales.QuotaWeek()
 	case strings.HasSuffix(scope, "m"):
 		raw := scope
 		if _, after, ok := strings.Cut(raw, ":"); ok {
@@ -586,7 +611,7 @@ func quotaLabels(q domain.Quota) (string, string) {
 		if _, err := fmt.Sscanf(raw, "%dm", &mins); err == nil && mins > 0 {
 			switch {
 			case mins == 10080:
-				scope = locales.WeeklyLimit()
+				scope = locales.QuotaWeek()
 			case mins%1440 == 0:
 				scope = fmt.Sprintf(locales.DayLimit(), mins/1440)
 			case mins%60 == 0:

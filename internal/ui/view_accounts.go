@@ -18,14 +18,14 @@ import (
 )
 
 func viewAccounts(st *appState) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(24)).Children(func() {
+	ui.Column().Style(pageLayout()).Children(func() {
 		ui.Dynamic(func() {
 			f := st.historyFrame.Get()
 			if f != nil && f.History != nil && len(f.History.LiveQuotas) > 0 {
-				quotaRings(f.History.LiveQuotas)
+				st.quotaRings(f.History.LiveQuotas)
 			}
 		})
-		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		st.section().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 			sectionHeader(locales.BillApiAccounts(), func() {
 				if st.host.Accounts != nil {
 					ui.Text(locales.BillManage()).Style(stInlineLink).OnClick(func() { st.openSettings(settingsAccounts) })
@@ -49,7 +49,7 @@ func viewAccounts(st *appState) {
 func accountReport(st *appState, v domain.AccountView) {
 	r := v.Report
 	paused := !v.Enabled || !st.aiEnabled.Get()
-	section := ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+	section := st.section().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Text(v.Name).Style(stSecTitle, s.SingleLine(true)).Tooltip(v.Name)
@@ -84,7 +84,7 @@ func accountReport(st *appState, v domain.AccountView) {
 				case v.Busy:
 					ui.Text(locales.BillSyncing()).Style(stMuted)
 				case st.host.Accounts != nil:
-					ui.Text(locales.BillRefresh()).Style(stInlineLink, s.Padding(2, 6), s.Margin(0, -6, 0, 0)).Label(locales.BillRefreshLabel(v.Name)).OnClick(func() { st.refreshAccount(v.ID) })
+					ui.Row().Style(stInlineLink, s.Align(s.Center), s.Gap(5), s.Padding(2, 6), s.Margin(0, -6, 0, 0)).Label(locales.BillRefreshLabel(v.Name)).OnClick(func() { st.refreshAccount(v.ID) }).Children(func() { ui.Icon(icoRefresh).Style(stChevron); ui.Text(locales.BillRefresh()) })
 				}
 				if r.AtMS > 0 {
 					ui.Text(locales.BillUpdated(time.UnixMilli(r.AtMS).Format("01/02 15:04"))).Style(stSubtle)
@@ -271,7 +271,7 @@ func planWindow(st *appState, w domain.APIWindow) {
 		f := st.snap.Get()
 		return w.ResetMS > 0 && f != nil && f.AsOfMS >= w.ResetMS
 	}, func(expired bool) {
-		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(10)).Children(func() {
+		st.shoot.target(ui.Row()).Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(10)).Children(func() {
 			if pct != nil && !expired {
 				quotaDial(*pct, 44, 3, 11)
 			}

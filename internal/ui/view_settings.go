@@ -75,18 +75,10 @@ func viewSettings(st *appState) {
 	tight := func() bool { return width() < 660 }
 	const maxWidth = 880
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center)).Children(func() {
-		ui.Box().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(13, 32, 12, 32), s.When(tight, s.Padding(8, 12, 8, 12))).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.MaxWidth(maxWidth), s.Align(s.Center), s.Padding(3), s.Radius(11), s.Gap(2), s.Background(colInk.Alpha(.055))).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(16, 36, 12, 36), s.When(tight, s.Padding(12, 16, 8, 16))).Children(func() {
+			navigationTabs(tight).Style(s.Width(s.Fill), s.MaxWidth(maxWidth)).Children(func() {
 				for _, tab := range tabs {
-					selected := func() bool { return st.settingsTab.Get() == tab.value }
-					ui.Box().Label(tab.label).Style(
-						s.Grow(1), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.When(tight, s.Basis(s.Auto), s.Padding(0, 4)),
-						s.Radius(8), s.Cursor(s.CursorPointer), s.TextColor(colMuted),
-						s.Hover(s.Background(colHover), s.TextColor(colInk)),
-						s.When(selected, s.Background(colCanvas), s.TextColor(colInk), s.Hover(s.Background(colCanvas))),
-					).OnClick(func() { st.settingsTab.Set(tab.value) }).Children(func() {
-						ui.Text(tab.label).Style(s.FontSize(13), s.FontWeight(s.Medium), s.NoWrap(true), s.When(tight, s.FontSize(12)), s.When(selected, s.FontWeight(s.Semibold)))
-					})
+					navigationTab(tab.label, tight, func() bool { return st.settingsTab.Get() == tab.value }, func() { st.settingsTab.Set(tab.value) })
 				}
 			})
 		})
@@ -94,12 +86,12 @@ func viewSettings(st *appState) {
 			scroll := ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.MinHeight(0), s.Grow(1))
 			st.scroll = scroll
 			scroll.Children(func() {
-				body := ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(10, 32, 32, 32), s.When(tight, s.Padding(8, 12, 24, 12)))
+				body := ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(12, 36, 32, 36), s.When(tight, s.Padding(8, 16, 24, 16)))
 				if st.shoot != nil {
 					st.shoot.page = shotPage{scroll: scroll, body: body}
 				}
 				body.Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(maxWidth), s.Gap(24)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(maxWidth), s.Gap(24), s.When(tight, s.Gap(16))).Children(func() {
 						settingsContent(st, tab)
 					})
 				})
@@ -142,7 +134,7 @@ func settingsGrid(st *appState) s.Attr {
 func settingsColumns(st *appState, left, right func()) {
 	ui.Box().Style(settingsGrid(st)).Children(func() {
 		for _, column := range []func(){left, right} {
-			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(22)).Children(column)
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(24)).Children(column)
 		}
 	})
 }
@@ -191,23 +183,16 @@ func dataSettings(st *appState) {
 	})
 }
 
-func settingsGroup(title string, body func()) { settingsGroupHint(title, "", body) }
+func (st *appState) settingsGroup(title string, body func()) { st.settingsGroupHint(title, "", body) }
 
-func settingsGroupHint(title, hint string, body func()) {
-	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(7)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12), s.MinHeight(23)).Children(func() {
-			heading := ui.Text(title).Style(stSecTitle)
-			if hint != "" {
-				heading.Tooltip(hint)
-			}
-			ui.Box().Style(s.Grow(1), s.Height(1), s.Background(colTrack))
-		})
+func (st *appState) settingsGroupHint(title, hint string, body func()) {
+	st.section().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(7)).Children(func() {
+		heading := ui.Text(title).Style(stSecTitle, s.MinHeight(23))
+		if hint != "" {
+			heading.Tooltip(hint)
+		}
 		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(2)).Children(body)
 	})
-}
-
-func settingsDivider() {
-	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(5, 0), s.Background(colTrack))
 }
 
 func settingRow(title string, control func()) {
@@ -224,10 +209,10 @@ type choice[T comparable] struct {
 
 func settingOptions[T comparable](title string, current func() T, selectValue func(T), labelFor func(string) string, options ...choice[T]) {
 	settingRow(title, func() {
-		ui.Row().Style(s.Gap(2), s.Padding(3), s.Radius(9), s.Background(colInk.Alpha(.045)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			for _, o := range options {
 				ui.Text(o.label).Style(stRangeTab, s.Padding(6, 10), s.Radius(7), s.NoWrap(true),
-					s.When(func() bool { return current() == o.value }, stRangeTabActive, s.Background(colCanvas), s.Hover(s.Background(colCanvas))),
+					s.When(func() bool { return current() == o.value }, stRangeTabActive),
 				).Label(labelFor(o.label)).OnClick(func() { selectValue(o.value) })
 			}
 		})
@@ -283,7 +268,7 @@ func menuBarPreview(st *appState) {
 }
 
 func menuBarSettings(st *appState) {
-	settingsGroup(locales.SettingsDisplay(), func() {
+	st.settingsGroup(locales.SettingsDisplay(), func() {
 		if runtime.GOOS == "darwin" {
 			menuBarPreview(st)
 		} else {
@@ -310,7 +295,7 @@ func menuBarSettings(st *appState) {
 		})
 		trayOrderSettings(st)
 	})
-	settingsGroup(locales.QuickView(), func() {
+	st.settingsGroup(locales.QuickView(), func() {
 		if st.host.SetQuickViewShortcut != nil {
 			current, registered := st.host.QuickViewShortcut()
 			shortcut := ui.NewSignal(current)
@@ -334,7 +319,7 @@ func menuBarSettings(st *appState) {
 }
 
 func generalSettings(st *appState) {
-	settingsGroup(locales.SettingsInterface(), func() {
+	st.settingsGroup(locales.SettingsInterface(), func() {
 		chosen := ""
 		if st.host.ChosenLocale != nil {
 			chosen = st.host.ChosenLocale()
@@ -361,7 +346,7 @@ func generalSettings(st *appState) {
 			})
 		})
 	})
-	settingsGroup(locales.SettingsStartup(), func() {
+	st.settingsGroup(locales.SettingsStartup(), func() {
 		if st.host.AutostartSupported {
 			settingRow(locales.LaunchAtLogin(), func() {
 				ui.Switch(st.autostart, "").Label(locales.LaunchAtLogin()).OnChange(func() { st.setAutostart(st.autostart.Peek()) })
@@ -377,7 +362,7 @@ func generalSettings(st *appState) {
 }
 
 func collectionSettings(st *appState) {
-	settingsGroup(locales.Permissions(), func() {
+	st.settingsGroup(locales.Permissions(), func() {
 		ui.Dynamic(func() {
 			snap := st.historyFrame.Get()
 			if snap == nil || len(snap.Status) == 0 {
@@ -416,7 +401,7 @@ func aiMonitorSwitch(st *appState) {
 
 func aiCollectionSettings(st *appState) {
 	query := ui.NewSignal("")
-	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+	st.section().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.MinHeight(34), s.Gap(12)).Children(func() {
 			ui.Text(locales.AiUsage()).Style(stSecTitle)
 			aiMonitorSwitch(st)
@@ -521,7 +506,7 @@ func monitorSettings(st *appState) {
 			})
 		})
 	}
-	settingsGroupHint(locales.MonitorItems(), locales.MonitorHelp(), func() {
+	st.settingsGroupHint(locales.MonitorItems(), locales.MonitorHelp(), func() {
 		if st.host.SetHistory != nil {
 			var choices []choice[int]
 			for _, n := range []int{1, 2, 3, 5, 10} {
@@ -576,7 +561,7 @@ func historySettings(st *appState) {
 			}
 		})
 	}
-	settingsGroupHint(locales.RecordHistory(), locales.HistoryHelp(), func() {
+	st.settingsGroupHint(locales.RecordHistory(), locales.HistoryHelp(), func() {
 
 		ui.Show(func() bool { return st.disabled()&domain.ActivityMonitor == 0 }, func() {
 			toggle(locales.RecordActivity(), func(s *domain.HistorySettings) *bool { return &s.ActivityOff })
@@ -586,7 +571,7 @@ func historySettings(st *appState) {
 			toggle(locales.RecordShortcuts(), func(s *domain.HistorySettings) *bool { return &s.ShortcutsOff })
 		})
 		ui.Show(func() bool { return domain.SystemMetrics&^st.disabled() != 0 }, func() {
-			settingsDivider()
+			ui.Box().Style(s.Height(8))
 			toggle(locales.RecordSystem(), func(s *domain.HistorySettings) *bool { return &s.SystemOff })
 			ui.Show(func() bool { return !st.recording.Get().SystemOff }, func() {
 				metrics(locales.RecordSystem(), func(s *domain.HistorySettings) *domain.ResourceMask { return &s.SystemOmit }, domain.SystemMetrics)
@@ -596,7 +581,7 @@ func historySettings(st *appState) {
 			off := st.disabled()
 			return off&domain.ActivityMonitor == 0 && appResourceKinds()&^off != 0
 		}, func() {
-			settingsDivider()
+			ui.Box().Style(s.Height(8))
 			toggle(locales.RecordApps(), func(s *domain.HistorySettings) *bool { return &s.AppsOff })
 			ui.Show(func() bool { return !st.recording.Get().AppsOff }, func() {
 				metrics(locales.RecordApps(), func(s *domain.HistorySettings) *domain.ResourceMask { return &s.AppsOmit }, appResourceKinds())

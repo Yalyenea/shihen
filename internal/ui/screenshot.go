@@ -32,9 +32,42 @@ type ScreenshotHost struct {
 var icoShot = ui.MustParseSVG([]byte(`<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2 7Q2 5 4 5H6L7.5 3H12.5L14 5H16Q18 5 18 7V15Q18 17 16 17H4Q2 17 2 15Z"/><circle cx="10" cy="10.7" r="3.4"/></svg>`))
 
 type screenshots struct {
-	page shotPage
-	keys [2]*ui.Signal[ui.KeyShortcut]
-	take func(bool)
+	page    shotPage
+	targets map[ui.Element]struct{}
+	keys    [2]*ui.Signal[ui.KeyShortcut]
+	take    func(bool)
+}
+
+// Keep logical groups together, including their titles and legends. A live
+// list may replace its rows between captures, so track the view's lifetime.
+func (ctrl *screenshots) target(el ui.Element) ui.Element {
+	if ctrl != nil {
+		ctrl.targets[el] = struct{}{}
+		ui.OnCleanup(func() { delete(ctrl.targets, el) })
+	}
+	return el
+}
+
+const (
+	shotInset    = 6
+	minSelection = 3
+)
+
+func (ctrl *screenshots) regions(window ui.Rect) []ui.Rect {
+	clip := window
+	if view := ctrl.page.scroll.Bounds(); !view.Empty() {
+		clip = clip.Intersect(view)
+	}
+	regions := make([]ui.Rect, 0, len(ctrl.targets))
+	for el := range ctrl.targets {
+		if r := el.Bounds().Intersect(clip); r.W >= minSelection && r.H >= minSelection {
+			// Leave room around glyphs and chart strokes on the edge of a group.
+			r.X, r.Y = r.X-shotInset, r.Y-shotInset
+			r.W, r.H = r.W+2*shotInset, r.H+2*shotInset
+			regions = append(regions, r.Intersect(clip))
+		}
+	}
+	return regions
 }
 
 func screenshotButton(shoot *screenshots) {
@@ -64,7 +97,7 @@ func bindScreenshot(host *ScreenshotHost) *screenshots {
 	if host == nil {
 		return nil
 	}
-	ctrl := &screenshots{}
+	ctrl := &screenshots{targets: make(map[ui.Element]struct{})}
 	c := ui.Current()
 	frozen := ui.NewSignal[*image.RGBA](nil)
 	busy := false
@@ -150,7 +183,10 @@ func bindScreenshot(host *ScreenshotHost) *screenshots {
 	ui.Show(func() bool { return frozen.Get() != nil }, func() {
 		img := frozen.Peek()
 		ui.Overlay(func() {
-			selectArea(img, func(rect image.Rectangle) {
+			ctrl.selectArea(img, func(rect image.Rectangle) {
+				if frozen.Peek() == nil {
+					return
+				}
 				frozen.Set(nil)
 				if !rect.Empty() {
 					output(img.SubImage(rect))
@@ -161,47 +197,117 @@ func bindScreenshot(host *ScreenshotHost) *screenshots {
 	return ctrl
 }
 
-func selectArea(img *image.RGBA, done func(image.Rectangle)) {
+func (ctrl *screenshots) selectArea(img *image.RGBA, done func(image.Rectangle)) {
+	// Freeze the geometry with the pixels. The data underneath may update
+	// or the window may resize while the user is choosing a region.
+	size := ui.Current().Size().Peek()
+	window := ui.Rect{W: size.Width, H: size.Height}
+	targets := ctrl.regions(window)
 	bitmap := ui.NewBitmap(img)
-	var start ui.Point
-	var selection ui.Rect
 	hint := locales.ShotDrag()
-	layer := ui.Box().Label(hint).Modal().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(s.Fill), s.Cursor(s.CursorCrosshair))
-	layer.Children(func() {
-		ui.Shortcut(0, ui.KeyEscape, func() { done(image.Rectangle{}) })
+	layer := ui.Box().Label(hint).Modal().Focusable().FocusRing(false).Style(
+		s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(s.Fill), s.Cursor(s.CursorCrosshair))
+	var start, pointer ui.Point
+	var selection ui.Rect
+	var pressed, dragging, whole bool
+	pick := func(at ui.Point) {
+		previous := selection
+		moveHint := (pointer.Y > window.H/2) != (at.Y > window.H/2)
+		pointer = at
+		selection = window
+		if !whole {
+			for _, r := range targets {
+				if r.Contains(at) && r.W*r.H < selection.W*selection.H {
+					selection = r
+				}
+			}
+		}
+		if previous != selection || moveHint {
+			layer.Repaint()
+		}
+	}
+	layer.OnKey(func(k ui.KeyEvent) bool {
+		switch k.Key {
+		case ui.KeyEscape:
+			done(image.Rectangle{})
+		case ui.KeySpace:
+			if !k.Repeat && !pressed {
+				whole = !whole
+				pick(pointer)
+			}
+		default:
+			return false
+		}
+		return true
 	})
 	layer.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Image(bitmap, r, ui.FillBox)
-		p.Fill(r, s.RGBA(10, 10, 24, .38), 0)
-		if selection.W > 0 && selection.H > 0 {
-			p.Clip(selection, 0, func() { p.Image(bitmap, r, ui.FillBox) })
-			p.Border(selection, s.RGB(255, 255, 255), 1, 0)
-		} else {
-			line := p.ShapeText(hint, s.Of(s.FontSize(13), s.TextAlign(s.Center)), 260)
-			p.Fill(ui.Rect{X: (r.W - 270) / 2, Y: r.H - 60, W: 270, H: 34}, s.RGBA(20, 20, 28, .86), 10)
-			p.Text(line, (r.W-260)/2, r.H-51, s.RGB(255, 255, 255))
+		if selection != window {
+			p.Fill(r, s.RGBA(10, 10, 24, .38), 0)
+		}
+		if !selection.Empty() {
+			sx, sy := r.W/window.W, r.H/window.H
+			box := ui.Rect{X: r.X + selection.X*sx, Y: r.Y + selection.Y*sy, W: selection.W * sx, H: selection.H * sy}
+			if selection != window {
+				p.Clip(box, 0, func() { p.Image(bitmap, r, ui.FillBox) })
+			}
+			p.Border(box, colAccent, 2, 0)
+		}
+		if !dragging {
+			line := p.ShapeText(hint, s.Of(s.FontSize(12)), r.W-44)
+			w, h := line.Width+24, line.Height+16
+			x, y := (r.W-w)/2, r.H-h-16
+			if pointer.Y > window.H/2 {
+				y = 16
+			}
+			p.Fill(ui.Rect{X: x, Y: y, W: w, H: h}, s.RGBA(20, 20, 28, .90), 9)
+			p.Text(line, x+12, y+8, s.RGB(255, 255, 255))
+		}
+	})
+	position := func(x, y float32) ui.Point {
+		b := layer.Bounds()
+		return ui.Point{X: max(0, min(1, x/b.W)) * window.W, Y: max(0, min(1, y/b.H)) * window.H}
+	}
+	layer.OnPointerMove(func(x, y float32) {
+		if !pressed {
+			pick(position(x, y))
 		}
 	})
 	layer.OnPointer(func(ev ui.PointerEvent) {
-		b := layer.Bounds()
-		at := ui.Point{X: max(0, min(b.W, ev.X)), Y: max(0, min(b.H, ev.Y))}
-		switch ev.Kind {
-		case ui.PointerPress:
-			start = at
-		case ui.PointerCancel:
+		if ev.Kind == ui.PointerCancel {
 			done(image.Rectangle{})
 			return
+		}
+		if ev.Button != 0 {
+			return
+		}
+		at := position(ev.X, ev.Y)
+		switch ev.Kind {
+		case ui.PointerPress:
+			start, pressed = at, true
+			pick(at)
 		case ui.PointerMove, ui.PointerRelease:
-			selection = ui.Rect{X: min(start.X, at.X), Y: min(start.Y, at.Y), W: max(start.X, at.X) - min(start.X, at.X), H: max(start.Y, at.Y) - min(start.Y, at.Y)}
-			if ev.Kind == ui.PointerRelease && selection.W >= 3 && selection.H >= 3 {
-				size := img.Bounds().Size()
-				toPixel := func(pt ui.Point) image.Point {
-					return image.Pt(int(math.Round(float64(pt.X/b.W)*float64(size.X))), int(math.Round(float64(pt.Y/b.H)*float64(size.Y))))
-				}
-				done(image.Rectangle{Min: toPixel(start), Max: toPixel(at)}.Canon())
+			if !pressed {
 				return
 			}
+			x, y := min(start.X, at.X), min(start.Y, at.Y)
+			w, h := max(start.X, at.X)-x, max(start.Y, at.Y)-y
+			if dragging || max(w, h) >= minSelection {
+				dragging = true
+				selection = ui.Rect{X: x, Y: y, W: w, H: h}
+				layer.Repaint()
+			}
+			if ev.Kind == ui.PointerRelease {
+				pressed, dragging = false, false
+				if selection.W < minSelection || selection.H < minSelection {
+					pick(at)
+					return
+				}
+				pixels := img.Bounds().Size()
+				px := func(x float32) int { return int(math.Round(float64(x/window.W) * float64(pixels.X))) }
+				py := func(y float32) int { return int(math.Round(float64(y/window.H) * float64(pixels.Y))) }
+				done(image.Rect(px(selection.X), py(selection.Y), px(selection.X+selection.W), py(selection.Y+selection.H)))
+			}
 		}
-		layer.Repaint()
 	})
 }

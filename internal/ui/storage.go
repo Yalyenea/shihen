@@ -36,7 +36,7 @@ var (
 )
 
 func storageOverview(st *appState) {
-	ui.Column().Style(s.Width(s.Fill), s.Padding(0, 10), s.Gap(14)).Children(func() {
+	st.section().Style(s.Width(s.Fill), s.Padding(0, 10), s.Gap(14)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 				ui.Dynamic(func() {
@@ -128,10 +128,10 @@ func storageSettings(st *appState, category *ui.Signal[string], choices []choice
 	active := ui.NewSignal(storageClosed)
 	section := func(id storageSection, title string, summary func() string, body func()) {
 		open := func() bool { return active.Get() == id }
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(colTrack))
-		container := ui.Column().Style(s.Width(s.Fill))
+		hover := ui.NewSignal(false)
+		container := st.section().Style(s.Width(s.Fill))
 		container.Children(func() {
-			ui.Row().Label(title).Style(s.Width(s.Fill), s.Height(46), s.Padding(0, 10), s.Gap(12), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Radius(8), s.Hover(s.Background(colHover))).OnClick(func() {
+			ui.Row().Label(title).Style(s.Width(s.Fill), s.Height(46), s.Padding(0, 10), s.Gap(12), s.Align(s.Center), s.Cursor(s.CursorPointer)).OnHover(hover.Set).OnClick(func() {
 				if st.storageBusy.Load() {
 					return
 				}
@@ -142,7 +142,7 @@ func storageSettings(st *appState, category *ui.Signal[string], choices []choice
 					active.Set(id)
 				}
 			}).Children(func() {
-				ui.Text(title).Style(stBody, s.FontWeight(s.Medium), s.Grow(1), s.When(open, s.FontWeight(s.Semibold)))
+				ui.Text(title).Style(stBody, s.FontWeight(s.Medium), s.Grow(1), s.When(open, s.FontWeight(s.Semibold)), s.When(hover.Get, s.TextColor(colAccent)))
 				if summary != nil {
 					ui.Text(summary).Style(stMuted, s.SingleLine(true))
 				}
@@ -229,9 +229,9 @@ func storageScope(st *appState, title string, choices []choice[string], selected
 		}
 		ui.SelectNamed(selected, values, func(v string) string { return labels[v] }).Label(title).Style(s.Width(136), s.Height(32), s.Radius(8), s.FontSize(12))
 	}, func() {
-		ui.Row().Style(s.Gap(2), s.Padding(3), s.Radius(9), s.Background(colInk.Alpha(.05)), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 			for _, o := range choices {
-				ui.Text(o.label).Style(stRangeTab, s.Padding(6, 10), s.Radius(7), s.NoWrap(true), s.When(func() bool { return selected.Get() == o.value }, stRangeTabActive, s.Background(colCanvas), s.Hover(s.Background(colCanvas)))).Label(title + " · " + o.label).OnClick(func() { selected.Set(o.value) })
+				ui.Text(o.label).Style(stRangeTab, s.Padding(6, 10), s.Radius(7), s.NoWrap(true), s.When(func() bool { return selected.Get() == o.value }, stRangeTabActive)).Label(title + " · " + o.label).OnClick(func() { selected.Set(o.value) })
 			}
 		})
 	})

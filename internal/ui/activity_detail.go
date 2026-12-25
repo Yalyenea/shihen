@@ -16,7 +16,7 @@ import (
 func detailActivity(st *appState, metric domain.ResourceMask, label string) {
 	open := st.activityOpen[metric]
 	ui.Show(func() bool { return len(st.activityDays.Get()) > 0 }, func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		st.section().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(6)).Children(func() {
 				title := locales.ActivityYear() + " · " + label
 				ui.Text(title).Style(stSecTitle, s.Cursor(s.CursorPointer)).OnClick(func() { open.Set(!open.Peek()) })

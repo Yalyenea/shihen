@@ -16,7 +16,7 @@ const loadMetrics = domain.CPU | domain.GPU | domain.Memory
 
 func sysViewLoad(st *appState, off domain.ResourceMask) {
 	expanded := ui.NewSignal(false)
-	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+	st.section().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(9)).Children(func() {
 			ui.Icon(icoSystem).Style(s.Width(21), s.Height(21), s.TextColor(colAccent))
 			ui.Text(locales.AnomalyEvents()).Style(stSecTitle, s.FontSize(19))
