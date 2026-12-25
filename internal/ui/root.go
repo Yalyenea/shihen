@@ -164,12 +164,17 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 	})
 }
 
-// renderTopBar keeps the sidebar toggle beside traffic lights (never persistently highlighted),
-// centers the top-bar navigation tabs geometrically across the full window width,
-// and surfaces a quiet 6px health dot on the right only when a collector needs attention.
+// Center navigation when space permits. Native controls can occupy either
+// edge and change size when the window enters or exits full screen.
 func renderTopBar(st *appState, off domain.ResourceMask) {
 	bar := ui.Current().TitleBar()
+	size := ui.Current().Size()
+	const actionsWidth = 2*28 + 18 // Screenshot, collection status and trailing padding.
 	narrow := narrowWindow()
+	tight := func() bool {
+		b := bar.Get()
+		return size.Get().Width-b.Left-b.Right < 480
+	}
 
 	ui.Box().DragWindow().Style(s.Dynamic(func() s.Attr {
 		b := bar.Get()
@@ -178,11 +183,10 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 			s.Width(s.Fill),
 			s.Height(h),
 			s.NoShrink(true),
-			s.Columns(s.Tracks(s.Fr(1).Min(b.Left+48), s.FitContent(), s.Fr(1).Min(46))),
+			s.Columns(s.Tracks(s.Fr(1).Min(max(54, b.Left+48)), s.FitContent(), s.Fr(1).Min(b.Right+actionsWidth))),
 			s.Align(s.Center),
 		)
 	})).Children(func() {
-		// Left track: sidebar toggle beside macOS traffic lights (neutral resting state, hover-only).
 		ui.Row().Style(s.Dynamic(func() s.Attr {
 			b := bar.Get()
 			left := b.Left + 14
@@ -206,6 +210,7 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 						id := item.ID
 						ui.Text(item.Label).Style(
 							stTopTab, s.When(narrow, s.Padding(6, 6), s.FontSize(13)),
+							s.When(tight, s.Padding(6, 3), s.FontSize(12)),
 							s.When(func() bool { return st.page.Get() == id }, stTopTabActive),
 						).Label(item.Label).Tooltip(item.Label + "  " + item.Shortcut).OnClick(func() {
 							st.navigate(id)
@@ -215,8 +220,9 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 			})
 		})
 
-		// Right track: balances the left track and shows a subtle 6px health dot if any collector needs attention.
-		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 18, 0, 0), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr {
+			return s.Padding(0, bar.Get().Right+18, 0, 0)
+		}), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 			screenshotButton(st.shoot)
 			ui.Dynamic(func() {
 				issue := firstHealthIssue(st.historyFrame.Get(), off)

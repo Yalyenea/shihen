@@ -32,7 +32,7 @@ func TestFileMigration(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "usage.db")
 	db := openTest(t, path)
-	for q, want := range map[string]any{"PRAGMA user_version": int64(12), "PRAGMA auto_vacuum": int64(2), "PRAGMA journal_mode": "wal", "PRAGMA foreign_keys": int64(1)} {
+	for q, want := range map[string]any{"PRAGMA user_version": int64(len(migrations)), "PRAGMA auto_vacuum": int64(2), "PRAGMA journal_mode": "wal", "PRAGMA foreign_keys": int64(1)} {
 		rows, err := db.db.Query(ctx, q)
 		if err != nil || rows.Values[0][0] != want {
 			t.Fatalf("%s: %v, %v", q, rows, err)
@@ -42,7 +42,7 @@ func TestFileMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	db = openTest(t, path)
-	if _, err := db.db.Execute(ctx, "PRAGMA user_version=13"); err != nil {
+	if _, err := db.db.Execute(ctx, "PRAGMA user_version=14"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

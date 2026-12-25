@@ -1524,12 +1524,12 @@ func (st *appState) systemAppName(a domain.AppResource, open *ui.Set[string]) {
 		detail += " · " + a.AppID
 	}
 	if a.Processes == nil {
-		st.appFilter.name(name, detail, a.Name, a.AppID)
+		st.appFilter.name(name, detail, comparedApp{id: a.AppID, name: a.Name})
 		return
 	}
 	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(3), s.Align(s.Center)).Children(func() {
 		processToggle(open, a)
-		st.appFilter.name(name, detail, a.Name, a.AppID)
+		st.appFilter.name(name, detail, comparedApp{id: a.AppID, name: a.Name})
 	})
 }
 

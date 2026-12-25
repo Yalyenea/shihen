@@ -115,7 +115,7 @@ func viewApps(st *appState) {
 
 				filtered := make([]domain.AppTotal, 0, len(snap.History.Apps))
 				for _, a := range snap.History.Apps {
-					if q.matches(a.Name, a.AppID) {
+					if q.includes(foregroundApp(a)) {
 						filtered = append(filtered, a)
 					}
 				}
@@ -185,7 +185,7 @@ func viewApps(st *appState) {
 							s.Radius(10),
 							s.Hover(s.Background(colHover)),
 						).Children(func() {
-							st.appFilter.name(a.Name, a.Name, a.Name, a.AppID)
+							st.appFilter.name(a.Name, a.Name, foregroundApp(a))
 							ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 								ui.Box().Style(s.Grow(1)).Children(func() {
 									slimBar(pct, barCol, 5)

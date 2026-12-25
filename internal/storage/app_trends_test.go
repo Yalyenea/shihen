@@ -73,3 +73,107 @@ func TestAppTrends(t *testing.T) {
 		}
 	}
 }
+
+func TestResourceIdentityAcrossUpgrade(t *testing.T) {
+	for _, legacy := range []string{"proc:Editor", "proc:editor.exe"} {
+		t.Run(legacy, func(t *testing.T) {
+			ctx := t.Context()
+			s := openTest(t, ":memory:")
+			const hour = int64(3600000)
+			old := domain.AppResourceMinute{AppID: legacy, Name: "Editor", ObservedMS: 1000, Samples: 1, CPUMS: 250}
+			current := old
+			current.AppID, current.MinuteMS, current.CPUMS = "exe:first", hour, 750
+			if err := s.Write(ctx, domain.Batch{AppResources: []domain.AppResourceMinute{old, current}}); err != nil {
+				t.Fatal(err)
+			}
+			w := domain.Window{ToMS: 2 * hour, Location: time.UTC}
+			h, err := s.Read(ctx, w)
+			if err != nil || len(h.SysApps) != 1 || h.SysApps[0].AppID != current.AppID || h.SysApps[0].CPUPct != 50 {
+				t.Fatal(h.SysApps, err)
+			}
+			tr, err := s.ReadAppTrends(ctx, &h, domain.CPU, []string{current.AppID})
+			v := tr.Values[current.AppID]
+			if err != nil || len(v) != 2 || v[0] == nil || v[1] == nil || *v[0] != 25 || *v[1] != 75 {
+				t.Fatal(v, err)
+			}
+			w.ToMS = hour
+			h, err = s.Read(ctx, w)
+			if err != nil || len(h.SysApps) != 1 || h.SysApps[0].AppID != current.AppID {
+				t.Fatal(h.SysApps, err)
+			}
+			overlap := old
+			overlap.MinuteMS = hour
+			if err := s.Write(ctx, domain.Batch{AppResources: []domain.AppResourceMinute{overlap}}); err != nil {
+				t.Fatal(err)
+			}
+			h, err = s.Read(ctx, w)
+			if err != nil || len(h.SysApps) != 1 || h.SysApps[0].AppID != legacy {
+				t.Fatal("concurrent names merged", h.SysApps, err)
+			}
+			if _, err := s.db.Execute(ctx, "DELETE FROM app_sys_metrics WHERE minute_ms=? AND app_key=(SELECT id FROM resource_apps WHERE app_id=?)", overlap.MinuteMS, legacy); err != nil {
+				t.Fatal(err)
+			}
+			other := current
+			other.AppID = "exe:second"
+			if err := s.Write(ctx, domain.Batch{AppResources: []domain.AppResourceMinute{other}}); err != nil {
+				t.Fatal(err)
+			}
+			w.ToMS = 2 * hour
+			h, err = s.Read(ctx, w)
+			if err != nil || len(h.SysApps) != 3 {
+				t.Fatal("ambiguous legacy rows merged", h.SysApps, err)
+			}
+			tr, err = s.ReadAppTrends(ctx, &h, domain.CPU, []string{current.AppID, legacy})
+			if err != nil || tr.Values[current.AppID][0] != nil || tr.Values[legacy][0] == nil {
+				t.Fatal(tr, err)
+			}
+		})
+	}
+}
+
+func TestForegroundResourceLink(t *testing.T) {
+	ctx := t.Context()
+	s := openTest(t, ":memory:")
+	const id = "org.example.Editor"
+	old := domain.Session{SessionID: "old", Kind: "active", AppID: new(id), AppName: new(id), StartMS: 1, EndMS: 100}
+	next := old
+	next.StartMS, next.EndMS, next.SessionID, next.ResourceID = 100, 200, "new", new("exe:link")
+	if err := s.Write(ctx, domain.Batch{Sessions: []domain.Session{old, next}}); err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.Read(ctx, domain.Window{ToMS: 300, Location: time.UTC})
+	if err != nil || len(h.Apps) != 1 || h.Apps[0].ResourceID != "exe:link" || h.Apps[0].ActiveMS != 199 {
+		t.Fatal(h.Apps, err)
+	}
+	h, err = s.Read(ctx, domain.Window{ToMS: 100, Location: time.UTC})
+	if err != nil || len(h.Apps) != 1 || h.Apps[0].ResourceID != "exe:link" {
+		t.Fatal(h.Apps, err)
+	}
+	next.SessionID, next.StartMS, next.EndMS, next.ResourceID = "other", 200, 300, new("exe:other")
+	if err := s.Write(ctx, domain.Batch{Sessions: []domain.Session{next}}); err != nil {
+		t.Fatal(err)
+	}
+	h, err = s.Read(ctx, domain.Window{ToMS: 300, Location: time.UTC})
+	if err != nil || len(h.Apps) != 1 || h.Apps[0].ResourceID != "" || !h.Apps[0].ResourceAmbiguous {
+		t.Fatal(h.Apps, err)
+	}
+}
+
+func TestResourceIdentityOverlappingRollup(t *testing.T) {
+	ctx := t.Context()
+	s := openTest(t, ":memory:")
+	const hour = int64(3600000)
+	old := domain.AppResourceMinute{AppID: "proc:Editor", Name: "Editor", Samples: 1, ObservedMS: 1000, CPUMS: 200}
+	now := old
+	now.AppID, now.MinuteMS = "exe:new", hour
+	if err := s.Write(ctx, domain.Batch{AppResources: []domain.AppResourceMinute{old, now}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Execute(ctx, "UPDATE app_sys_metrics SET rollup_end_ms=? WHERE minute_ms=0", 24*hour); err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.Read(ctx, domain.Window{ToMS: 24 * hour, Location: time.UTC})
+	if err != nil || len(h.SysApps) != 2 {
+		t.Fatalf("overlapping intervals merged: %v %v", h.SysApps, err)
+	}
+}

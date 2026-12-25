@@ -10,6 +10,7 @@ var ChordLabels = [6]string{"C", "V", "X", "Z", "S", "F"}
 type Foreground struct {
 	ObservedAt time.Time
 	AppID      string
+	ResourceID string
 	Name       string
 	IdleMS     *int64
 }
@@ -246,13 +247,14 @@ type AIPage struct {
 
 // Session represents a continuous app_usage interval in SQLite.
 type Session struct {
-	SessionID string
-	Kind      string // "active", "idle", "unfiltered"
-	StartMS   int64
-	EndMS     int64
-	AppID     *string
-	AppName   *string
-	Switched  bool
+	SessionID  string
+	Kind       string // "active", "idle", "unfiltered"
+	StartMS    int64
+	EndMS      int64
+	AppID      *string
+	ResourceID *string
+	AppName    *string
+	Switched   bool
 }
 
 // Batch is committed atomically in a single SQLite transaction.

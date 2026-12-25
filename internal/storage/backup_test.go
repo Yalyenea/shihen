@@ -195,7 +195,7 @@ func TestUpgradeSnapshotAndFailedProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := openTest(t, path)
-	snapshots, err := filepath.Glob(filepath.Join(s.BackupDir(), "shihen-before-v12-*.db"))
+	snapshots, err := filepath.Glob(filepath.Join(s.BackupDir(), "shihen-before-v13-*.db"))
 	if err != nil || len(snapshots) != 1 {
 		t.Fatal(err, snapshots)
 	}

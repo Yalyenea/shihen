@@ -15,6 +15,19 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func trayTab(zh bool) string {
+	if runtime.GOOS == "darwin" {
+		if zh {
+			return "菜单栏"
+		}
+		return "Menu bar"
+	}
+	if zh {
+		return "系统托盘"
+	}
+	return "System tray"
+}
+
 type fakeDashboard struct {
 	domain.AppTrendReader
 	mu            sync.Mutex
@@ -519,7 +532,7 @@ func TestSettingsAndHostActions(t *testing.T) {
 	waitForText(t, tt, "2.0 MB")
 
 	// Status bar customization + General controls.
-	tab("菜单栏")
+	tab(trayTab(true))
 	if err := tt.Click("状态栏样式:单行极简"); err != nil {
 		t.Fatalf("click compact tray style: %v", err)
 	}
@@ -819,7 +832,7 @@ func TestLocaleSwitchPreservesSettings(t *testing.T) {
 		}
 	}
 	click("设置")
-	click("菜单栏")
+	click(trayTab(true))
 	click("状态栏样式:仅图标")
 	click("通用")
 	click("语言:English")
@@ -831,11 +844,11 @@ func TestLocaleSwitchPreservesSettings(t *testing.T) {
 		t.Fatalf("settings or icon-only choice lost after language change: %v", tt.Texts())
 	}
 	tt.Resize(560, 1100)
-	click("Menu bar")
+	click(trayTab(false))
 	if tt.HasText("Metrics") {
 		t.Fatal("icon only preference lost")
 	}
-	click("Menu bar style: Two lines")
+	click("Style: Two lines")
 	if !tt.HasText("Metrics") {
 		t.Fatal(tt.Texts())
 	}
@@ -845,7 +858,7 @@ func TestLocaleSwitchPreservesSettings(t *testing.T) {
 		t.Fatalf("locale = %q", chosen)
 	}
 	tt.SetLocale(chosen)
-	if !tt.HasText("空闲判定") || !tt.HasText("菜单栏") || !tt.HasText("存储") {
+	if !tt.HasText("空闲判定") || !tt.HasText(trayTab(true)) || !tt.HasText("存储") {
 		t.Fatal(tt.Texts())
 	}
 	click("语言:跟随系统")
@@ -1040,7 +1053,7 @@ func TestNetworkMonitorControlsSurfaces(t *testing.T) {
 	if config.MonitorOff != domain.Network || tt.HasText("系统资源历史 · 网络") {
 		t.Fatal(config, tt.Texts())
 	}
-	click("菜单栏")
+	click(trayTab(true))
 	if tt.HasText("状态栏指标:网络") {
 		t.Fatal("network option still visible")
 	}
@@ -1055,7 +1068,7 @@ func TestNetworkMonitorControlsSurfaces(t *testing.T) {
 	click("设置")
 	click("监控")
 	click("监控 · 网络")
-	click("菜单栏")
+	click(trayTab(true))
 	if config.MonitorOff != 0 || config.AppsOmit != omitted || !tt.HasText("状态栏指标:网络") {
 		t.Fatal(config)
 	}
@@ -1139,7 +1152,7 @@ func TestQuickViewShortcut(t *testing.T) {
 	if err := tt.Click("设置"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("菜单栏"); err != nil {
+	if err := tt.Click(trayTab(true)); err != nil {
 		t.Fatal(err)
 	}
 	record := func(mods ui.Modifiers, k ui.Key) {
@@ -1282,7 +1295,7 @@ func TestSettingsNavigationInNarrowSidebar(t *testing.T) {
 	click("General")
 	click("Appearance: Dark")
 	click("Monitors")
-	click("Menu bar")
+	click(trayTab(false))
 	click("Storage")
 	click("Capture")
 	click("Accounts")

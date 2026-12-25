@@ -397,7 +397,7 @@ func (st *appState) openDestination(target Destination) {
 		st.appFilter.pinned.Set(nil)
 	} else if target.App != "" {
 		st.appFilter.query.Set("")
-		st.appFilter.pinned.Set([]comparedApp{{target.AppID, target.App}})
+		st.appFilter.pinned.Set([]comparedApp{{id: target.AppID, name: target.App}})
 	}
 	st.openLiveSystem(tab)
 	if target.App != "" || target.AllApps {

@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -25,6 +26,13 @@ func TestTraySettingsRoundTrip(t *testing.T) {
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
+	if runtime.GOOS != "darwin" {
+		st.snap.Set(sampleSnapshot(0))
+		tt.Frame()
+		if !tt.HasText("悬停提示") || !tt.HasText("Shihen\nCPU 21%\nMEM 50%") || tt.HasText("面板文字") != (runtime.GOOS == "linux") {
+			t.Fatal(tt.Texts())
+		}
+	}
 	click := func(label string) {
 		t.Helper()
 		if err := tt.Click(label); err != nil {

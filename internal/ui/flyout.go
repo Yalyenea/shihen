@@ -325,7 +325,7 @@ func flyoutRanking(snap *ui.Signal[*domain.Snapshot], m resourceMetric, compactR
 				}
 				return 0
 			})
-			list := ui.List(apps, func(a domain.AppResource) comparedApp { return comparedApp{a.AppID, a.Name} }, func(a domain.AppResource, _ ui.ListRow) {
+			list := ui.List(apps, func(a domain.AppResource) comparedApp { return comparedApp{id: a.AppID, name: a.Name} }, func(a domain.AppResource, _ ui.ListRow) {
 				v := m.value(a)
 				ui.Box().Style(stFlyoutRow, s.Columns(s.Tracks(s.Fr(1), s.Fixed(70), s.Fixed(82))), s.Gap(8)).Label(locales.QuickMetric(a.Name)).OnClick(func() {
 					jump(Destination{Page: PageSystem, Metric: m.kind, App: a.Name, AppID: a.AppID})

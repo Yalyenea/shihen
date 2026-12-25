@@ -355,7 +355,7 @@ func accountForm(st *appState, old domain.APIAccount, busy *ui.Signal[bool], not
 							hint = locales.AcctKeep()
 						}
 						field("API Key", hint, key, true)
-						ui.Text(locales.AcctVaultHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
+						ui.Text(vaultHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
 					})
 				})
 				if len(st.host.AIAgents) > 0 {

@@ -6550,13 +6550,13 @@ func (msgs Messages) AcctEnv() string {
 	return Catalog.Format(msgs.locale, "acctEnv", nil)
 }
 
-// AcctVault says "系统钥匙串"
+// AcctVault says "系统凭据库"
 // in the language the app shows.
 func AcctVault() string {
 	return Catalog.Say("acctVault", nil)
 }
 
-// AcctVault says "系统钥匙串"
+// AcctVault says "系统凭据库"
 // in the language of msgs.
 func (msgs Messages) AcctVault() string {
 	return Catalog.Format(msgs.locale, "acctVault", nil)
@@ -7426,13 +7426,13 @@ func (msgs Messages) AcctCustomName() string {
 	return Catalog.Format(msgs.locale, "acctCustomName", nil)
 }
 
-// AcctBadEnv says "请填写变量名，例如 MY_API_KEY。粘贴密钥请切换到系统钥匙串。"
+// AcctBadEnv says "请填写变量名，例如 MY_API_KEY。粘贴密钥请切换到系统凭据库。"
 // in the language the app shows.
 func AcctBadEnv() string {
 	return Catalog.Say("acctBadEnv", nil)
 }
 
-// AcctBadEnv says "请填写变量名，例如 MY_API_KEY。粘贴密钥请切换到系统钥匙串。"
+// AcctBadEnv says "请填写变量名，例如 MY_API_KEY。粘贴密钥请切换到系统凭据库。"
 // in the language of msgs.
 func (msgs Messages) AcctBadEnv() string {
 	return Catalog.Format(msgs.locale, "acctBadEnv", nil)
@@ -7942,13 +7942,13 @@ func (msgs Messages) TrayOrder() string {
 	return Catalog.Format(msgs.locale, "trayOrder", nil)
 }
 
-// TrayOrderHelp says "菜单栏与速览排行共用此顺序。"
+// TrayOrderHelp says "此顺序也适用于速览排行。"
 // in the language the app shows.
 func TrayOrderHelp() string {
 	return Catalog.Say("trayOrderHelp", nil)
 }
 
-// TrayOrderHelp says "菜单栏与速览排行共用此顺序。"
+// TrayOrderHelp says "此顺序也适用于速览排行。"
 // in the language of msgs.
 func (msgs Messages) TrayOrderHelp() string {
 	return Catalog.Format(msgs.locale, "trayOrderHelp", nil)
@@ -9128,4 +9128,112 @@ func BackupChange() string {
 // in the language of msgs.
 func (msgs Messages) BackupChange() string {
 	return Catalog.Format(msgs.locale, "backupChange", nil)
+}
+
+// SystemTray says "系统托盘"
+// in the language the app shows.
+func SystemTray() string {
+	return Catalog.Say("systemTray", nil)
+}
+
+// SystemTray says "系统托盘"
+// in the language of msgs.
+func (msgs Messages) SystemTray() string {
+	return Catalog.Format(msgs.locale, "systemTray", nil)
+}
+
+// TrayTooltip says "悬停提示"
+// in the language the app shows.
+func TrayTooltip() string {
+	return Catalog.Say("trayTooltip", nil)
+}
+
+// TrayTooltip says "悬停提示"
+// in the language of msgs.
+func (msgs Messages) TrayTooltip() string {
+	return Catalog.Format(msgs.locale, "trayTooltip", nil)
+}
+
+// TrayPanel says "面板文字"
+// in the language the app shows.
+func TrayPanel() string {
+	return Catalog.Say("trayPanel", nil)
+}
+
+// TrayPanel says "面板文字"
+// in the language of msgs.
+func (msgs Messages) TrayPanel() string {
+	return Catalog.Format(msgs.locale, "trayPanel", nil)
+}
+
+// TrayLinuxHelp says "部分桌面面板只显示图标。将指针停在图标上可查看读数。"
+// in the language the app shows.
+func TrayLinuxHelp() string {
+	return Catalog.Say("trayLinuxHelp", nil)
+}
+
+// TrayLinuxHelp says "部分桌面面板只显示图标。将指针停在图标上可查看读数。"
+// in the language of msgs.
+func (msgs Messages) TrayLinuxHelp() string {
+	return Catalog.Format(msgs.locale, "trayLinuxHelp", nil)
+}
+
+// TrayWindowsHelp says "托盘显示图标。将指针停在图标上可查看读数。"
+// in the language the app shows.
+func TrayWindowsHelp() string {
+	return Catalog.Say("trayWindowsHelp", nil)
+}
+
+// TrayWindowsHelp says "托盘显示图标。将指针停在图标上可查看读数。"
+// in the language of msgs.
+func (msgs Messages) TrayWindowsHelp() string {
+	return Catalog.Format(msgs.locale, "trayWindowsHelp", nil)
+}
+
+// AcctLinuxVaultHelp says "保存密钥需要 libsecret 和运行中的 Secret Service。也可以改用环境变量。"
+// in the language the app shows.
+func AcctLinuxVaultHelp() string {
+	return Catalog.Say("acctLinuxVaultHelp", nil)
+}
+
+// AcctLinuxVaultHelp says "保存密钥需要 libsecret 和运行中的 Secret Service。也可以改用环境变量。"
+// in the language of msgs.
+func (msgs Messages) AcctLinuxVaultHelp() string {
+	return Catalog.Format(msgs.locale, "acctLinuxVaultHelp", nil)
+}
+
+// AccountLinuxSecretError says "无法访问凭据库。请检查是否已安装 libsecret、Secret Service 是否正在运行，并解锁密钥环。"
+// in the language the app shows.
+func AccountLinuxSecretError() string {
+	return Catalog.Say("accountLinuxSecretError", nil)
+}
+
+// AccountLinuxSecretError says "无法访问凭据库。请检查是否已安装 libsecret、Secret Service 是否正在运行，并解锁密钥环。"
+// in the language of msgs.
+func (msgs Messages) AccountLinuxSecretError() string {
+	return Catalog.Format(msgs.locale, "accountLinuxSecretError", nil)
+}
+
+// AcctWindowsVaultHelp says "密钥保存在本机的 Windows 凭据管理器中。"
+// in the language the app shows.
+func AcctWindowsVaultHelp() string {
+	return Catalog.Say("acctWindowsVaultHelp", nil)
+}
+
+// AcctWindowsVaultHelp says "密钥保存在本机的 Windows 凭据管理器中。"
+// in the language of msgs.
+func (msgs Messages) AcctWindowsVaultHelp() string {
+	return Catalog.Format(msgs.locale, "acctWindowsVaultHelp", nil)
+}
+
+// AccountWindowsSecretError says "无法访问本机的 Windows 凭据管理器。请检查当前用户的访问权限。"
+// in the language the app shows.
+func AccountWindowsSecretError() string {
+	return Catalog.Say("accountWindowsSecretError", nil)
+}
+
+// AccountWindowsSecretError says "无法访问本机的 Windows 凭据管理器。请检查当前用户的访问权限。"
+// in the language of msgs.
+func (msgs Messages) AccountWindowsSecretError() string {
+	return Catalog.Format(msgs.locale, "accountWindowsSecretError", nil)
 }

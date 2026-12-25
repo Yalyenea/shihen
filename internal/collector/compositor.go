@@ -11,6 +11,7 @@ import (
 )
 
 type swayNode struct {
+	PID      int
 	Focused  bool
 	AppID    string                 `json:"app_id"`
 	Window   struct{ Class string } `json:"window_properties"`
@@ -32,9 +33,10 @@ func (n *swayNode) focused() *swayNode {
 	return nil
 }
 
-func queryWindow(c io.ReadWriter, sway bool) (domain.Foreground, error) {
+func queryWindow(c io.ReadWriter, sway bool, resourceID func(int) string) (domain.Foreground, error) {
 	var f domain.Foreground
 	var err error
+	var pid int
 	if sway {
 		var header [14]byte
 		copy(header[:], "i3-ipc")
@@ -54,6 +56,7 @@ func queryWindow(c io.ReadWriter, sway bool) (domain.Foreground, error) {
 			return f, err
 		}
 		if w := tree.focused(); w != nil {
+			pid = w.PID
 			f.AppID = w.AppID
 			if f.AppID == "" {
 				f.AppID = w.Window.Class
@@ -63,11 +66,18 @@ func queryWindow(c io.ReadWriter, sway bool) (domain.Foreground, error) {
 		if _, err = io.WriteString(c, "j/activewindow"); err != nil {
 			return f, err
 		}
-		var w struct{ Class string }
+		var w struct {
+			Class string
+			PID   int
+		}
 		if err = json.NewDecoder(io.LimitReader(c, 1<<20)).Decode(&w); err != nil {
 			return f, err
 		}
+		pid = w.PID
 		f.AppID = w.Class
+	}
+	if pid > 0 && f.AppID != "" {
+		f.ResourceID = resourceID(pid)
 	}
 	f.Name = f.AppID
 	f.ObservedAt = time.Now()

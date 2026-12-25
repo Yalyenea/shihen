@@ -70,7 +70,7 @@ func windowsExecutableID(pid int32, image string) string {
 		var buf [1024]uint16
 		n := uint32(len(buf))
 		if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) == nil && n > 0 {
-			return executableID(strings.ToLower(windows.UTF16ToString(buf[:n])))
+			return domain.ExecutableID(strings.ToLower(windows.UTF16ToString(buf[:n])))
 		}
 	}
 	return "proc:" + strings.ToLower(image)

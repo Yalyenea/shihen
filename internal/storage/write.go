@@ -43,9 +43,9 @@ func (s *store) Write(ctx context.Context, b domain.Batch) error {
 	}
 	return s.db.TransactionFunc(ctx, func(tx *sqlite.Tx) error {
 		for _, a := range b.Sessions {
-			_, err := tx.Execute(`INSERT INTO app_usage(session_id,start_ms,end_ms,kind,app_id,app_name,switched)
-    VALUES(?,?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET end_ms=max(end_ms,excluded.end_ms)`,
-				a.SessionID, a.StartMS, a.EndMS, a.Kind, value(a.AppID), value(a.AppName), a.Switched)
+			_, err := tx.Execute(`INSERT INTO app_usage(session_id,start_ms,end_ms,kind,app_id,app_name,switched,resource_id)
+    VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET end_ms=max(end_ms,excluded.end_ms)`,
+				a.SessionID, a.StartMS, a.EndMS, a.Kind, value(a.AppID), value(a.AppName), a.Switched, value(a.ResourceID))
 			if err != nil {
 				return err
 			}

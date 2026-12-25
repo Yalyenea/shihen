@@ -7,6 +7,8 @@ import (
 	"image/png"
 	"testing"
 
+	"shihen/internal/domain"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -137,6 +139,30 @@ func TestScreenshotScrollContent(t *testing.T) {
 	for y := range 602 {
 		if got := img.At(1, y); got != (color.RGBA{R: uint8(10 + y/86), A: 255}) {
 			t.Fatalf("row %d: %v", y, got)
+		}
+	}
+}
+
+func TestScreenshotClearOfWindowControls(t *testing.T) {
+	d := newFakeDashboard()
+	d.initial = sampleSnapshot(0)
+	d.initial.Status[0].State = domain.Error
+	host := HostActions{KeyboardEnabled: true, Screenshot: &ScreenshotHost{Preferences: func() ScreenshotPrefs { return ScreenshotPrefs{} }}}
+	tt := ui.NewTester(RootWithHost(d, host), 960, 680)
+	defer tt.Close()
+	tt.SetLocale("en")
+	waitForText(t, tt, "Screenshots…")
+	for _, width := range []float32{960, 560} {
+		tt.Resize(width, 680)
+		tt.SetTitleBar(ui.TitleBar{Height: 52, Right: 138, Bottom: 52})
+		tt.Frame()
+		end := float32(0)
+		for _, label := range []string{"Toggle sidebar", "Overview", "System", "Apps", "Keyboard", "AI", "Settings", "Screenshots…", "Collection status"} {
+			r, ok := tt.Find(label)
+			if !ok || r.X < end || r.X+r.W > width-138 || r.W < 10 || r.Y+r.H > 52 {
+				t.Fatalf("width %v: %q %+v after %v, found=%v", width, label, r, end, ok)
+			}
+			end = r.X + r.W
 		}
 	}
 }

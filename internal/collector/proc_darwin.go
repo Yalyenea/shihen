@@ -469,11 +469,11 @@ func appIdentityFromPath(path, fallback string) (string, string) {
 	}
 	base := filepath.Base(path)
 	if base != "" && base != "." && base != "/" {
-		return executableID(path), base
+		return domain.ExecutableID(path), base
 	}
 	name := strings.TrimSpace(fallback)
 	if filepath.IsAbs(name) {
-		return executableID(name), filepath.Base(name)
+		return domain.ExecutableID(name), filepath.Base(name)
 	}
 	if name == "" {
 		return "", ""

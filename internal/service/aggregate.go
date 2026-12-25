@@ -204,13 +204,17 @@ func (a *aggregate) foreground(f domain.Foreground) {
 	}
 	prev := a.session
 	same := prev.AppID != nil && *prev.AppID == f.AppID
-	if prev.Kind == kind && (kind == "idle" || same) {
+	newExecutable := f.ResourceID != "" && (prev.ResourceID == nil || *prev.ResourceID != f.ResourceID)
+	if prev.Kind == kind && (kind == "idle" || same && !newExecutable) {
 		return
 	}
 	a.session = domain.Session{SessionID: rand.Text(), Kind: kind, StartMS: f.ObservedAt.UnixMilli()}
 	if kind != "idle" {
 		a.session.AppID = new(f.AppID)
 		a.session.AppName = new(f.Name)
+		if f.ResourceID != "" {
+			a.session.ResourceID = new(f.ResourceID)
+		}
 		a.session.Switched = prev.AppID != nil && !same
 	}
 }
