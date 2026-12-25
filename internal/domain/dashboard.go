@@ -102,7 +102,10 @@ type Keyboard struct {
 	Combos        []KeyCombo
 }
 
-// AIBucket aggregates AI token and request totals for an hour or day slot.
+// AIUsageInterval is the fixed resolution of stored AI usage.
+const AIUsageInterval = 30 * time.Minute
+
+// AIBucket aggregates AI token and request totals for one time slot.
 type AIBucket struct {
 	InputTokens   int64
 	CachedTokens  int64
@@ -117,10 +120,11 @@ type Bucket struct {
 	StartMS int64
 	EndMS   int64
 	Activity
-	Keys      Keyboard
-	AI        AIBucket
-	AIByAgent map[string]AIBucket
-	System    *SystemPoint
+	Keys        Keyboard
+	AI          AIBucket
+	AIByAgent   map[string]AIBucket
+	QuotaPoints []Quota `json:",omitempty"`
+	System      *SystemPoint
 }
 
 // AITotal aggregates AI usage metrics per AIGroup across the selected Window.
@@ -139,14 +143,17 @@ type AITotal struct {
 
 // History is read-only and shared by all snapshots of one query revision.
 type History struct {
-	Window Window
+	Anomalies []LoadEvent `json:",omitempty"`
+	Window    Window
 	Activity
 	Apps          []AppTotal
 	SysApps       []AppResource
 	PartialSystem bool `json:",omitempty"`
+	PartialAI     bool `json:",omitempty"`
 	System        *SystemPoint
 	Keys          Keyboard
 	Hours         []Bucket
+	AIIntervals   []Bucket `json:"-"`
 	Days          []Bucket
 	AI            []AITotal
 	AISessions    map[string]int64 // Distinct sessions by agent across models.
@@ -195,6 +202,7 @@ type Snapshot struct {
 
 // Dashboard is the sole interface between the service engine and the native UI.
 type Dashboard interface {
+	AppTrendReader
 	Updates() <-chan *Snapshot
 	Select(Range)
 	SelectCustom(fromMS, toMS int64)

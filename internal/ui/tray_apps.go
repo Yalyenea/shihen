@@ -26,7 +26,7 @@ func appResourceKinds() domain.ResourceMask {
 	return domain.AppMetrics &^ domain.Network
 }
 
-func trayMetrics(off domain.ResourceMask) []resourceMetric {
+func (cfg TrayConfig) trayMetrics(off domain.ResourceMask) []resourceMetric {
 	if off&domain.ActivityMonitor != 0 {
 		return nil
 	}
@@ -38,7 +38,17 @@ func trayMetrics(off domain.ResourceMask) []resourceMetric {
 		{domain.Disk, locales.Disk(), locales.DiskSum(), func(a domain.AppResource) float64 { return a.DiskReadBPS + a.DiskWriteBPS }, appRate},
 	}
 	available := appResourceKinds() &^ off
-	return slices.DeleteFunc(list, func(m resourceMetric) bool { return available&m.kind == 0 })
+	list = slices.DeleteFunc(list, func(m resourceMetric) bool { return available&m.kind == 0 })
+	if cfg.Order.valid() {
+		slices.SortFunc(list, func(x, y resourceMetric) int {
+			return slices.Index(cfg.Order[:], x.kind) - slices.Index(cfg.Order[:], y.kind)
+		})
+	}
+	return list
+}
+
+func (cfg TrayConfig) rankIndex(metrics []resourceMetric) int {
+	return max(0, slices.IndexFunc(metrics, func(m resourceMetric) bool { return m.kind == cfg.RankBy }))
 }
 
 func appPercent(v float64) string {
@@ -111,7 +121,7 @@ func trayDetail(pt *domain.SystemPoint, kind domain.ResourceMask) string {
 	return ""
 }
 
-func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask) string {
+func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask, cfg TrayConfig) string {
 	if snap == nil {
 		return appName
 	}
@@ -123,25 +133,30 @@ func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask)
 	pt := latestSystem(snap)
 	if pt != nil {
 		reading := func(kind domain.ResourceMask, label, pct string) {
-			if off&kind != 0 {
-				return
-			}
 			fmt.Fprintf(&b, "\n%s %s", label, pct)
 			if detail := trayDetail(pt, kind); detail != "" {
 				fmt.Fprintf(&b, "  ·  %s", detail)
 			}
 		}
-		reading(domain.CPU, "CPU", fmtPct(pt.CPUPct))
-		reading(domain.Memory, locales.Memory(), fmtShortPct(ptMemPct(pt)))
-		reading(domain.GPU, "GPU", fmtPct(pt.GPUPct))
-		if off&domain.Network == 0 {
-			fmt.Fprintf(&b, "\n%s %s   %s %s", locales.Download(), fmtRateBPS(pt.RxBPS), locales.Upload(), fmtRateBPS(pt.TxBPS))
-		}
-		if off&domain.Disk == 0 {
-			fmt.Fprintf(&b, "\n%s %s   %s %s", locales.Read(), fmtRateBPS(pt.ReadBPS), locales.Write(), fmtRateBPS(pt.WriteBPS))
+		for _, kind := range cfg.order() {
+			if off&kind != 0 {
+				continue
+			}
+			switch kind {
+			case domain.CPU:
+				reading(domain.CPU, "CPU", fmtPct(pt.CPUPct))
+			case domain.Memory:
+				reading(domain.Memory, locales.Memory(), fmtShortPct(ptMemPct(pt)))
+			case domain.GPU:
+				reading(domain.GPU, "GPU", fmtPct(pt.GPUPct))
+			case domain.Network:
+				fmt.Fprintf(&b, "\n%s %s   %s %s", locales.Download(), fmtRateBPS(pt.RxBPS), locales.Upload(), fmtRateBPS(pt.TxBPS))
+			case domain.Disk:
+				fmt.Fprintf(&b, "\n%s %s   %s %s", locales.Read(), fmtRateBPS(pt.ReadBPS), locales.Write(), fmtRateBPS(pt.WriteBPS))
+			}
 		}
 	}
-	for _, m := range trayMetrics(off) {
+	for _, m := range cfg.trayMetrics(off) {
 		if m.kind != domain.CPU && m.kind != domain.Memory {
 			continue
 		}

@@ -16,38 +16,46 @@ import (
 type store struct {
 	// A history read spans multiple SQL statements. Exclude writes until
 	// those statements agree on a single revision, including during export.
-	mu    sync.Mutex
-	hours []domain.Bucket
-	days  []domain.ActivityDay
-	db    *sqlite.DB
-	path  string
-	file  bool
-	pages *os.File
+	mu        sync.Mutex
+	hours     []domain.Bucket
+	days      []domain.ActivityDay
+	db        *sqlite.DB
+	path      string
+	file      bool
+	pages     *os.File
+	backupDir string
 }
 
 // Database shares a connection between telemetry and the account manager.
 type Database interface {
 	domain.Store
 	domain.AccountStore
+	domain.BackupManager
 }
 
 func Open(ctx context.Context, path string) (Database, error) {
+	return OpenWithBackups(ctx, path, "")
+}
+
+func OpenWithBackups(ctx context.Context, path, dir string) (Database, error) {
 	db, err := sqlite.Open(ctx, path, sqlite.OpenOptions{BusyTimeout: time.Second})
 	if err != nil {
 		return nil, err
 	}
-	file := path != "" && path != ":memory:"
-	if err := initialize(ctx, db, file); err != nil {
-		return nil, errors.Join(err, db.Close())
-	}
-	s := &store{db: db, path: path, file: file}
-	if file {
+	s := &store{db: db, path: path, file: path != "" && path != ":memory:", backupDir: dir}
+	if s.file {
 		// Closing any descriptor on this inode can release SQLite's POSIX locks.
 		// Keep the read-only handle until after SQLite closes.
 		s.pages, err = os.Open(path)
 		if err != nil {
 			return nil, errors.Join(err, db.Close())
 		}
+		if err := s.beforeUpgrade(ctx); err != nil {
+			return nil, errors.Join(err, s.Close())
+		}
+	}
+	if err := initialize(ctx, db, s.file); err != nil {
+		return nil, errors.Join(err, s.Close())
 	}
 	return s, nil
 }
@@ -72,9 +80,10 @@ var retainedTables = []string{
 	"app_usage WHERE end_ms <= ?",
 	"key_stats WHERE minute_ms < ?",
 	"sys_metrics WHERE minute_ms < ?",
+	"system_anomaly WHERE peak_ms < ?",
 	"app_sys_metrics WHERE minute_ms < ?",
 	"ai_usage WHERE at_ms < ?",
-	"ai_quota WHERE at_ms < ?",
+	"ai_quota WHERE series IN (SELECT id FROM ai_quota_series) AND at_ms < ?",
 	"api_samples WHERE at_ms < ?",
 	"api_days WHERE start_ms < ?",
 }
@@ -103,6 +112,7 @@ func (s *store) Prune(ctx context.Context, beforeMS int64) error {
 	for _, table := range retainedTables {
 		batch = append(batch, sqlite.Statement{SQL: "DELETE FROM " + table, Args: []any{beforeMS}})
 	}
+	batch = append(batch, sqlite.Statement{SQL: "DELETE FROM storage_days WHERE measured_ms < ?", Args: []any{beforeMS}})
 	batch = append(batch, sqlite.Statement{SQL: "DELETE FROM ai_cursor WHERE updated_ms < ?", Args: []any{beforeMS}})
 	// A subsequent provider sync may include days the user already pruned.
 	batch = append(batch, sqlite.Statement{SQL: "UPDATE ai_history SET api_pruned_ms=max(api_pruned_ms,?) WHERE id=1", Args: []any{beforeMS}})
@@ -113,7 +123,35 @@ func (s *store) Prune(ctx context.Context, beforeMS int64) error {
 	} {
 		batch = append(batch, sqlite.Statement{SQL: q})
 	}
-	_, err := s.db.Transaction(ctx, batch)
+	return s.db.TransactionFunc(ctx, func(tx *sqlite.Tx) error {
+		for _, stmt := range batch {
+			if _, err := tx.Execute(stmt.SQL, stmt.Args...); err != nil {
+				return err
+			}
+		}
+		return pruneQuotaStates(tx)
+	})
+}
+
+func pruneQuotaStates(tx *sqlite.Tx) error {
+	const unused = " FROM ai_quota_state WHERE id NOT IN (SELECT state FROM ai_quota)"
+	check, err := tx.Query("SELECT EXISTS(SELECT 1" + unused + "), EXISTS(SELECT 1 FROM ai_quota)")
+	if err != nil || check.Values[0][0] == int64(0) {
+		return err
+	}
+	if check.Values[0][1] == int64(0) {
+		_, err = tx.Execute("DELETE FROM ai_quota_state")
+		return err
+	}
+	// Each foreign key check would otherwise scan all surviving samples.
+	// Keep the index only for this transaction so ordinary writes stay small.
+	if _, err = tx.Execute("CREATE INDEX ai_quota_prune ON ai_quota(state)"); err != nil {
+		return err
+	}
+	if _, err = tx.Execute("DELETE" + unused); err != nil {
+		return err
+	}
+	_, err = tx.Execute("DROP INDEX ai_quota_prune")
 	return err
 }
 

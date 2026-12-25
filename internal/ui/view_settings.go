@@ -16,39 +16,133 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const (
+	settingsGeneral     = "general"
+	settingsMonitor     = "monitor"
+	settingsMenu        = "menu"
+	settingsTools       = "tools"
+	settingsAccounts    = "accounts"
+	settingsStorage     = "storage"
+	settingsScreenshots = "screenshots"
+)
+
+func (st *appState) openSettings(tab string) {
+	st.settingsTab.Set(tab)
+	st.page.Set(PageSettings)
+}
+
+func (st *appState) openHealthSettings(issue *domain.Status) {
+	if strings.HasPrefix(issue.Source, "ai:") && st.host.SetAI != nil {
+		st.openSettings(settingsTools)
+	} else if issue.Source == "storage" {
+		st.openSettings(settingsStorage)
+	} else {
+		st.openSettings(settingsMonitor)
+	}
+}
+
+// Use the window's content width, including the narrower space available
+// with sidebar navigation. The tab strip and form share the same insets.
+func settingsWidth(st *appState) func() float32 {
+	size := ui.Current().Size()
+	return func() float32 {
+		w := size.Get().Width
+		if st.sidebarOpen.Get() {
+			w -= sidebarWidth(w)
+		}
+		return w
+	}
+}
+
 func viewSettings(st *appState) {
-	tabs := []choice[string]{{"prefs", locales.AcctPrefs()}}
+	tabs := []choice[string]{{settingsGeneral, locales.General()}, {settingsMonitor, locales.SettingsMonitors()}, {settingsMenu, locales.MenuBar()}}
+	if st.host.SetAI != nil {
+		tabs = append(tabs, choice[string]{settingsTools, locales.SettingsTools()})
+	}
 	if st.host.Accounts != nil {
-		tabs = append(tabs, choice[string]{"accounts", locales.AcctTitle()})
+		tabs = append(tabs, choice[string]{settingsAccounts, locales.AcctTitle()})
 	}
+	tabs = append(tabs, choice[string]{settingsStorage, locales.SettingsStorage()})
 	if st.host.Screenshot != nil {
-		tabs = append(tabs, choice[string]{"screenshots", locales.ShotTitle()})
+		tabs = append(tabs, choice[string]{settingsScreenshots, locales.SettingsScreenshots()})
 	}
-	if len(tabs) == 1 {
-		preferences(st)
-		return
-	}
-	active := ui.NewSignal("prefs")
-	if st.revealAccounts && st.host.Accounts != nil {
-		active.Set("accounts")
-		st.revealAccounts = false
-	}
-	ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
-		st.pageToolbar(pageTabs(active, tabs...))
-		ui.DynamicOn(active.Get, func(page string) {
-			switch page {
-			case "accounts":
-				accountSettings(st)
-			case "screenshots":
-				screenshotSettings(st)
-			default:
-				preferences(st)
-			}
+	width := settingsWidth(st)
+	tight := func() bool { return width() < 660 }
+	const maxWidth = 880
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center)).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(13, 32, 12, 32), s.When(tight, s.Padding(8, 12, 8, 12))).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.MaxWidth(maxWidth), s.Align(s.Center), s.Padding(3), s.Radius(11), s.Gap(2), s.Background(colInk.Alpha(.055))).Children(func() {
+				for _, tab := range tabs {
+					selected := func() bool { return st.settingsTab.Get() == tab.value }
+					ui.Box().Label(tab.label).Style(
+						s.Grow(1), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.When(tight, s.Basis(s.Auto), s.Padding(0, 4)),
+						s.Radius(8), s.Cursor(s.CursorPointer), s.TextColor(colMuted),
+						s.Hover(s.Background(colHover), s.TextColor(colInk)),
+						s.When(selected, s.Background(colCanvas), s.TextColor(colInk), s.Hover(s.Background(colCanvas))),
+					).OnClick(func() { st.settingsTab.Set(tab.value) }).Children(func() {
+						ui.Text(tab.label).Style(s.FontSize(13), s.FontWeight(s.Medium), s.NoWrap(true), s.When(tight, s.FontSize(12)), s.When(selected, s.FontWeight(s.Semibold)))
+					})
+				}
+			})
+		})
+		ui.DynamicOn(st.settingsTab.Get, func(tab string) {
+			scroll := ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.MinHeight(0), s.Grow(1))
+			st.scroll = scroll
+			scroll.Children(func() {
+				body := ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(10, 32, 32, 32), s.When(tight, s.Padding(8, 12, 24, 12)))
+				if st.shoot != nil {
+					st.shoot.page = shotPage{scroll: scroll, body: body}
+				}
+				body.Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(maxWidth), s.Gap(24)).Children(func() {
+						settingsContent(st, tab)
+					})
+				})
+			})
 		})
 	})
 }
 
-func preferences(st *appState) {
+func settingsContent(st *appState, tab string) {
+	switch tab {
+	case settingsGeneral:
+		generalSettings(st)
+	case settingsMonitor:
+		settingsColumns(st, func() {
+			monitorSettings(st)
+			collectionSettings(st)
+		}, func() {
+			if st.host.SetHistory != nil {
+				historySettings(st)
+			}
+		})
+	case settingsMenu:
+		menuBarSettings(st)
+	case settingsTools:
+		aiCollectionSettings(st)
+	case settingsAccounts:
+		accountSettings(st)
+	case settingsStorage:
+		dataSettings(st)
+	case settingsScreenshots:
+		screenshotSettings(st)
+	}
+}
+
+func settingsGrid(st *appState) s.Attr {
+	width := settingsWidth(st)
+	return s.Of(s.Width(s.Fill), s.Align(s.Start), s.Columns(s.Repeat(2, s.Fr(1))), s.GapX(32), s.GapY(22), s.When(func() bool { return width() < 908 }, s.Columns(s.Repeat(1, s.Fr(1)))))
+}
+
+func settingsColumns(st *appState, left, right func()) {
+	ui.Box().Style(settingsGrid(st)).Children(func() {
+		for _, column := range []func(){left, right} {
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(22)).Children(column)
+		}
+	})
+}
+
+func dataSettings(st *appState) {
 	st.refreshDBStats()
 	confirmClear := ui.NewSignal(false)
 	category := ui.NewSignal("all")
@@ -80,48 +174,30 @@ func preferences(st *appState) {
 		},
 	)
 
-	size := ui.Current().Size()
-	ui.Box().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(36), s.Dynamic(func() s.Attr {
-		width := size.Get().Width
-		if st.sidebarOpen.Get() {
-			width -= sidebarWidth(width)
+	storageSettings(st, category, choices, func() {
+		if st.storageBusy.Load() {
+			return
 		}
-		if width >= 940 {
-			return s.Columns(s.Repeat(2, s.Fr(1)))
+		if category.Peek() == "all" {
+			confirmClear.Set(true)
+		} else {
+			confirmCategory.Set(true)
 		}
-		return s.Columns(s.Repeat(1, s.Fr(1)))
-	})).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(32)).Children(func() {
-			monitorSettings(st)
-			menuBarSettings(st)
-			generalSettings(st)
-			if st.host.SetHistory != nil {
-				historySettings(st)
-			}
-		})
-		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(32)).Children(func() {
-			collectionSettings(st)
-			if st.host.SetAI != nil {
-				ui.Show(st.aiEnabled, func() { aiCollectionSettings(st) })
-			}
-			storageSettings(st, category, choices, func() {
-				if st.storageBusy.Load() {
-					return
-				}
-				if category.Peek() == "all" {
-					confirmClear.Set(true)
-				} else {
-					confirmCategory.Set(true)
-				}
-			})
-		})
 	})
 }
 
-func settingsGroup(title string, body func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
-		sectionHeader(title, nil)
-		body()
+func settingsGroup(title string, body func()) { settingsGroupHint(title, "", body) }
+
+func settingsGroupHint(title, hint string, body func()) {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(7)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12), s.MinHeight(23)).Children(func() {
+			heading := ui.Text(title).Style(stSecTitle)
+			if hint != "" {
+				heading.Tooltip(hint)
+			}
+			ui.Box().Style(s.Grow(1), s.Height(1), s.Background(colTrack))
+		})
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(2)).Children(body)
 	})
 }
 
@@ -130,8 +206,8 @@ func settingsDivider() {
 }
 
 func settingRow(title string, control func()) {
-	ui.Row().Style(s.Width(s.Fill), s.MinHeight(37), s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Text(title).Style(stBody, s.FontWeight(s.Medium), s.Grow(1))
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Gap(10), s.Align(s.Center)).Children(func() {
+		ui.Text(title).Style(stBody, s.FontWeight(s.Medium), s.Grow(1), s.MinWidth(0))
 		control()
 	})
 }
@@ -143,10 +219,10 @@ type choice[T comparable] struct {
 
 func settingOptions[T comparable](title string, current func() T, selectValue func(T), labelFor func(string) string, options ...choice[T]) {
 	settingRow(title, func() {
-		ui.Row().Style(s.Gap(3), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ui.Row().Style(s.Gap(2), s.Padding(3), s.Radius(9), s.Background(colInk.Alpha(.045)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			for _, o := range options {
-				ui.Text(o.label).Style(stRangeTab, s.Padding(5, 9),
-					s.When(func() bool { return current() == o.value }, stRangeTabActive),
+				ui.Text(o.label).Style(stRangeTab, s.Padding(6, 10), s.Radius(7), s.NoWrap(true),
+					s.When(func() bool { return current() == o.value }, stRangeTabActive, s.Background(colCanvas), s.Hover(s.Background(colCanvas))),
 				).Label(labelFor(o.label)).OnClick(func() { selectValue(o.value) })
 			}
 		})
@@ -154,9 +230,9 @@ func settingOptions[T comparable](title string, current func() T, selectValue fu
 }
 
 func menuBarSettings(st *appState) {
-	settingsGroup(locales.MenuBar(), func() {
+	settingsGroup(locales.SettingsDisplay(), func() {
 		ui.Row().Style(s.Width(s.Fill), s.MinHeight(42), s.Gap(10), s.Align(s.Center)).Children(func() {
-			ui.Text(locales.Preview()).Style(stMicroLabel)
+			ui.Text(locales.Preview()).Style(stBody, s.FontWeight(s.Medium))
 			ui.Spacer()
 			ui.Dynamic(func() {
 				cfg := st.trayCfg.Get().Visible(st.disabled())
@@ -186,7 +262,8 @@ func menuBarSettings(st *appState) {
 							ui.Text("—")
 							return
 						}
-						for i, r := range compactRows(snap, cfg) {
+						for i, col := range BuildTrayColumns(snap, cfg) {
+							r := col.Top
 							if i > 0 {
 								ui.Text("  ")
 							}
@@ -199,11 +276,33 @@ func menuBarSettings(st *appState) {
 				}
 			})
 		})
+		settingOptions(locales.DisplayStyle(), func() string { return st.trayCfg.Get().Style }, func(style string) {
+			st.updateTray(func(c *TrayConfig) { c.Style = style })
+		}, locales.StyleLabel,
+			choice[string]{TrayStyleStacked, locales.Stacked()},
+			choice[string]{TrayStyleCompact, locales.Compact()},
+			choice[string]{TrayStyleIconOnly, locales.IconOnly()})
+		ui.Show(func() bool {
+			return st.trayCfg.Get().Style != TrayStyleIconOnly && (domain.AppMetrics|domain.AIMonitor)&^st.disabled() != 0
+		}, func() {
+			trayMetricChoices(st)
+			ui.Show(func() bool { return st.trayCfg.Get().Visible(st.disabled()).hasPercentages() }, func() {
+				settingRow(locales.ShowMetricNames(), func() {
+					show := ui.NewSignal(!st.trayCfg.Peek().HideLabels)
+					ui.Switch(show, "").Label(locales.ShowMetricNames()).OnChange(func() {
+						st.updateTray(func(c *TrayConfig) { c.HideLabels = !show.Peek() })
+					})
+				})
+			})
+		})
+		trayOrderSettings(st)
+	})
+	settingsGroup(locales.QuickView(), func() {
 		if st.host.SetQuickViewShortcut != nil {
 			current, registered := st.host.QuickViewShortcut()
 			shortcut := ui.NewSignal(current)
 			conflict := ui.NewSignal(!registered)
-			settingRow(locales.QuickViewShortcut(), func() {
+			settingRow(locales.SettingsShortcut(), func() {
 				ui.ShortcutRecorder(shortcut).Label(locales.QuickViewShortcut()).Style(s.Width(170)).OnChange(func() {
 					next := shortcut.Peek()
 					if err := st.host.SetQuickViewShortcut(next); err != nil {
@@ -217,49 +316,12 @@ func menuBarSettings(st *appState) {
 			})
 			ui.Show(conflict, func() { ui.Text(locales.ShortcutUnavailable()).Style(stMuted, s.TextColor(colRose)) })
 		}
-		settingOptions(locales.DisplayStyle(), func() string { return st.trayCfg.Get().Style }, func(style string) {
-			st.updateTray(func(c *TrayConfig) { c.Style = style })
-		}, locales.StyleLabel,
-			choice[string]{TrayStyleStacked, locales.Stacked()},
-			choice[string]{TrayStyleCompact, locales.Compact()},
-			choice[string]{TrayStyleIconOnly, locales.IconOnly()})
-		ui.Show(func() bool {
-			return st.trayCfg.Get().Style != TrayStyleIconOnly && (domain.AppMetrics|domain.AIMonitor)&^st.disabled() != 0
-		}, func() {
-			settingRow(locales.Metrics(), func() {
-				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
-					metric := func(key domain.ResourceMask, label string, field func(*TrayConfig) *bool) {
-						ui.Show(func() bool { return st.disabled()&key == 0 }, func() {
-							selected := func() bool { cfg := st.trayCfg.Get(); return *field(&cfg) }
-							ui.Text(label).Style(
-								stRangeTab, s.Padding(5, 8), s.When(selected, stRangeTabActive),
-							).Label(locales.MetricLabel(label)).OnClick(func() {
-								st.updateTray(func(c *TrayConfig) { v := field(c); *v = !*v })
-							})
-						})
-					}
-					metric(domain.CPU, "CPU", func(c *TrayConfig) *bool { return &c.ShowCPU })
-					metric(domain.Memory, locales.Memory(), func(c *TrayConfig) *bool { return &c.ShowMem })
-					metric(domain.GPU, "GPU", func(c *TrayConfig) *bool { return &c.ShowGPU })
-					metric(domain.Network, locales.Network(), func(c *TrayConfig) *bool { return &c.ShowNet })
-					metric(domain.Disk, locales.Disk(), func(c *TrayConfig) *bool { return &c.ShowDisk })
-					metric(domain.AIMonitor, locales.AiQuota(), func(c *TrayConfig) *bool { return &c.ShowAI })
-				})
-			})
-			ui.Show(func() bool { return st.trayCfg.Get().Visible(st.disabled()).hasPercentages() }, func() {
-				settingRow(locales.ShowMetricNames(), func() {
-					show := ui.NewSignal(!st.trayCfg.Peek().HideLabels)
-					ui.Switch(show, "").Label(locales.ShowMetricNames()).OnChange(func() {
-						st.updateTray(func(c *TrayConfig) { c.HideLabels = !show.Peek() })
-					})
-				})
-			})
-		})
+		trayPreferences(st)
 	})
 }
 
 func generalSettings(st *appState) {
-	settingsGroup(locales.General(), func() {
+	settingsGroup(locales.SettingsInterface(), func() {
 		chosen := ""
 		if st.host.ChosenLocale != nil {
 			chosen = st.host.ChosenLocale()
@@ -285,20 +347,19 @@ func generalSettings(st *appState) {
 				}
 			})
 		})
-		settingsDivider()
+	})
+	settingsGroup(locales.SettingsStartup(), func() {
 		if st.host.AutostartSupported {
 			settingRow(locales.LaunchAtLogin(), func() {
 				ui.Switch(st.autostart, "").Label(locales.LaunchAtLogin()).OnChange(func() { st.setAutostart(st.autostart.Peek()) })
 			})
+			ui.Show(func() bool { return st.loginError.Get() != "" }, func() { ui.Text(st.loginError.Get).Style(stMuted, s.Width(s.Fill), s.TextColor(colRose)) })
 		}
 		settingRow(locales.StartHidden(), func() {
 			ui.Switch(st.startHidden, "").Label(locales.StartHidden()).OnChange(func() { st.setStartHidden(st.startHidden.Peek()) })
 		})
 		settingOptions(locales.IdleAfter(), st.idleMinutes.Get, st.setIdleMinutes, locales.IdleLabel,
 			choice[int]{3, locales.ThreeMinutes()}, choice[int]{5, locales.FiveMinutes()}, choice[int]{10, locales.TenMinutes()}, choice[int]{15, locales.FifteenMinutes()})
-		ui.Text(func() string {
-			return locales.IdleHelp(strconv.Itoa(st.idleMinutes.Get()))
-		}).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.45), s.Padding(0, 0, 4, 0))
 	})
 }
 
@@ -332,59 +393,75 @@ func (st *appState) updateAI(next domain.AISettings) {
 	st.host.SetAI(next)
 }
 
+func aiMonitorSwitch(st *appState) {
+	ui.Switch(st.aiEnabled, "").Label(locales.MonitorItem(locales.AiUsage())).OnChange(func() {
+		next := st.aiSettings
+		next.Disabled = !st.aiEnabled.Peek()
+		st.updateAI(next)
+	})
+}
+
 func aiCollectionSettings(st *appState) {
-	group := ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
-		query := ui.NewSignal("")
-		sectionHeader(locales.AiUsage(), func() {
+	query := ui.NewSignal("")
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.MinHeight(34), s.Gap(12)).Children(func() {
+			ui.Text(locales.AiUsage()).Style(stSecTitle)
+			aiMonitorSwitch(st)
+			ui.Spacer()
 			if len(st.host.AIAgents) > 8 {
-				compactSearchField(query, locales.AcctToolSearch(), locales.AcctToolSearch())
+				ui.Show(st.aiEnabled, func() { compactSearchField(query, locales.AcctToolSearch(), locales.AcctToolSearch()) })
 			}
 		})
-		ui.Text(locales.AiCollectionHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.45), s.Padding(0, 0, 6, 0))
+		ui.Text(locales.AiCollectionHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
+	})
+	ui.Show(st.aiEnabled, func() {
 		ui.Dynamic(func() {
 			filter := strings.ToLower(strings.TrimSpace(query.Get()))
-			for _, agent := range st.host.AIAgents {
-				name := friendlyAgent(agent, "")
-				if agent == "agy" {
-					name = "Antigravity CLI (agy)"
-				}
-				if !strings.Contains(strings.ToLower(name), filter) {
-					continue
-				}
-				on := ui.NewSignal(st.aiSettings.Selected(agent))
-				settingRow(name, func() {
-					ui.Dynamic(func() {
-						if !on.Get() {
-							ui.Text(locales.Disabled()).Style(stSubtle)
-							return
-						}
-						if snap := st.historyFrame.Get(); snap != nil {
-							var selected *domain.Status
-							for i := range snap.Status {
-								cs := &snap.Status[i]
-								if cs.Source == "ai:"+agent && (selected == nil || statusSortRank(cs.State) < statusSortRank(selected.State)) {
-									selected = cs
-								}
-							}
-							if selected != nil {
-								_, col, text := collectorStatus(*selected, snap.AsOfMS)
-								ui.Text(text).Style(stMuted, s.TextColor(col), s.SingleLine(true)).Tooltip(text)
+			count := 0
+			ui.Box().Style(settingsGrid(st), s.GapY(1), s.GapX(40)).Children(func() {
+				for _, agent := range st.host.AIAgents {
+					name := friendlyAgent(agent, "")
+					if agent == "agy" {
+						name = "Antigravity CLI (agy)"
+					}
+					if !strings.Contains(strings.ToLower(name), filter) && !strings.Contains(agent, filter) {
+						continue
+					}
+					count++
+					on := ui.NewSignal(st.aiSettings.Selected(agent))
+					settingRow(name, func() {
+						ui.Dynamic(func() {
+							if !on.Get() {
 								return
 							}
-						}
-						ui.Text("—").Style(stSubtle)
+							if snap := st.historyFrame.Get(); snap != nil {
+								var selected *domain.Status
+								for i := range snap.Status {
+									cs := &snap.Status[i]
+									if cs.Source == "ai:"+agent && (selected == nil || statusSortRank(cs.State) < statusSortRank(selected.State)) {
+										selected = cs
+									}
+								}
+								if selected != nil {
+									_, col, text := collectorStatus(*selected, snap.AsOfMS)
+									label := text
+									if selected.State == domain.Active {
+										label = locales.Running()
+										col = colTeal
+									}
+									ui.Text(label).Style(stMuted, s.TextColor(col), s.MaxWidth(160), s.SingleLine(true)).Tooltip(text)
+								}
+							}
+						})
+						ui.Switch(on, "").Label(locales.CollectAgent(name)).OnChange(func() { st.updateAI(st.aiSettings.WithAgent(agent, on.Peek())) })
 					})
-					ui.Switch(on, "").Label(locales.CollectAgent(name)).OnChange(func() {
-						st.updateAI(st.aiSettings.WithAgent(agent, on.Peek()))
-					})
-				})
+				}
+			})
+			if count == 0 {
+				ui.Text(locales.SettingsNoTools()).Style(stMuted)
 			}
 		})
 	})
-	if st.revealAgents {
-		st.revealAgents = false
-		group.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
-	}
 }
 
 func storageSize(n int64) string {
@@ -431,7 +508,7 @@ func monitorSettings(st *appState) {
 			})
 		})
 	}
-	settingsGroup(locales.MonitorItems(), func() {
+	settingsGroupHint(locales.MonitorItems(), locales.MonitorHelp(), func() {
 		if st.host.SetHistory != nil {
 			var choices []choice[int]
 			for _, n := range []int{1, 2, 3, 5, 10} {
@@ -441,18 +518,14 @@ func monitorSettings(st *appState) {
 				st.updateRecording(func(cfg *domain.HistorySettings) { cfg.Refresh = domain.RefreshSeconds(n) })
 			}, locales.RefreshChoice, choices...)
 		}
-		ui.Text(locales.MonitorHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
+
 		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(2, s.Fr(1))), s.GapX(24)).Children(func() {
 			if st.host.SetHistory != nil {
 				resource(monitorOption{domain.ActivityMonitor, locales.Apps()})
 			}
 			toggle(locales.KeyStats(), st.keyboard, st.toggleKeyboard)
 			if st.host.SetAI != nil {
-				toggle(locales.AiUsage(), st.aiEnabled, func(on bool) {
-					next := st.aiSettings
-					next.Disabled = !on
-					st.updateAI(next)
-				})
+				settingRow(locales.AiUsage(), func() { aiMonitorSwitch(st) })
 			}
 			if st.host.SetHistory != nil {
 				for _, option := range resourceOptions() {
@@ -490,8 +563,8 @@ func historySettings(st *appState) {
 			}
 		})
 	}
-	settingsGroup(locales.RecordHistory(), func() {
-		ui.Text(locales.HistoryHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
+	settingsGroupHint(locales.RecordHistory(), locales.HistoryHelp(), func() {
+
 		ui.Show(func() bool { return st.disabled()&domain.ActivityMonitor == 0 }, func() {
 			toggle(locales.RecordActivity(), func(s *domain.HistorySettings) *bool { return &s.ActivityOff })
 		})
@@ -528,7 +601,12 @@ func retentionOptions(st *appState) {
 	var pending int
 	var cutoff int64
 	var request int
-	ui.OnCleanup(func() { request++ })
+	ui.OnCleanup(func() {
+		request++
+		if st.settingsNotice.Peek() == locales.CheckingRetention() {
+			st.settingsNotice.Set("")
+		}
+	})
 	ui.AlertDialog(confirm, locales.ShortenRetention(), message.Get,
 		ui.AlertButton{Label: locales.Cancel()},
 		ui.AlertButton{Label: locales.DeleteOlder(), Destructive: true, OnClick: func() {
@@ -586,84 +664,20 @@ func retentionOptions(st *appState) {
 		choice[int]{30, locales.DaysThirty()}, choice[int]{90, locales.DaysNinety()}, choice[int]{365, locales.YearOne()}, choice[int]{0, locales.Forever()})
 }
 
-func storageSettings(st *appState, category *ui.Signal[string], choices []choice[string], confirm func()) {
-	settingsGroup(locales.Storage(), func() {
-		ui.Dynamic(func() {
-			if msg := writeWarning(st.snap.Get()); msg != "" {
-				ui.Text(msg).Style(stMuted, s.TextColor(colRose), s.Width(s.Fill))
-			}
-		})
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.Gap(4)).Children(func() {
-				ui.Text(func() string {
-					stats := st.dbStats.Get()
-					if stats == nil {
-						if st.statsFailed.Get() {
-							return locales.StorageFailed()
-						}
-						return locales.Loading()
-					}
-					return storageSize(stats.SizeBytes) + " · " + locales.Records(fmtCount(stats.AppRows+stats.KeyRows+stats.SystemRows+stats.AppSysRows+stats.AIRows))
-				}).Style(stNum).Label(locales.Database())
-				ui.Text(func() string {
-					stats := st.dbStats.Get()
-					if stats == nil {
-						return ""
-					}
-					return locales.DatabaseSize(storageSize(stats.SizeBytes-stats.JournalBytes), storageSize(stats.JournalBytes))
-				}).Style(stMuted)
-				ui.Text(func() string {
-					stats := st.dbStats.Get()
-					if stats == nil {
-						return ""
-					}
-					return fmtDBDateSpan(stats.OldestMS, stats.NewestMS)
-				}).Style(stMuted)
-			})
-			if st.host.ShowDBInFolder != nil {
-				ui.Text(locales.Reveal()).Style(stInlineLink, s.TextColor(colAccent)).OnClick(st.showDBInFolder)
-			}
-		})
-		storageBreakdown(st)
-		settingsDivider()
-		if st.host.SetHistory != nil {
-			rollupSettings(st)
-			settingsDivider()
-		}
-		retentionOptions(st)
-		if st.host.ExportData != nil {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true)).Children(func() {
-				ui.Text(locales.ExportRange()).Style(stBody, s.FontWeight(s.Medium))
-				rangePicker(st.exportRange)
-			})
-		}
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(6, 0, 2, 0)).Children(func() {
-			if st.host.ExportData != nil {
-				ui.Text(locales.ExportJSON()).Style(stInlineLink, s.TextColor(colAccent)).OnClick(func() { st.exportData("json") })
-				ui.Text(locales.ExportCSV()).Style(stInlineLink, s.TextColor(colAccent)).OnClick(func() { st.exportData("csv") })
-			}
-		})
-		settingsDivider()
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(6)).Children(func() {
-			ui.Text(locales.ClearScope()).Style(stBody)
-			for _, o := range choices {
-				ui.Text(o.label).Style(stRangeTab, s.Padding(4, 6), s.When(func() bool { return category.Get() == o.value }, stRangeTabActive)).Label(locales.ClearScope() + " · " + o.label).OnClick(func() { category.Set(o.value) })
-			}
-			ui.Spacer()
-			ui.Text(locales.ClearData()).Style(stDangerBtn).OnClick(confirm)
-		})
-		ui.Show(func() bool { return st.settingsNotice.Get() != "" }, func() {
-			ui.Text(st.settingsNotice.Get).Style(stMuted, s.SingleLine(true))
-		})
-	})
-}
-
 func statusDetail(cs domain.Status) string {
 	switch cs.Detail {
 	case "commit_failed":
 		return locales.WriteRetry()
+	case "growth_failed":
+		return locales.GrowthFailed()
+	case "ai_rollup_failed":
+		return locales.AiRollupFailed()
 	case "rollup_failed":
 		return locales.RollupFailed()
+	case "backup_failed":
+		return locales.BackupScheduledFailed()
+	case "backup_prune_failed":
+		return locales.BackupPruneFailed()
 	case "prune_failed":
 		return locales.RetentionFailed()
 	case "quota_refresh":
@@ -728,7 +742,11 @@ func renderCollectorStatusRow(st *appState, cs domain.Status, nowMS int64) {
 	).Children(func() {
 		ui.Box().Style(s.Width(7), s.Height(7), s.Radius(3.5), s.Background(dotCol), s.NoShrink(true))
 		ui.Text(friendlyCollectorName(cs)).Style(stBody, s.FontWeight(s.Medium), s.Grow(1), s.SingleLine(true))
-		ui.Text(stateText).Style(s.FontSize(12), s.TextColor(stateCol), s.NoWrap(true))
+		label := stateText
+		if cs.State == domain.Active {
+			label = locales.Running()
+		}
+		ui.Text(label).Style(stMuted, s.TextColor(stateCol), s.MaxWidth(210), s.SingleLine(true)).Tooltip(stateText)
 		if cs.State == domain.NeedsPermission && permKind != "" {
 			kind := permKind
 			ui.Text(locales.OpenSettings()).Style(stInlineLink, s.TextColor(colAccent)).Label(locales.Authorize(kind)).OnClick(func() {

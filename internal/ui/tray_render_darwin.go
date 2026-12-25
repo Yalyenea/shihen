@@ -9,6 +9,7 @@ import (
 	"math"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -187,6 +188,17 @@ var (
 	minRateValW = sync.OnceValue(func() float64 { return measureWidth("8888M", trayCG.valueDict) })
 )
 
+// Keep at most one PNG workspace between menu updates. Concurrent encodes
+// always have separate workspaces and callers own their output bytes.
+type trayBufferPool struct {
+	spare atomic.Pointer[png.EncoderBuffer]
+}
+
+func (p *trayBufferPool) Get() *png.EncoderBuffer  { return p.spare.Swap(nil) }
+func (p *trayBufferPool) Put(b *png.EncoderBuffer) { p.spare.Store(b) }
+
+var trayBuffers trayBufferPool
+
 // RenderTray draws a Retina @2x PNG for the current menu bar appearance.
 func RenderTray(cols []TrayColumn, style string, dark bool) ([]byte, int, int, bool) {
 	if len(cols) == 0 || !hasTrayCG() {
@@ -331,7 +343,7 @@ func RenderTray(cols []TrayColumn, style string, dark bool) ([]byte, int, int, b
 	var out bytes.Buffer
 	// This tiny image goes directly to AppKit. Deflating each refresh
 	// allocates more than the entire uncompressed menu bar bitmap.
-	encoder := png.Encoder{CompressionLevel: png.NoCompression}
+	encoder := png.Encoder{CompressionLevel: png.NoCompression, BufferPool: &trayBuffers}
 	if err := encoder.Encode(&out, img); err != nil {
 		return nil, 0, 0, false
 	}

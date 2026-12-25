@@ -27,7 +27,9 @@ func viewAccounts(st *appState) {
 		})
 		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 			sectionHeader(locales.BillApiAccounts(), func() {
-				ui.Text(locales.BillManage()).Style(stInlineLink).OnClick(func() { st.revealAccounts = true; st.page.Set(PageSettings) })
+				if st.host.Accounts != nil {
+					ui.Text(locales.BillManage()).Style(stInlineLink).OnClick(func() { st.openSettings(settingsAccounts) })
+				}
 			})
 			ui.Text(func() string {
 				if len(st.accountViews.Get()) == 0 {

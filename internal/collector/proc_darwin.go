@@ -72,6 +72,7 @@ const (
 
 var libproc struct {
 	listAllPids  func(*int32, int32) int32
+	pidInfo      func(int32, int32, uint64, unsafe.Pointer, int32) int32
 	pidRusage    func(int32, int32, unsafe.Pointer) int32
 	pidPath      func(int32, *byte, uint32) int32
 	procName     func(int32, *byte, uint32) int32
@@ -81,6 +82,7 @@ var libproc struct {
 var hasLibproc = sync.OnceValue(func() bool {
 	return bind(purego.RTLD_DEFAULT, map[string]any{
 		"proc_listallpids":   &libproc.listAllPids,
+		"proc_pidinfo":       &libproc.pidInfo,
 		"proc_pid_rusage":    &libproc.pidRusage,
 		"proc_pidpath":       &libproc.pidPath,
 		"proc_name":          &libproc.procName,
@@ -172,17 +174,16 @@ func parsePSLine(line string) (pid int32, uid int, pcpu float64, rssKB int64, co
 type pidState struct {
 	identity     string
 	startAbstime uint64
-	appID        string
-	appName      string
-	hasRusage    bool
-	cpuNS        uint64
-	diskRead     uint64
-	diskWrite    uint64
-	hasGPU       bool
-	gpuNS        uint64
-	hasNet       bool
-	netRx        uint64
-	netTx        uint64
+	processIdentity
+	hasRusage bool
+	cpuNS     uint64
+	diskRead  uint64
+	diskWrite uint64
+	hasGPU    bool
+	gpuNS     uint64
+	hasNet    bool
+	netRx     uint64
+	netTx     uint64
 }
 
 const rootProcsCacheTTL = 6 * time.Second
@@ -195,6 +196,9 @@ type darwinAppSampler struct {
 	pids          map[int32]pidState
 	sparePids     map[int32]pidState
 	appIndex      map[string]int
+	owners        map[string]processIdentity
+	bundles       map[string]string
+	readings      []domain.AppResource
 	pidBuf        []int32
 	rootProcs     map[int32]psEntry
 	rootProcsAt   time.Time
@@ -266,15 +270,16 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 	if s.appIndex == nil {
 		s.appIndex = make(map[string]int, len(pids))
 	}
-	list := make([]domain.AppResource, 0, len(s.appIndex)+16)
-	clear(s.appIndex)
-	getApp := func(id, name string) *domain.AppResource {
-		if i, ok := s.appIndex[id]; ok {
-			return &list[i]
-		}
-		s.appIndex[id] = len(list)
-		list = append(list, domain.AppResource{AppID: id, Name: name, ObservedMS: intervalMS})
-		return &list[len(list)-1]
+	if s.owners == nil {
+		s.owners = make(map[string]processIdentity)
+		s.bundles = make(map[string]string)
+	}
+	clear(s.owners)
+	clear(s.bundles)
+	clear(s.readings)
+	s.readings = s.readings[:0]
+	if cap(s.readings) < len(pids) {
+		s.readings = make([]domain.AppResource, 0, len(pids)+64)
 	}
 
 	var ru rusageInfoV4
@@ -301,19 +306,31 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 		}
 		sameProc := hadPrev && prev.hasRusage == okRu && ((okRu && prev.startAbstime == ru.ProcStartAbstime) || (!okRu && name != "" && prev.identity == name))
 
-		var appID, appName string
-		if sameProc && prev.appID != "" {
-			appID, appName = prev.appID, prev.appName
-		} else {
-			appID, appName = resolveAppIdentity(pid, name)
+		info := prev.processIdentity
+		if !sameProc || info.appID == "" {
+			info = resolveAppIdentity(pid, name, s.bundles)
 		}
-		if appID == "" {
+		if info.appID == "" {
 			continue
 		}
-
-		st := pidState{identity: name, appID: appID, appName: appName}
-		app := getApp(appID, appName)
-		app.Procs++
+		if info.bundle != "" {
+			if prior, ok := s.owners[info.bundle]; ok && prior.appID != info.appID {
+				s.owners[info.bundle] = processIdentity{}
+			} else {
+				s.owners[info.bundle] = info
+			}
+		}
+		st := pidState{identity: name, processIdentity: info}
+		app := domain.AppResource{Name: info.processName, Omitted: s.off & domain.AppMetrics}
+		if validDelta {
+			app.ObservedMS = intervalMS
+		}
+		if !okRu {
+			app.Omitted |= domain.Disk
+		}
+		if !okRoot && !okRu {
+			app.Omitted |= domain.CPU | domain.Memory
+		}
 
 		if okRu {
 			cpuNS := uint64(float64(ru.UserTime+ru.SystemTime) * scaleNS)
@@ -393,20 +410,24 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 		}
 
 		nextPids[pid] = st
+		// Compact the PID list in place for the second pass. A helper's
+		// parent or container owner may appear later in this snapshot.
+		pids[len(s.readings)] = pid
+		s.readings = append(s.readings, app)
 	}
 
 	s.pids, s.sparePids = nextPids, s.pids
 	s.prevAt = now
 
-	if len(list) == 0 {
+	if len(s.readings) == 0 {
 		return nil
 	}
-	for i := range list {
-		a := &list[i]
-		a.MemPeakBytes = a.MemBytes
-		if !validDelta {
-			a.ObservedMS = 0
-		}
+	groups := newProcessGroups(s.appIndex, len(s.readings))
+	for i, proc := range s.readings {
+		pid := pids[i]
+		state := s.pids[pid]
+		host := processOwner(state, s.pids, s.owners)
+		groups.add(host.appID, host.appName, pid, state.parent, proc)
 	}
 	if !validDelta {
 		intervalMS = 0
@@ -414,7 +435,7 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 	return &domain.AppResourceFrame{
 		AtMS:       now.UnixMilli(),
 		IntervalMS: intervalMS,
-		Apps:       list,
+		Apps:       groups.apps,
 	}
 }
 
@@ -436,25 +457,6 @@ func (s *darwinAppSampler) listPIDs() []int32 {
 	}
 }
 
-func resolveAppIdentity(pid int32, fallback string) (string, string) {
-	var pathBuf [procPidPathMaxSize]byte
-	if n := libproc.pidPath(pid, &pathBuf[0], uint32(len(pathBuf))); n > 0 {
-		return appIdentityFromPath(string(pathBuf[:n]), fallback)
-	}
-	var nameBuf [256]byte
-	if n := libproc.procName(pid, &nameBuf[0], uint32(len(nameBuf))); n > 0 {
-		name := strings.TrimSpace(string(nameBuf[:n]))
-		if name != "" {
-			return "proc:" + name, name
-		}
-	}
-	name := strings.TrimSpace(fallback)
-	if name == "" {
-		return "", ""
-	}
-	return "proc:" + name, name
-}
-
 // appIdentityFromPath groups nested helper bundles (e.g. Chrome/Electron Helpers)
 // under their outermost .app bundle so metrics roll up cleanly by application.
 func appIdentityFromPath(path, fallback string) (string, string) {
@@ -467,9 +469,12 @@ func appIdentityFromPath(path, fallback string) (string, string) {
 	}
 	base := filepath.Base(path)
 	if base != "" && base != "." && base != "/" {
-		return "proc:" + base, base
+		return executableID(path), base
 	}
 	name := strings.TrimSpace(fallback)
+	if filepath.IsAbs(name) {
+		return executableID(name), filepath.Base(name)
+	}
 	if name == "" {
 		return "", ""
 	}

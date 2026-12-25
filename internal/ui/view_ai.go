@@ -85,13 +85,15 @@ func viewAI(st *appState) {
 
 func viewAgentUsage(st *appState) {
 	sortCol, desc := ui.NewSignal("tokens"), ui.NewSignal(true)
+	quotaSelection := ui.NewSignal(quotaTrack{})
+	barsMode := ui.NewSignal(false)
+	showCache := ui.NewSignal(false)
 	ui.Column().Style(s.Width(s.Fill), s.Gap(22)).Children(func() {
 		if st.host.SetAI != nil && len(st.host.AIAgents) > 0 && len(st.aiSettings.EnabledAgents) == 0 {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Text(locales.AiNoneSelected()).Style(stMuted, s.Grow(1), s.MinWidth(0))
 				ui.Text(locales.AiChooseAgents()).Style(stInlineLink, s.TextColor(colAccent)).OnClick(func() {
-					st.revealAgents = true
-					st.page.Set(PageSettings)
+					st.openSettings(settingsTools)
 				})
 			})
 		}
@@ -110,6 +112,11 @@ func viewAgentUsage(st *appState) {
 				if snap := st.historyFrame.Get(); snap != nil && snap.History != nil {
 					for _, r := range snap.History.AI {
 						ids[r.Agent] = true
+					}
+					for _, slot := range trendSlots(snap.History) {
+						for _, q := range slot.QuotaPoints {
+							ids[strings.TrimPrefix(q.Source, "ai:")] = true
+						}
 					}
 					for _, q := range snap.History.Quotas {
 						ids[strings.TrimPrefix(q.Source, "ai:")] = true
@@ -162,6 +169,9 @@ func viewAgentUsage(st *appState) {
 			if a == nil {
 				return
 			}
+			if snap := st.historyFrame.Get(); snap != nil && snap.History != nil && snap.History.PartialAI {
+				ui.Text(locales.AiPartial()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
+			}
 			if len(a.rows) > 0 {
 				aiMetrics(*a)
 				if a.estimate != nil {
@@ -170,6 +180,11 @@ func viewAgentUsage(st *appState) {
 			}
 			if len(a.quotas) > 0 {
 				quotaRings(a.quotas)
+			}
+		})
+		ui.Dynamic(func() {
+			if snap := st.historyFrame.Get(); snap != nil && snap.History != nil {
+				quotaTrend(snap.History, st.aiAgent.Get(), quotaSelection)
 			}
 		})
 		detailActivity(st, domain.AIMonitor, locales.ActivityTokens())
@@ -188,7 +203,7 @@ func viewAgentUsage(st *appState) {
 				}
 				return
 			}
-			aiTrend(st, snap.History, agent, *a)
+			aiTrend(st, snap.History, agent, *a, barsMode, showCache)
 			ui.Dynamic(func() { aiModels(a.rows, sortCol, desc) })
 		})
 	})
@@ -230,55 +245,87 @@ func aiMetrics(a aiAggregate) {
 	})
 }
 
-func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate) {
+func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate, barsMode, showCache *ui.Signal[bool]) {
 	mode := st.aiChartMode.Get()
 	if a.input+a.output == 0 {
 		mode = "requests"
 	} else if mode == "requests" && !a.counted {
 		mode = "total"
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 		sectionHeader(locales.UsageTrend(), func() {
-			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-				tab := func(id, label string) {
-					ui.Text(label).Style(stRangeTab, s.When(func() bool { return mode == id }, stRangeTabActive)).Label(locales.AiTrendLabel(label)).OnClick(func() { st.aiChartMode.Set(id) })
-				}
-				if a.input+a.output > 0 {
-					tab("total", locales.WithCacheReads())
-					tab("tokens", locales.NoCacheReads())
-				}
-				if a.counted {
-					tab("requests", locales.Requests())
-				}
-			})
+			ui.Text(trendCadence(h)).Style(stMuted)
+			if mode != "split" {
+				pageTabs(barsMode, choice[bool]{false, locales.AiLines()}, choice[bool]{true, locales.AiBars()})
+			} else if a.cached > 0 {
+				ui.Switch(showCache, locales.CacheRead()).Label(locales.CacheRead())
+			}
 		})
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4), s.Align(s.Center)).Children(func() {
+			tab := func(id, label string) {
+				ui.Text(label).Style(stRangeTab, s.When(func() bool { return mode == id }, stRangeTabActive)).Label(locales.AiTrendLabel(label)).OnClick(func() { st.aiChartMode.Set(id) })
+			}
+			if a.input+a.output > 0 {
+				tab("total", locales.WithCacheReads())
+				tab("tokens", locales.NoCacheReads())
+				tab("split", locales.AiSplit())
+			}
+			if a.counted {
+				tab("requests", locales.Requests())
+			}
+		})
+		slots := trendSlots(h)
 		days := h.Window.ToMS-h.Window.FromMS > (36 * time.Hour).Milliseconds()
-		slots := h.Hours
-		if days {
-			slots = h.Days
+		bars := make([]barDatum, len(slots))
+		name := locales.TotalTokens()
+		if mode == "requests" {
+			name = locales.Requests()
+		} else if mode == "tokens" {
+			name = locales.NoCacheReads()
 		}
-		bars := make([]barDatum, 0, len(slots))
-		for _, b := range slots {
+		lines := []trendLine{{name, colAccent, bars}}
+		if mode == "split" {
+			lines = []trendLine{{locales.AiNetInput(), colAccent, bars}, {locales.Output(), colTeal, make([]barDatum, len(slots))}}
+			if a.cached > 0 && showCache.Get() {
+				lines = append(lines, trendLine{locales.CacheRead(), colAmber, make([]barDatum, len(slots))})
+			}
+		}
+		for i, b := range slots {
 			x := b.AI
 			if agent != "all" {
 				x = b.AIByAgent[agent]
 			}
-			d := barDatum{Label: formatAxisHour(b.StartMS, days), HasData: x.InputTokens+x.OutputTokens > 0}
+			d := barDatum{Label: formatAxisHour(b.StartMS, days), HasData: x.Events > 0 || x.InputTokens+x.OutputTokens > 0}
+			if len(h.AIIntervals) > 0 {
+				d.Label = time.UnixMilli(b.StartMS).Format("15:04")
+			}
 			switch mode {
 			case "requests":
 				d.Value, d.HasData = float64(x.Requests), x.CountedEvents > 0
 				d.Tip = fmt.Sprintf(locales.ModelRequests(), requestCount(x.Requests, x.CountedEvents < x.Events))
+			case "split":
+				values := [3]int64{x.InputTokens - x.CachedTokens, x.OutputTokens, x.CachedTokens}
+				for j, v := range values[:len(lines)] {
+					lines[j].points[i] = barDatum{Value: float64(v), HasData: d.HasData, Tip: fmt.Sprintf("%d Token", v)}
+				}
+				continue
 			default:
 				n := x.InputTokens + x.OutputTokens
 				if mode == "tokens" {
 					n -= x.CachedTokens
 				}
-				d.Value, d.Tip = float64(n), fmtCount(n)+" Token"
+				d.Value, d.Tip = float64(n), fmt.Sprintf("%d Token", n)
 			}
-			d.Tip = time.UnixMilli(b.StartMS).Format("01/02 15:04") + " · " + d.Tip
-			bars = append(bars, d)
+			if barsMode.Get() {
+				d.Tip = time.UnixMilli(b.StartMS).Format("01/02 15:04") + " · " + d.Tip
+			}
+			bars[i] = d
 		}
-		bucketBarChart(locales.AiTrend(), 100, bars, colAccent)
+		if mode != "split" && barsMode.Get() {
+			bucketBarChart(locales.AiTrend(), 116, bars, colAccent)
+			return
+		}
+		trendChart(locales.AiTrend(), slots, lines, 0, func(v float64) string { return fmtCount(int64(v)) })
 	})
 }
 

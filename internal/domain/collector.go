@@ -66,13 +66,16 @@ type Cursor struct {
 
 // Store is the single-writer SQLite persistence boundary.
 type Store interface {
+	AppTrendReader
 	LoadCursors(ctx context.Context, source string) ([]Cursor, error)
 	Write(ctx context.Context, batch Batch) error
 	ReadActivity(ctx context.Context, now time.Time) ([]ActivityDay, error)
 	Read(ctx context.Context, window Window) (History, error)
 	Prune(ctx context.Context, beforeMS int64) error
+	RollupAI(ctx context.Context, now time.Time) error
 	RollupSystem(ctx context.Context, now time.Time) (more bool, err error)
 	CountBefore(ctx context.Context, beforeMS int64) (int64, error)
+	RecordStorageDay(ctx context.Context, now time.Time) error
 	Stats(ctx context.Context) (DBStats, error)
 	Clear(ctx context.Context, scope string) error
 	// Export may run concurrently with collection.

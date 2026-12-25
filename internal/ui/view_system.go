@@ -55,10 +55,14 @@ func sysTabItems(off domain.ResourceMask) []sysTabItem {
 	if off&domain.Network == 0 {
 		tabs = append(tabs, sysTabItem{SysTabNet, locales.Network()})
 	}
+	if loadMetrics&^off != 0 {
+		tabs = append(tabs, sysTabItem{sysTabLoad, locales.AnomalyTitle()})
+	}
 	return tabs
 }
 
 func viewSystem(st *appState, off domain.ResourceMask) {
+	open := ui.NewSet[string]()
 	tabs := sysTabItems(off)
 	if len(tabs) == 0 {
 		return
@@ -90,6 +94,7 @@ func viewSystem(st *appState, off domain.ResourceMask) {
 				}
 			})
 
+			ui.Show(func() bool { return active() == sysTabLoad }, func() { rangePicker(st.rangeState) })
 			ui.Show(func() bool { return active() == SysTabOverview }, func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 					ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Dynamic(func() s.Attr {
@@ -107,7 +112,7 @@ func viewSystem(st *appState, off domain.ResourceMask) {
 				})
 			})
 			ui.Show(func() bool {
-				return active() != SysTabOverview && (active() != SysTabCompute || (domain.CPU|domain.GPU)&^off != 0)
+				return active() != sysTabLoad && active() != SysTabOverview && (active() != SysTabCompute || (domain.CPU|domain.GPU)&^off != 0)
 			}, func() {
 				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 					ui.Text(locales.Live()).Style(
@@ -131,28 +136,30 @@ func viewSystem(st *appState, off domain.ResourceMask) {
 
 		ui.Show(func() bool {
 			snap := st.systemHistory.Get()
-			return active() != SysTabOverview && st.sysMode.Get() == SysModeHistory && snap != nil && snap.History != nil && snap.History.PartialSystem
+			return active() != sysTabLoad && active() != SysTabOverview && st.sysMode.Get() == SysModeHistory && snap != nil && snap.History != nil && snap.History.PartialSystem
 		}, func() {
 			ui.Text(locales.RollupPartial()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
 		})
 		ui.DynamicOn(active, func(tab string) {
 			switch tab {
+			case sysTabLoad:
+				sysViewLoad(st, off)
 			case SysTabOverview:
 				sysViewOverview(st, off)
 			case SysTabMem:
-				sysViewMem(st, off)
+				sysViewMem(st, off, open)
 			case SysTabDisk:
-				sysViewDisk(st, off)
+				sysViewDisk(st, off, open)
 			case SysTabNet:
-				sysViewNet(st, off)
+				sysViewNet(st, off, open)
 			default:
-				sysViewCompute(st, off)
+				sysViewCompute(st, off, open)
 			}
 		})
 	})
 }
 
-func sysViewCompute(st *appState, off domain.ResourceMask) {
+func sysViewCompute(st *appState, off domain.ResourceMask, open *ui.Set[string]) {
 	cpu, gpu := off&domain.CPU == 0, off&domain.GPU == 0
 	query := st.appFilter.query
 	sortCol, sortDesc := st.computeSort, st.computeDesc
@@ -365,7 +372,7 @@ func sysViewCompute(st *appState, off domain.ResourceMask) {
 					compactSearchField(query, locales.FilterApps(), locales.FilterCompute())
 				})
 			})
-			st.comparison()
+			st.comparison((domain.CPU | domain.GPU) &^ off)
 			ui.Dynamic(func() {
 				mode := st.sysMode.Get()
 				q := st.appFilter.current()
@@ -491,7 +498,7 @@ func sysViewCompute(st *appState, off domain.ResourceMask) {
 							s.Width(s.Fill), cols, s.Gap(14), s.Align(s.Center),
 							s.Padding(8, 10), s.Radius(10), s.Hover(s.Background(colHover)),
 						).Children(func() {
-							st.systemAppName(a)
+							st.systemAppName(a, open)
 							if a.Omitted&kind != 0 {
 								ui.Text("—").Style(stNumMuted)
 							} else {
@@ -526,6 +533,7 @@ func sysViewCompute(st *appState, off domain.ResourceMask) {
 								ui.Text(fmt.Sprintf("%d", a.Procs)).Style(stNumMuted, s.TextAlign(s.End))
 							}
 						})
+						processDetails(open, a, cols, kind, off, 0)
 					}
 					expandToggle(totalFiltered, defaultTableLimit, isExp, expanded, locales.ShowAll())
 				})
@@ -554,7 +562,7 @@ func computeBarValue(a domain.AppResource, mode, activeCol string) float64 {
 	return a.CPUPct
 }
 
-func sysViewMem(st *appState, off domain.ResourceMask) {
+func sysViewMem(st *appState, off domain.ResourceMask, open *ui.Set[string]) {
 	query := st.appFilter.query
 	sortCol := ui.NewSignal("mem")
 	sortDesc := ui.NewSignal(true)
@@ -769,7 +777,7 @@ func sysViewMem(st *appState, off domain.ResourceMask) {
 					compactSearchField(query, locales.FilterApps(), locales.FilterMemory())
 				})
 			})
-			st.comparison()
+			st.comparison(domain.Memory)
 			ui.Text(func() string {
 				if st.sysMode.Get() == SysModeHistory {
 					return locales.MemoryHistoryNote()
@@ -880,7 +888,7 @@ func sysViewMem(st *appState, off domain.ResourceMask) {
 							s.Width(s.Fill), cols, s.Gap(12), s.Align(s.Center),
 							s.Padding(8, 10), s.Radius(10), s.Hover(s.Background(colHover)),
 						).Children(func() {
-							st.systemAppName(a)
+							st.systemAppName(a, open)
 							slimBar(barPct, colTeal, 5)
 							mem := fmtBytes(a.MemBytes)
 							if a.IncludesRSS {
@@ -895,6 +903,7 @@ func sysViewMem(st *appState, off domain.ResourceMask) {
 								ui.Text(fmt.Sprintf("%d", a.Procs)).Style(stNumMuted, s.TextAlign(s.End))
 							}
 						})
+						processDetails(open, a, cols, domain.Memory, off, totalRAM)
 					}
 					expandToggle(totalFiltered, defaultTableLimit, isExp, expanded, locales.ShowAll())
 				})
@@ -903,7 +912,7 @@ func sysViewMem(st *appState, off domain.ResourceMask) {
 	})
 }
 
-func sysViewDisk(st *appState, off domain.ResourceMask) {
+func sysViewDisk(st *appState, off domain.ResourceMask, open *ui.Set[string]) {
 	query := st.appFilter.query
 	sortCol := ui.NewSignal("total")
 	sortDesc := ui.NewSignal(true)
@@ -1026,7 +1035,7 @@ func sysViewDisk(st *appState, off domain.ResourceMask) {
 			st.ranking = sectionHeader(locales.DiskByApp(), func() {
 				compactSearchField(query, locales.FilterApps(), locales.FilterDisk())
 			})
-			st.comparison()
+			st.comparison(domain.Disk)
 			ui.Text(func() string { return processTotalsHint(st.sysMode.Get()) }).Style(stSubtle, s.Width(s.Fill))
 			ui.Dynamic(func() {
 				mode := st.sysMode.Get()
@@ -1151,7 +1160,7 @@ func sysViewDisk(st *appState, off domain.ResourceMask) {
 							s.Width(s.Fill), cols, s.Gap(12), s.Align(s.Center),
 							s.Padding(8, 10), s.Radius(10), s.Hover(s.Background(colHover)),
 						).Children(func() {
-							st.systemAppName(a)
+							st.systemAppName(a, open)
 							slimBar(pct, barCol, 5)
 							if mode == SysModeHistory {
 								ui.Text(fmtBytes(a.DiskReadBytes)).Style(stNum, s.TextAlign(s.End))
@@ -1168,6 +1177,7 @@ func sysViewDisk(st *appState, off domain.ResourceMask) {
 								ui.Text(fmtBytes(a.DiskWriteTotal)).Style(stNumMuted, s.TextAlign(s.End))
 							}
 						})
+						processDetails(open, a, cols, domain.Disk, off, 0)
 					}
 					expandToggle(totalFiltered, defaultTableLimit, isExp, expanded, locales.ShowAll())
 				})
@@ -1219,7 +1229,7 @@ func connectedAppCount(apps []domain.AppResource, mode string) (int, bool) {
 	return n, measured
 }
 
-func sysViewNet(st *appState, off domain.ResourceMask) {
+func sysViewNet(st *appState, off domain.ResourceMask, open *ui.Set[string]) {
 	query := st.appFilter.query
 	sortCol := ui.NewSignal("total")
 	sortDesc := ui.NewSignal(true)
@@ -1342,7 +1352,7 @@ func sysViewNet(st *appState, off domain.ResourceMask) {
 			st.ranking = sectionHeader(locales.NetByApp(), func() {
 				compactSearchField(query, locales.FilterApps(), locales.FilterNetwork())
 			})
-			st.comparison()
+			st.comparison(domain.Network)
 			ui.Text(func() string { return processTotalsHint(st.sysMode.Get()) }).Style(stSubtle, s.Width(s.Fill))
 			ui.Dynamic(func() {
 				mode := st.sysMode.Get()
@@ -1457,7 +1467,7 @@ func sysViewNet(st *appState, off domain.ResourceMask) {
 							s.Width(s.Fill), cols, s.Gap(12), s.Align(s.Center),
 							s.Padding(8, 10), s.Radius(10), s.Hover(s.Background(colHover)),
 						).Children(func() {
-							st.systemAppName(a)
+							st.systemAppName(a, open)
 							slimBar(pct, barCol, 5)
 							if mode == SysModeHistory {
 								ui.Text(fmtBytes(a.NetRxBytes)).Style(stNum, s.TextAlign(s.End))
@@ -1474,6 +1484,7 @@ func sysViewNet(st *appState, off domain.ResourceMask) {
 								ui.Text(fmtBytes(a.NetTxTotal)).Style(stNumMuted, s.TextAlign(s.End))
 							}
 						})
+						processDetails(open, a, cols, domain.Network, off, 0)
 					}
 					expandToggle(totalFiltered, defaultTableLimit, isExp, expanded, locales.ShowAll())
 				})
@@ -1503,7 +1514,7 @@ func netBarValue(a domain.AppResource, mode, effCol string) float64 {
 	}
 }
 
-func (st *appState) systemAppName(a domain.AppResource) {
+func (st *appState) systemAppName(a domain.AppResource, open *ui.Set[string]) {
 	name := a.Name
 	// macOS background helpers often expose a reverse-DNS identifier.
 	if prefix, rest, ok := strings.Cut(name, "."); ok && (prefix == "com" || prefix == "org" || prefix == "io" || prefix == "net") {
@@ -1512,10 +1523,17 @@ func (st *appState) systemAppName(a domain.AppResource) {
 		}
 	}
 	detail := a.Name
-	if a.AppID != "" && a.AppID != "proc:"+a.Name && a.AppID != a.Name {
+	if a.AppID != "" && !resourceID(a.AppID) && a.AppID != a.Name {
 		detail += " · " + a.AppID
 	}
-	st.appFilter.name(name, detail, a.Name, a.AppID)
+	if a.Processes == nil {
+		st.appFilter.name(name, detail, a.Name, a.AppID)
+		return
+	}
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(3), s.Align(s.Center)).Children(func() {
+		processToggle(open, a)
+		st.appFilter.name(name, detail, a.Name, a.AppID)
+	})
 }
 
 func swapKPI(label string, values func() (*int64, *int64)) {

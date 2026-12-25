@@ -88,6 +88,7 @@ func navItems(off domain.ResourceMask) []navItem {
 // HostActions connects the pure UI package to OS/host actions owned by cmd/shihen.
 // Zero values are valid for headless tests via Root(dash).
 type HostActions struct {
+	Backups              *BackupHost
 	Screenshot           *ScreenshotHost
 	Accounts             domain.AccountManager
 	QuickViewShortcut    func() (ui.KeyShortcut, bool)
@@ -127,8 +128,6 @@ type appState struct {
 	ranking         ui.Element
 	rankingExpanded *ui.Signal[bool]
 	shoot           *screenshots
-	revealAccounts  bool
-	revealAgents    bool
 	revealAccountID string
 	*windowState
 	historyFrame  *ui.Memo[*domain.Snapshot]
@@ -151,6 +150,7 @@ type windowState struct {
 	aiEnabled    *ui.Signal[bool]
 	snap         *ui.Signal[*domain.Snapshot]
 	page         *ui.Signal[string]
+	settingsTab  *ui.Signal[string]
 	sysTab       *ui.Signal[string]
 	sysMode      *ui.Signal[string]
 	appFilter    appFilter
@@ -176,6 +176,7 @@ type windowState struct {
 	retentionDays  *ui.Signal[int]
 	dbStats        *ui.Signal[*domain.DBStats]
 	statsFailed    *ui.Signal[bool]
+	loginError     *ui.Signal[string]
 	settingsNotice *ui.Signal[string]
 }
 
@@ -218,6 +219,7 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		aiEnabled:      ui.NewSignal(!host.AISettings.Disabled),
 		snap:           snap,
 		page:           ui.NewSignal(PageOverview),
+		settingsTab:    ui.NewSignal(settingsGeneral),
 		sysTab:         ui.NewSignal(SysTabOverview),
 		sysMode:        ui.NewSignal(SysModeLive),
 		appFilter:      newAppFilter(),
@@ -246,6 +248,7 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		retentionDays:  ui.NewSignal(retention),
 		dbStats:        ui.NewSignalFunc[*domain.DBStats](nil, nil),
 		statsFailed:    ui.NewSignal(false),
+		loginError:     ui.NewSignal(""),
 		settingsNotice: ui.NewSignal(""),
 	}
 	state.setSeparateRanges(host.SeparateRanges)
@@ -347,14 +350,19 @@ func (st *appState) setSidebarOpen(on bool) {
 
 // Destination carries the clicked metric even when CPU and GPU share a tab.
 type Destination struct {
-	Page       string
-	Metric     domain.ResourceMask
-	App, AppID string
-	AllApps    bool
+	Page        string
+	SettingsTab string
+	Metric      domain.ResourceMask
+	App, AppID  string
+	AllApps     bool
 }
 
 func (st *appState) openDestination(target Destination) {
 	st.scroll.ScrollTo(0, 0)
+	if target.Page == PageSettings && target.SettingsTab != "" {
+		st.openSettings(target.SettingsTab)
+		return
+	}
 	if target.Page == PageAI {
 		st.showAccounts.Set(false)
 		st.aiAgent.Set("all")
@@ -443,10 +451,10 @@ func (st *appState) setAutostart(on bool) {
 	}
 	if err := st.host.SetAutostart(on); err != nil {
 		st.autostart.Set(!on)
-		st.settingsNotice.Set(fmt.Sprintf(locales.LoginError(), err))
+		st.loginError.Set(fmt.Sprintf(locales.LoginError(), err))
 		return
 	}
-	st.settingsNotice.Set("")
+	st.loginError.Set("")
 }
 
 func (st *appState) setStartHidden(on bool) {
@@ -606,7 +614,7 @@ func (st *appState) startBridge(c *ui.Context, onSnapshot func(*domain.Snapshot)
 						if want == domain.Custom && (cur.CustomFromMS != st.customFromMS.Peek() || cur.CustomToMS != st.customToMS.Peek()) {
 							return
 						}
-						if prev := st.snap.Peek(); prev != nil && prev.RollingUp && !cur.RollingUp && st.page.Peek() == PageSettings {
+						if prev := st.snap.Peek(); prev != nil && prev.RollingUp && !cur.RollingUp && st.page.Peek() == PageSettings && st.settingsTab.Peek() == settingsStorage {
 							st.refreshDBStats()
 						}
 						st.snap.Set(cur)
@@ -617,7 +625,7 @@ func (st *appState) startBridge(c *ui.Context, onSnapshot func(*domain.Snapshot)
 							st.idleMinutes.Set(cur.IdleMinutes)
 							if st.retentionDays.Peek() != cur.RetentionDays {
 								st.retentionDays.Set(cur.RetentionDays)
-								if st.page.Peek() == PageSettings {
+								if st.page.Peek() == PageSettings && st.settingsTab.Peek() == settingsStorage {
 									st.refreshDBStats()
 								}
 							}

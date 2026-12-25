@@ -37,11 +37,11 @@ func (s *store) space(ctx context.Context) (domain.StorageSpace, error) {
 			target = &space.Apps
 		case strings.HasPrefix(name, "key_"):
 			target = &space.Keys
-		case name == "sys_metrics":
+		case name == "sys_metrics" || name == "system_anomaly":
 			target = &space.System
 		case name == "app_sys_metrics" || name == "resource_apps":
 			target = &space.AppSystem
-		case name == "ai_quota" || name == "ai_quota_series":
+		case strings.HasPrefix(name, "ai_quota"):
 			target = &space.Quotas
 		case strings.HasPrefix(name, "api_"):
 			target = &space.Accounts

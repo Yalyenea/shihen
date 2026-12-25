@@ -57,7 +57,7 @@ func TestOmittedAppReadings(t *testing.T) {
 	if !tt.HasText("暂无网络占用数据") && !tt.HasText("当前系统仅提供整机网络流量") {
 		t.Fatal("expected network empty state", tt.Texts())
 	}
-	for _, m := range trayMetrics(0) {
+	for _, m := range DefaultTrayConfig().trayMetrics(0) {
 		want := 0
 		if m.kind == domain.CPU {
 			want = 1
@@ -133,7 +133,7 @@ func TestFlyoutExpandedRanking(t *testing.T) {
 		snap.LiveApps = append(snap.LiveApps, domain.AppResource{Name: name, AppID: name, CPUPct: 5.0 / float64(i+1), MemBytes: 128})
 	}
 	var target Destination
-	tt := ui.NewTester(Flyout(ui.NewSignal(snap), 0, nil, func(d Destination) { target = d }, nil, nil), 348, 760)
+	tt := ui.NewTester(Flyout(ui.NewSignal(snap), 0, DefaultTrayConfig(), nil, func(d Destination) { target = d }, nil, nil), 348, 760)
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")
 	tt.Frame()

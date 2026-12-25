@@ -2482,13 +2482,13 @@ func (msgs Messages) ClearAll() string {
 	return Catalog.Format(msgs.locale, "clearAll", nil)
 }
 
-// MenuBar says "状态栏"
+// MenuBar says "菜单栏"
 // in the language the app shows.
 func MenuBar() string {
 	return Catalog.Say("menuBar", nil)
 }
 
-// MenuBar says "状态栏"
+// MenuBar says "菜单栏"
 // in the language of msgs.
 func (msgs Messages) MenuBar() string {
 	return Catalog.Format(msgs.locale, "menuBar", nil)
@@ -2590,13 +2590,13 @@ func (msgs Messages) MetricLabel(label string) string {
 	return Catalog.Format(msgs.locale, "metricLabel", map[string]any{"label": label})
 }
 
-// General says "常规"
+// General says "通用"
 // in the language the app shows.
 func General() string {
 	return Catalog.Say("general", nil)
 }
 
-// General says "常规"
+// General says "通用"
 // in the language of msgs.
 func (msgs Messages) General() string {
 	return Catalog.Format(msgs.locale, "general", nil)
@@ -2746,13 +2746,13 @@ func (msgs Messages) CollectAgent(name string) string {
 	return Catalog.Format(msgs.locale, "collectAgent", map[string]any{"name": name})
 }
 
-// AiCollectionHelp says "只采集你开启的工具。开启后会补读本机记录，部分工具还会每 10 …"
+// AiCollectionHelp says "开启后导入本机记录，支持的额度每 10 分钟刷新。"
 // in the language the app shows.
 func AiCollectionHelp() string {
 	return Catalog.Say("aiCollectionHelp", nil)
 }
 
-// AiCollectionHelp says "只采集你开启的工具。开启后会补读本机记录，部分工具还会每 10 …"
+// AiCollectionHelp says "开启后导入本机记录，支持的额度每 10 分钟刷新。"
 // in the language of msgs.
 func (msgs Messages) AiCollectionHelp() string {
 	return Catalog.Format(msgs.locale, "aiCollectionHelp", nil)
@@ -2842,13 +2842,13 @@ func (msgs Messages) FifteenMinutes() string {
 	return Catalog.Format(msgs.locale, "fifteenMinutes", nil)
 }
 
-// Retention says "数据保留"
+// Retention says "保留时长"
 // in the language the app shows.
 func Retention() string {
 	return Catalog.Say("retention", nil)
 }
 
-// Retention says "数据保留"
+// Retention says "保留时长"
 // in the language of msgs.
 func (msgs Messages) Retention() string {
 	return Catalog.Format(msgs.locale, "retention", nil)
@@ -2914,13 +2914,13 @@ func (msgs Messages) WaitingCollectors() string {
 	return Catalog.Format(msgs.locale, "waitingCollectors", nil)
 }
 
-// MonitorItems says "监控项目"
+// MonitorItems says "实时监控"
 // in the language the app shows.
 func MonitorItems() string {
 	return Catalog.Say("monitorItems", nil)
 }
 
-// MonitorItems says "监控项目"
+// MonitorItems says "实时监控"
 // in the language of msgs.
 func (msgs Messages) MonitorItems() string {
 	return Catalog.Format(msgs.locale, "monitorItems", nil)
@@ -2938,13 +2938,13 @@ func (msgs Messages) MonitorItem(name string) string {
 	return Catalog.Format(msgs.locale, "monitorItem", map[string]any{"name": name})
 }
 
-// MonitorHelp says "…"
+// MonitorHelp says "关闭监控会停止采集并隐藏对应内容。历史记录保留。"
 // in the language the app shows.
 func MonitorHelp() string {
 	return Catalog.Say("monitorHelp", nil)
 }
 
-// MonitorHelp says "…"
+// MonitorHelp says "关闭监控会停止采集并隐藏对应内容。历史记录保留。"
 // in the language of msgs.
 func (msgs Messages) MonitorHelp() string {
 	return Catalog.Format(msgs.locale, "monitorHelp", nil)
@@ -2986,13 +2986,13 @@ func (msgs Messages) RecordHistory() string {
 	return Catalog.Format(msgs.locale, "recordHistory", nil)
 }
 
-// HistoryHelp says "关闭后不再新增对应记录，已有历史和实时监控不受影响。"
+// HistoryHelp says "关闭后停止记录，实时监控和已有历史不变。"
 // in the language the app shows.
 func HistoryHelp() string {
 	return Catalog.Say("historyHelp", nil)
 }
 
-// HistoryHelp says "关闭后不再新增对应记录，已有历史和实时监控不受影响。"
+// HistoryHelp says "关闭后停止记录，实时监控和已有历史不变。"
 // in the language of msgs.
 func (msgs Messages) HistoryHelp() string {
 	return Catalog.Format(msgs.locale, "historyHelp", nil)
@@ -3202,13 +3202,13 @@ func (msgs Messages) StorageAccounts() string {
 	return Catalog.Format(msgs.locale, "storageAccounts", nil)
 }
 
-// StorageBreakdown says "主库占用（含索引）"
+// StorageBreakdown says "按占用排序"
 // in the language the app shows.
 func StorageBreakdown() string {
 	return Catalog.Say("storageBreakdown", nil)
 }
 
-// StorageBreakdown says "主库占用（含索引）"
+// StorageBreakdown says "按占用排序"
 // in the language of msgs.
 func (msgs Messages) StorageBreakdown() string {
 	return Catalog.Format(msgs.locale, "storageBreakdown", nil)
@@ -3250,37 +3250,37 @@ func (msgs Messages) AutoRollup() string {
 	return Catalog.Format(msgs.locale, "autoRollup", nil)
 }
 
-// RollupRecent says "最近 7 天保留原始精度。"
+// RollupRecent says "最近 7 天"
 // in the language the app shows.
 func RollupRecent() string {
 	return Catalog.Say("rollupRecent", nil)
 }
 
-// RollupRecent says "最近 7 天保留原始精度。"
+// RollupRecent says "最近 7 天"
 // in the language of msgs.
 func (msgs Messages) RollupRecent() string {
 	return Catalog.Format(msgs.locale, "rollupRecent", nil)
 }
 
-// RollupMedium says "第 8 至 30 天，整机每 5 分钟、各应用每小时汇总。"
+// RollupMedium says "第 8–30 天"
 // in the language the app shows.
 func RollupMedium() string {
 	return Catalog.Say("rollupMedium", nil)
 }
 
-// RollupMedium says "第 8 至 30 天，整机每 5 分钟、各应用每小时汇总。"
+// RollupMedium says "第 8–30 天"
 // in the language of msgs.
 func (msgs Messages) RollupMedium() string {
 	return Catalog.Format(msgs.locale, "rollupMedium", nil)
 }
 
-// RollupOld says "超过 30 天，整机按小时、各应用按天汇总。"
+// RollupOld says "30 天以前"
 // in the language the app shows.
 func RollupOld() string {
 	return Catalog.Say("rollupOld", nil)
 }
 
-// RollupOld says "超过 30 天，整机按小时、各应用按天汇总。"
+// RollupOld says "30 天以前"
 // in the language of msgs.
 func (msgs Messages) RollupOld() string {
 	return Catalog.Format(msgs.locale, "rollupOld", nil)
@@ -3298,13 +3298,13 @@ func (msgs Messages) RollupConfirm() string {
 	return Catalog.Format(msgs.locale, "rollupConfirm", nil)
 }
 
-// RollupWarning says "…"
+// RollupWarning says "将汇总已有和新增的系统历史，保留均值、峰值和总量。汇总后无法还原原始精度。"
 // in the language the app shows.
 func RollupWarning() string {
 	return Catalog.Say("rollupWarning", nil)
 }
 
-// RollupWarning says "…"
+// RollupWarning says "将汇总已有和新增的系统历史，保留均值、峰值和总量。汇总后无法还原原始精度。"
 // in the language of msgs.
 func (msgs Messages) RollupWarning() string {
 	return Catalog.Format(msgs.locale, "rollupWarning", nil)
@@ -4846,18 +4846,6 @@ func (msgs Messages) NavigationLabel(label string) string {
 	return Catalog.Format(msgs.locale, "navigationLabel", map[string]any{"label": label})
 }
 
-// IdleHelp says "连续 {minutes} 分钟无操作后，暂停累计应用活跃时长，恢复操作后继续计时。"
-// in the language the app shows.
-func IdleHelp(minutes string) string {
-	return Catalog.Say("idleHelp", map[string]any{"minutes": minutes})
-}
-
-// IdleHelp says "连续 {minutes} 分钟无操作后，暂停累计应用活跃时长，恢复操作后继续计时。"
-// in the language of msgs.
-func (msgs Messages) IdleHelp(minutes string) string {
-	return Catalog.Format(msgs.locale, "idleHelp", map[string]any{"minutes": minutes})
-}
-
 // ShortenRetention says "缩短数据保留期？"
 // in the language the app shows.
 func ShortenRetention() string {
@@ -6034,13 +6022,13 @@ func (msgs Messages) AcctTitle() string {
 	return Catalog.Format(msgs.locale, "acctTitle", nil)
 }
 
-// AcctHelp says "启用同步后，每 15 分钟更新一次。云端用量与本机记录分开统计。"
+// AcctHelp says "每 15 分钟同步。云端账单和本机用量分开统计。"
 // in the language the app shows.
 func AcctHelp() string {
 	return Catalog.Say("acctHelp", nil)
 }
 
-// AcctHelp says "启用同步后，每 15 分钟更新一次。云端用量与本机记录分开统计。"
+// AcctHelp says "每 15 分钟同步。云端账单和本机用量分开统计。"
 // in the language of msgs.
 func (msgs Messages) AcctHelp() string {
 	return Catalog.Format(msgs.locale, "acctHelp", nil)
@@ -6130,13 +6118,13 @@ func (msgs Messages) AcctEnvName() string {
 	return Catalog.Format(msgs.locale, "acctEnvName", nil)
 }
 
-// AcctEnvHelp says "只保存变量名。若从桌面启动后读不到变量，可改用系统钥匙串。"
+// AcctEnvHelp says "只保存变量名。"
 // in the language the app shows.
 func AcctEnvHelp() string {
 	return Catalog.Say("acctEnvHelp", nil)
 }
 
-// AcctEnvHelp says "只保存变量名。若从桌面启动后读不到变量，可改用系统钥匙串。"
+// AcctEnvHelp says "只保存变量名。"
 // in the language of msgs.
 func (msgs Messages) AcctEnvHelp() string {
 	return Catalog.Format(msgs.locale, "acctEnvHelp", nil)
@@ -6514,18 +6502,6 @@ func (msgs Messages) PlanBilled() string {
 	return Catalog.Format(msgs.locale, "planBilled", nil)
 }
 
-// AcctPrefs says "偏好设置"
-// in the language the app shows.
-func AcctPrefs() string {
-	return Catalog.Say("acctPrefs", nil)
-}
-
-// AcctPrefs says "偏好设置"
-// in the language of msgs.
-func (msgs Messages) AcctPrefs() string {
-	return Catalog.Format(msgs.locale, "acctPrefs", nil)
-}
-
 // AcctHeading says "订阅与账单"
 // in the language the app shows.
 func AcctHeading() string {
@@ -6730,25 +6706,25 @@ func (msgs Messages) AcctMissingUrl() string {
 	return Catalog.Format(msgs.locale, "acctMissingUrl", nil)
 }
 
-// AcctVaultHelp says "密钥保存在本机系统凭据库中。"
+// AcctVaultHelp says "密钥存入本机凭据库。"
 // in the language the app shows.
 func AcctVaultHelp() string {
 	return Catalog.Say("acctVaultHelp", nil)
 }
 
-// AcctVaultHelp says "密钥保存在本机系统凭据库中。"
+// AcctVaultHelp says "密钥存入本机凭据库。"
 // in the language of msgs.
 func (msgs Messages) AcctVaultHelp() string {
 	return Catalog.Format(msgs.locale, "acctVaultHelp", nil)
 }
 
-// AcctUnsynced says "默认暂停同步，保存后可随时开启。"
+// AcctUnsynced says "新账户默认关闭同步。"
 // in the language the app shows.
 func AcctUnsynced() string {
 	return Catalog.Say("acctUnsynced", nil)
 }
 
-// AcctUnsynced says "默认暂停同步，保存后可随时开启。"
+// AcctUnsynced says "新账户默认关闭同步。"
 // in the language of msgs.
 func (msgs Messages) AcctUnsynced() string {
 	return Catalog.Format(msgs.locale, "acctUnsynced", nil)
@@ -6790,13 +6766,13 @@ func (msgs Messages) AcctReplaceYes() string {
 	return Catalog.Format(msgs.locale, "acctReplaceYes", nil)
 }
 
-// AcctEmptyHint says "添加订阅或 API 账户，查看剩余额度、重置时间和消费趋势。"
+// AcctEmptyHint says "选择服务商添加账户"
 // in the language the app shows.
 func AcctEmptyHint() string {
 	return Catalog.Say("acctEmptyHint", nil)
 }
 
-// AcctEmptyHint says "添加订阅或 API 账户，查看剩余额度、重置时间和消费趋势。"
+// AcctEmptyHint says "选择服务商添加账户"
 // in the language of msgs.
 func (msgs Messages) AcctEmptyHint() string {
 	return Catalog.Format(msgs.locale, "acctEmptyHint", nil)
@@ -7090,13 +7066,13 @@ func (msgs Messages) AcctLinked() string {
 	return Catalog.Format(msgs.locale, "acctLinked", nil)
 }
 
-// AcctLinksHelp says "可多选。仅用于跳转，云端账单和工具估算分开统计。"
+// AcctLinksHelp says "可多选。关联工具不会合并账单。"
 // in the language the app shows.
 func AcctLinksHelp() string {
 	return Catalog.Say("acctLinksHelp", nil)
 }
 
-// AcctLinksHelp says "可多选。仅用于跳转，云端账单和工具估算分开统计。"
+// AcctLinksHelp says "可多选。关联工具不会合并账单。"
 // in the language of msgs.
 func (msgs Messages) AcctLinksHelp() string {
 	return Catalog.Format(msgs.locale, "acctLinksHelp", nil)
@@ -7222,13 +7198,13 @@ func (msgs Messages) ShotWindow() string {
 	return Catalog.Format(msgs.locale, "shotWindow", nil)
 }
 
-// ShotFrame says "右下角署名"
+// ShotFrame says "截图署名"
 // in the language the app shows.
 func ShotFrame() string {
 	return Catalog.Say("shotFrame", nil)
 }
 
-// ShotFrame says "右下角署名"
+// ShotFrame says "截图署名"
 // in the language of msgs.
 func (msgs Messages) ShotFrame() string {
 	return Catalog.Format(msgs.locale, "shotFrame", nil)
@@ -7342,13 +7318,13 @@ func (msgs Messages) ShotDrag() string {
 	return Catalog.Format(msgs.locale, "shotDrag", nil)
 }
 
-// ShotHelp says "…"
+// ShotHelp says "使用功能键，或一个修饰键加一个按键。"
 // in the language the app shows.
 func ShotHelp() string {
 	return Catalog.Say("shotHelp", nil)
 }
 
-// ShotHelp says "…"
+// ShotHelp says "使用功能键，或一个修饰键加一个按键。"
 // in the language of msgs.
 func (msgs Messages) ShotHelp() string {
 	return Catalog.Format(msgs.locale, "shotHelp", nil)
@@ -7388,4 +7364,1312 @@ func ShotExample() string {
 // in the language of msgs.
 func (msgs Messages) ShotExample() string {
 	return Catalog.Format(msgs.locale, "shotExample", nil)
+}
+
+// AiLimitTrend says "剩余额度趋势"
+// in the language the app shows.
+func AiLimitTrend() string {
+	return Catalog.Say("aiLimitTrend", nil)
+}
+
+// AiLimitTrend says "剩余额度趋势"
+// in the language of msgs.
+func (msgs Messages) AiLimitTrend() string {
+	return Catalog.Format(msgs.locale, "aiLimitTrend", nil)
+}
+
+// AiLimitHint says "每段取最后一次读数。断点表示额度重置或没有采样，悬停可查看采样和重置时间。"
+// in the language the app shows.
+func AiLimitHint() string {
+	return Catalog.Say("aiLimitHint", nil)
+}
+
+// AiLimitHint says "每段取最后一次读数。断点表示额度重置或没有采样，悬停可查看采样和重置时间。"
+// in the language of msgs.
+func (msgs Messages) AiLimitHint() string {
+	return Catalog.Format(msgs.locale, "aiLimitHint", nil)
+}
+
+// AiLimitTrack says "额度历史 · {name}"
+// in the language the app shows.
+func AiLimitTrack(name string) string {
+	return Catalog.Say("aiLimitTrack", map[string]any{"name": name})
+}
+
+// AiLimitTrack says "额度历史 · {name}"
+// in the language of msgs.
+func (msgs Messages) AiLimitTrack(name string) string {
+	return Catalog.Format(msgs.locale, "aiLimitTrack", map[string]any{"name": name})
+}
+
+// AiLines says "折线"
+// in the language the app shows.
+func AiLines() string {
+	return Catalog.Say("aiLines", nil)
+}
+
+// AiLines says "折线"
+// in the language of msgs.
+func (msgs Messages) AiLines() string {
+	return Catalog.Format(msgs.locale, "aiLines", nil)
+}
+
+// AiBars says "柱状"
+// in the language the app shows.
+func AiBars() string {
+	return Catalog.Say("aiBars", nil)
+}
+
+// AiBars says "柱状"
+// in the language of msgs.
+func (msgs Messages) AiBars() string {
+	return Catalog.Format(msgs.locale, "aiBars", nil)
+}
+
+// AiSplit says "输入与输出"
+// in the language the app shows.
+func AiSplit() string {
+	return Catalog.Say("aiSplit", nil)
+}
+
+// AiSplit says "输入与输出"
+// in the language of msgs.
+func (msgs Messages) AiSplit() string {
+	return Catalog.Format(msgs.locale, "aiSplit", nil)
+}
+
+// AiHour says "每小时"
+// in the language the app shows.
+func AiHour() string {
+	return Catalog.Say("aiHour", nil)
+}
+
+// AiHour says "每小时"
+// in the language of msgs.
+func (msgs Messages) AiHour() string {
+	return Catalog.Format(msgs.locale, "aiHour", nil)
+}
+
+// AiDay says "每天"
+// in the language the app shows.
+func AiDay() string {
+	return Catalog.Say("aiDay", nil)
+}
+
+// AiDay says "每天"
+// in the language of msgs.
+func (msgs Messages) AiDay() string {
+	return Catalog.Format(msgs.locale, "aiDay", nil)
+}
+
+// AiNetInput says "不含缓存读取的输入"
+// in the language the app shows.
+func AiNetInput() string {
+	return Catalog.Say("aiNetInput", nil)
+}
+
+// AiNetInput says "不含缓存读取的输入"
+// in the language of msgs.
+func (msgs Messages) AiNetInput() string {
+	return Catalog.Format(msgs.locale, "aiNetInput", nil)
+}
+
+// TrayOrder says "指标顺序"
+// in the language the app shows.
+func TrayOrder() string {
+	return Catalog.Say("trayOrder", nil)
+}
+
+// TrayOrder says "指标顺序"
+// in the language of msgs.
+func (msgs Messages) TrayOrder() string {
+	return Catalog.Format(msgs.locale, "trayOrder", nil)
+}
+
+// TrayOrderHelp says "菜单栏与速览排行共用此顺序。"
+// in the language the app shows.
+func TrayOrderHelp() string {
+	return Catalog.Say("trayOrderHelp", nil)
+}
+
+// TrayOrderHelp says "菜单栏与速览排行共用此顺序。"
+// in the language of msgs.
+func (msgs Messages) TrayOrderHelp() string {
+	return Catalog.Format(msgs.locale, "trayOrderHelp", nil)
+}
+
+// TraySort says "调整顺序"
+// in the language the app shows.
+func TraySort() string {
+	return Catalog.Say("traySort", nil)
+}
+
+// TraySort says "调整顺序"
+// in the language of msgs.
+func (msgs Messages) TraySort() string {
+	return Catalog.Format(msgs.locale, "traySort", nil)
+}
+
+// TrayEarlier says "上移 · {name}"
+// in the language the app shows.
+func TrayEarlier(name string) string {
+	return Catalog.Say("trayEarlier", map[string]any{"name": name})
+}
+
+// TrayEarlier says "上移 · {name}"
+// in the language of msgs.
+func (msgs Messages) TrayEarlier(name string) string {
+	return Catalog.Format(msgs.locale, "trayEarlier", map[string]any{"name": name})
+}
+
+// TrayLater says "下移 · {name}"
+// in the language the app shows.
+func TrayLater(name string) string {
+	return Catalog.Say("trayLater", map[string]any{"name": name})
+}
+
+// TrayLater says "下移 · {name}"
+// in the language of msgs.
+func (msgs Messages) TrayLater(name string) string {
+	return Catalog.Format(msgs.locale, "trayLater", map[string]any{"name": name})
+}
+
+// TrayRank says "默认排行"
+// in the language the app shows.
+func TrayRank() string {
+	return Catalog.Say("trayRank", nil)
+}
+
+// TrayRank says "默认排行"
+// in the language of msgs.
+func (msgs Messages) TrayRank() string {
+	return Catalog.Format(msgs.locale, "trayRank", nil)
+}
+
+// TrayRankLabel says "速览默认排行 · {name}"
+// in the language the app shows.
+func TrayRankLabel(name string) string {
+	return Catalog.Say("trayRankLabel", map[string]any{"name": name})
+}
+
+// TrayRankLabel says "速览默认排行 · {name}"
+// in the language of msgs.
+func (msgs Messages) TrayRankLabel(name string) string {
+	return Catalog.Format(msgs.locale, "trayRankLabel", map[string]any{"name": name})
+}
+
+// TrayRows says "收起时显示"
+// in the language the app shows.
+func TrayRows() string {
+	return Catalog.Say("trayRows", nil)
+}
+
+// TrayRows says "收起时显示"
+// in the language of msgs.
+func (msgs Messages) TrayRows() string {
+	return Catalog.Format(msgs.locale, "trayRows", nil)
+}
+
+// TrayRowsLabel says "速览收起时显示 · {count}"
+// in the language the app shows.
+func TrayRowsLabel(count string) string {
+	return Catalog.Say("trayRowsLabel", map[string]any{"count": count})
+}
+
+// TrayRowsLabel says "速览收起时显示 · {count}"
+// in the language of msgs.
+func (msgs Messages) TrayRowsLabel(count string) string {
+	return Catalog.Format(msgs.locale, "trayRowsLabel", map[string]any{"count": count})
+}
+
+// TrayRankPaused says "{name} 监控已关闭，速览暂按 {metric} 排序。"
+// in the language the app shows.
+func TrayRankPaused(name string, metric string) string {
+	return Catalog.Say("trayRankPaused", map[string]any{"name": name, "metric": metric})
+}
+
+// TrayRankPaused says "{name} 监控已关闭，速览暂按 {metric} 排序。"
+// in the language of msgs.
+func (msgs Messages) TrayRankPaused(name string, metric string) string {
+	return Catalog.Format(msgs.locale, "trayRankPaused", map[string]any{"name": name, "metric": metric})
+}
+
+// ProcExpand says "展开 {name} 的进程"
+// in the language the app shows.
+func ProcExpand(name string) string {
+	return Catalog.Say("procExpand", map[string]any{"name": name})
+}
+
+// ProcExpand says "展开 {name} 的进程"
+// in the language of msgs.
+func (msgs Messages) ProcExpand(name string) string {
+	return Catalog.Format(msgs.locale, "procExpand", map[string]any{"name": name})
+}
+
+// ProcCollapse says "收起 {name} 的进程"
+// in the language the app shows.
+func ProcCollapse(name string) string {
+	return Catalog.Say("procCollapse", map[string]any{"name": name})
+}
+
+// ProcCollapse says "收起 {name} 的进程"
+// in the language of msgs.
+func (msgs Messages) ProcCollapse(name string) string {
+	return Catalog.Format(msgs.locale, "procCollapse", map[string]any{"name": name})
+}
+
+// ProcParent says "父进程 PID {pid}"
+// in the language the app shows.
+func ProcParent(pid string) string {
+	return Catalog.Say("procParent", map[string]any{"pid": pid})
+}
+
+// ProcParent says "父进程 PID {pid}"
+// in the language of msgs.
+func (msgs Messages) ProcParent(pid string) string {
+	return Catalog.Format(msgs.locale, "procParent", map[string]any{"pid": pid})
+}
+
+// AnomalyTitle says "高负载"
+// in the language the app shows.
+func AnomalyTitle() string {
+	return Catalog.Say("anomalyTitle", nil)
+}
+
+// AnomalyTitle says "高负载"
+// in the language of msgs.
+func (msgs Messages) AnomalyTitle() string {
+	return Catalog.Format(msgs.locale, "anomalyTitle", nil)
+}
+
+// AnomalyEvents says "高负载记录"
+// in the language the app shows.
+func AnomalyEvents() string {
+	return Catalog.Say("anomalyEvents", nil)
+}
+
+// AnomalyEvents says "高负载记录"
+// in the language of msgs.
+func (msgs Messages) AnomalyEvents() string {
+	return Catalog.Format(msgs.locale, "anomalyEvents", nil)
+}
+
+// AnomalyRules says "CPU 或 GPU 使用率达到 90%、系统发出内存压力警告，或 Linux 内存等待比例达到 10%…"
+// in the language the app shows.
+func AnomalyRules() string {
+	return Catalog.Say("anomalyRules", nil)
+}
+
+// AnomalyRules says "CPU 或 GPU 使用率达到 90%、系统发出内存压力警告，或 Linux 内存等待比例达到 10%…"
+// in the language of msgs.
+func (msgs Messages) AnomalyRules() string {
+	return Catalog.Format(msgs.locale, "anomalyRules", nil)
+}
+
+// AnomalyNote says "按峰值时间归入所选时段。应用列显示同次采样中占用最高的应用，仅供排查。"
+// in the language the app shows.
+func AnomalyNote() string {
+	return Catalog.Say("anomalyNote", nil)
+}
+
+// AnomalyNote says "按峰值时间归入所选时段。应用列显示同次采样中占用最高的应用，仅供排查。"
+// in the language of msgs.
+func (msgs Messages) AnomalyNote() string {
+	return Catalog.Format(msgs.locale, "anomalyNote", nil)
+}
+
+// AnomalyPaused says "系统资源历史记录已关闭。"
+// in the language the app shows.
+func AnomalyPaused() string {
+	return Catalog.Say("anomalyPaused", nil)
+}
+
+// AnomalyPaused says "系统资源历史记录已关闭。"
+// in the language of msgs.
+func (msgs Messages) AnomalyPaused() string {
+	return Catalog.Format(msgs.locale, "anomalyPaused", nil)
+}
+
+// AnomalyEmpty says "所选时段内没有高负载记录"
+// in the language the app shows.
+func AnomalyEmpty() string {
+	return Catalog.Say("anomalyEmpty", nil)
+}
+
+// AnomalyEmpty says "所选时段内没有高负载记录"
+// in the language of msgs.
+func (msgs Messages) AnomalyEmpty() string {
+	return Catalog.Format(msgs.locale, "anomalyEmpty", nil)
+}
+
+// AnomalyPeakTime says "峰值时间"
+// in the language the app shows.
+func AnomalyPeakTime() string {
+	return Catalog.Say("anomalyPeakTime", nil)
+}
+
+// AnomalyPeakTime says "峰值时间"
+// in the language of msgs.
+func (msgs Messages) AnomalyPeakTime() string {
+	return Catalog.Format(msgs.locale, "anomalyPeakTime", nil)
+}
+
+// AnomalyMetric says "指标"
+// in the language the app shows.
+func AnomalyMetric() string {
+	return Catalog.Say("anomalyMetric", nil)
+}
+
+// AnomalyMetric says "指标"
+// in the language of msgs.
+func (msgs Messages) AnomalyMetric() string {
+	return Catalog.Format(msgs.locale, "anomalyMetric", nil)
+}
+
+// AnomalyTopApp says "当时占用最高"
+// in the language the app shows.
+func AnomalyTopApp() string {
+	return Catalog.Say("anomalyTopApp", nil)
+}
+
+// AnomalyTopApp says "当时占用最高"
+// in the language of msgs.
+func (msgs Messages) AnomalyTopApp() string {
+	return Catalog.Format(msgs.locale, "anomalyTopApp", nil)
+}
+
+// AnomalyDuration says "持续时间"
+// in the language the app shows.
+func AnomalyDuration() string {
+	return Catalog.Say("anomalyDuration", nil)
+}
+
+// AnomalyDuration says "持续时间"
+// in the language of msgs.
+func (msgs Messages) AnomalyDuration() string {
+	return Catalog.Format(msgs.locale, "anomalyDuration", nil)
+}
+
+// AnomalyStall says "内存等待"
+// in the language the app shows.
+func AnomalyStall() string {
+	return Catalog.Say("anomalyStall", nil)
+}
+
+// AnomalyStall says "内存等待"
+// in the language of msgs.
+func (msgs Messages) AnomalyStall() string {
+	return Catalog.Format(msgs.locale, "anomalyStall", nil)
+}
+
+// AnomalyWarning says "偏高"
+// in the language the app shows.
+func AnomalyWarning() string {
+	return Catalog.Say("anomalyWarning", nil)
+}
+
+// AnomalyWarning says "偏高"
+// in the language of msgs.
+func (msgs Messages) AnomalyWarning() string {
+	return Catalog.Format(msgs.locale, "anomalyWarning", nil)
+}
+
+// AnomalyCritical says "严重"
+// in the language the app shows.
+func AnomalyCritical() string {
+	return Catalog.Say("anomalyCritical", nil)
+}
+
+// AnomalyCritical says "严重"
+// in the language of msgs.
+func (msgs Messages) AnomalyCritical() string {
+	return Catalog.Format(msgs.locale, "anomalyCritical", nil)
+}
+
+// CompareTrend says "应用趋势对比"
+// in the language the app shows.
+func CompareTrend() string {
+	return Catalog.Say("compareTrend", nil)
+}
+
+// CompareTrend says "应用趋势对比"
+// in the language of msgs.
+func (msgs Messages) CompareTrend() string {
+	return Catalog.Format(msgs.locale, "compareTrend", nil)
+}
+
+// CompareHours says "按小时"
+// in the language the app shows.
+func CompareHours() string {
+	return Catalog.Say("compareHours", nil)
+}
+
+// CompareHours says "按小时"
+// in the language of msgs.
+func (msgs Messages) CompareHours() string {
+	return Catalog.Format(msgs.locale, "compareHours", nil)
+}
+
+// CompareDays says "按天"
+// in the language the app shows.
+func CompareDays() string {
+	return Catalog.Say("compareDays", nil)
+}
+
+// CompareDays says "按天"
+// in the language of msgs.
+func (msgs Messages) CompareDays() string {
+	return Catalog.Format(msgs.locale, "compareDays", nil)
+}
+
+// CompareNone says "所选时段没有可对比的记录。"
+// in the language the app shows.
+func CompareNone() string {
+	return Catalog.Say("compareNone", nil)
+}
+
+// CompareNone says "所选时段没有可对比的记录。"
+// in the language of msgs.
+func (msgs Messages) CompareNone() string {
+	return Catalog.Format(msgs.locale, "compareNone", nil)
+}
+
+// CompareNarrow says "匹配的应用较多，请缩小搜索范围或固定要对比的应用。"
+// in the language the app shows.
+func CompareNarrow() string {
+	return Catalog.Say("compareNarrow", nil)
+}
+
+// CompareNarrow says "匹配的应用较多，请缩小搜索范围或固定要对比的应用。"
+// in the language of msgs.
+func (msgs Messages) CompareNarrow() string {
+	return Catalog.Format(msgs.locale, "compareNarrow", nil)
+}
+
+// CompareDuration says "活跃时长"
+// in the language the app shows.
+func CompareDuration() string {
+	return Catalog.Say("compareDuration", nil)
+}
+
+// CompareDuration says "活跃时长"
+// in the language of msgs.
+func (msgs Messages) CompareDuration() string {
+	return Catalog.Format(msgs.locale, "compareDuration", nil)
+}
+
+// CompareNetwork says "网络收发总量"
+// in the language the app shows.
+func CompareNetwork() string {
+	return Catalog.Say("compareNetwork", nil)
+}
+
+// CompareNetwork says "网络收发总量"
+// in the language of msgs.
+func (msgs Messages) CompareNetwork() string {
+	return Catalog.Format(msgs.locale, "compareNetwork", nil)
+}
+
+// CompareDisk says "磁盘读写总量"
+// in the language the app shows.
+func CompareDisk() string {
+	return Catalog.Say("compareDisk", nil)
+}
+
+// CompareDisk says "磁盘读写总量"
+// in the language of msgs.
+func (msgs Messages) CompareDisk() string {
+	return Catalog.Format(msgs.locale, "compareDisk", nil)
+}
+
+// CompareMemory says "平均内存占用"
+// in the language the app shows.
+func CompareMemory() string {
+	return Catalog.Say("compareMemory", nil)
+}
+
+// CompareMemory says "平均内存占用"
+// in the language of msgs.
+func (msgs Messages) CompareMemory() string {
+	return Catalog.Format(msgs.locale, "compareMemory", nil)
+}
+
+// CompareMissing says "空白表示该时段没有记录。"
+// in the language the app shows.
+func CompareMissing() string {
+	return Catalog.Say("compareMissing", nil)
+}
+
+// CompareMissing says "空白表示该时段没有记录。"
+// in the language of msgs.
+func (msgs Messages) CompareMissing() string {
+	return Catalog.Format(msgs.locale, "compareMissing", nil)
+}
+
+// GrowthTitle says "存储趋势"
+// in the language the app shows.
+func GrowthTitle() string {
+	return Catalog.Say("growthTitle", nil)
+}
+
+// GrowthTitle says "存储趋势"
+// in the language of msgs.
+func (msgs Messages) GrowthTitle() string {
+	return Catalog.Format(msgs.locale, "growthTitle", nil)
+}
+
+// GrowthUsed says "已用空间"
+// in the language the app shows.
+func GrowthUsed() string {
+	return Catalog.Say("growthUsed", nil)
+}
+
+// GrowthUsed says "已用空间"
+// in the language of msgs.
+func (msgs Messages) GrowthUsed() string {
+	return Catalog.Format(msgs.locale, "growthUsed", nil)
+}
+
+// GrowthFile says "主库文件"
+// in the language the app shows.
+func GrowthFile() string {
+	return Catalog.Say("growthFile", nil)
+}
+
+// GrowthFile says "主库文件"
+// in the language of msgs.
+func (msgs Messages) GrowthFile() string {
+	return Catalog.Format(msgs.locale, "growthFile", nil)
+}
+
+// GrowthToday says "今日净变化"
+// in the language the app shows.
+func GrowthToday() string {
+	return Catalog.Say("growthToday", nil)
+}
+
+// GrowthToday says "今日净变化"
+// in the language of msgs.
+func (msgs Messages) GrowthToday() string {
+	return Catalog.Format(msgs.locale, "growthToday", nil)
+}
+
+// GrowthChange says "净变化"
+// in the language the app shows.
+func GrowthChange() string {
+	return Catalog.Say("growthChange", nil)
+}
+
+// GrowthChange says "净变化"
+// in the language of msgs.
+func (msgs Messages) GrowthChange() string {
+	return Catalog.Format(msgs.locale, "growthChange", nil)
+}
+
+// GrowthDetails says "分项变化"
+// in the language the app shows.
+func GrowthDetails() string {
+	return Catalog.Say("growthDetails", nil)
+}
+
+// GrowthDetails says "分项变化"
+// in the language of msgs.
+func (msgs Messages) GrowthDetails() string {
+	return Catalog.Format(msgs.locale, "growthDetails", nil)
+}
+
+// GrowthChart says "每日主库占用"
+// in the language the app shows.
+func GrowthChart() string {
+	return Catalog.Say("growthChart", nil)
+}
+
+// GrowthChart says "每日主库占用"
+// in the language of msgs.
+func (msgs Messages) GrowthChart() string {
+	return Catalog.Format(msgs.locale, "growthChart", nil)
+}
+
+// GrowthScope says "已用空间含索引，不含可复用页、日志和备份。"
+// in the language the app shows.
+func GrowthScope() string {
+	return Catalog.Say("growthScope", nil)
+}
+
+// GrowthScope says "已用空间含索引，不含可复用页、日志和备份。"
+// in the language of msgs.
+func (msgs Messages) GrowthScope() string {
+	return Catalog.Format(msgs.locale, "growthScope", nil)
+}
+
+// GrowthRollup says "变化量已计入系统汇总释放的空间。"
+// in the language the app shows.
+func GrowthRollup() string {
+	return Catalog.Say("growthRollup", nil)
+}
+
+// GrowthRollup says "变化量已计入系统汇总释放的空间。"
+// in the language of msgs.
+func (msgs Messages) GrowthRollup() string {
+	return Catalog.Format(msgs.locale, "growthRollup", nil)
+}
+
+// GrowthEstimate says "未来一年预计新增"
+// in the language the app shows.
+func GrowthEstimate() string {
+	return Catalog.Say("growthEstimate", nil)
+}
+
+// GrowthEstimate says "未来一年预计新增"
+// in the language of msgs.
+func (msgs Messages) GrowthEstimate() string {
+	return Catalog.Format(msgs.locale, "growthEstimate", nil)
+}
+
+// GrowthMethod says "按近 30 …"
+// in the language the app shows.
+func GrowthMethod() string {
+	return Catalog.Say("growthMethod", nil)
+}
+
+// GrowthMethod says "按近 30 …"
+// in the language of msgs.
+func (msgs Messages) GrowthMethod() string {
+	return Catalog.Format(msgs.locale, "growthMethod", nil)
+}
+
+// GrowthNeedData says "连续记录两周后可估算年增量。"
+// in the language the app shows.
+func GrowthNeedData() string {
+	return Catalog.Say("growthNeedData", nil)
+}
+
+// GrowthNeedData says "连续记录两周后可估算年增量。"
+// in the language of msgs.
+func (msgs Messages) GrowthNeedData() string {
+	return Catalog.Format(msgs.locale, "growthNeedData", nil)
+}
+
+// GrowthNoIncrease says "已记录的完整周内没有净增长。"
+// in the language the app shows.
+func GrowthNoIncrease() string {
+	return Catalog.Say("growthNoIncrease", nil)
+}
+
+// GrowthNoIncrease says "已记录的完整周内没有净增长。"
+// in the language of msgs.
+func (msgs Messages) GrowthNoIncrease() string {
+	return Catalog.Format(msgs.locale, "growthNoIncrease", nil)
+}
+
+// GrowthFirst says "首次记录后可查看变化。"
+// in the language the app shows.
+func GrowthFirst() string {
+	return Catalog.Say("growthFirst", nil)
+}
+
+// GrowthFirst says "首次记录后可查看变化。"
+// in the language of msgs.
+func (msgs Messages) GrowthFirst() string {
+	return Catalog.Format(msgs.locale, "growthFirst", nil)
+}
+
+// GrowthFailed says "无法记录当日存储占用"
+// in the language the app shows.
+func GrowthFailed() string {
+	return Catalog.Say("growthFailed", nil)
+}
+
+// GrowthFailed says "无法记录当日存储占用"
+// in the language of msgs.
+func (msgs Messages) GrowthFailed() string {
+	return Catalog.Format(msgs.locale, "growthFailed", nil)
+}
+
+// BackupTitle says "备份与恢复"
+// in the language the app shows.
+func BackupTitle() string {
+	return Catalog.Say("backupTitle", nil)
+}
+
+// BackupTitle says "备份与恢复"
+// in the language of msgs.
+func (msgs Messages) BackupTitle() string {
+	return Catalog.Format(msgs.locale, "backupTitle", nil)
+}
+
+// BackupHelp says "每日 7 份 · 每周 4 份"
+// in the language the app shows.
+func BackupHelp() string {
+	return Catalog.Say("backupHelp", nil)
+}
+
+// BackupHelp says "每日 7 份 · 每周 4 份"
+// in the language of msgs.
+func (msgs Messages) BackupHelp() string {
+	return Catalog.Format(msgs.locale, "backupHelp", nil)
+}
+
+// BackupNow says "立即备份"
+// in the language the app shows.
+func BackupNow() string {
+	return Catalog.Say("backupNow", nil)
+}
+
+// BackupNow says "立即备份"
+// in the language of msgs.
+func (msgs Messages) BackupNow() string {
+	return Catalog.Format(msgs.locale, "backupNow", nil)
+}
+
+// BackupDirectory says "备份位置"
+// in the language the app shows.
+func BackupDirectory() string {
+	return Catalog.Say("backupDirectory", nil)
+}
+
+// BackupDirectory says "备份位置"
+// in the language of msgs.
+func (msgs Messages) BackupDirectory() string {
+	return Catalog.Format(msgs.locale, "backupDirectory", nil)
+}
+
+// BackupChooseFolder says "更改位置"
+// in the language the app shows.
+func BackupChooseFolder() string {
+	return Catalog.Say("backupChooseFolder", nil)
+}
+
+// BackupChooseFolder says "更改位置"
+// in the language of msgs.
+func (msgs Messages) BackupChooseFolder() string {
+	return Catalog.Format(msgs.locale, "backupChooseFolder", nil)
+}
+
+// BackupOpenFolder says "打开文件夹"
+// in the language the app shows.
+func BackupOpenFolder() string {
+	return Catalog.Say("backupOpenFolder", nil)
+}
+
+// BackupOpenFolder says "打开文件夹"
+// in the language of msgs.
+func (msgs Messages) BackupOpenFolder() string {
+	return Catalog.Format(msgs.locale, "backupOpenFolder", nil)
+}
+
+// BackupDefaultFolder says "恢复默认"
+// in the language the app shows.
+func BackupDefaultFolder() string {
+	return Catalog.Say("backupDefaultFolder", nil)
+}
+
+// BackupDefaultFolder says "恢复默认"
+// in the language of msgs.
+func (msgs Messages) BackupDefaultFolder() string {
+	return Catalog.Format(msgs.locale, "backupDefaultFolder", nil)
+}
+
+// BackupFolderHelp says "包含历史和账户配置，不含密钥。"
+// in the language the app shows.
+func BackupFolderHelp() string {
+	return Catalog.Say("backupFolderHelp", nil)
+}
+
+// BackupFolderHelp says "包含历史和账户配置，不含密钥。"
+// in the language of msgs.
+func (msgs Messages) BackupFolderHelp() string {
+	return Catalog.Format(msgs.locale, "backupFolderHelp", nil)
+}
+
+// BackupSaved says "已保存 %s"
+// in the language the app shows.
+func BackupSaved() string {
+	return Catalog.Say("backupSaved", nil)
+}
+
+// BackupSaved says "已保存 %s"
+// in the language of msgs.
+func (msgs Messages) BackupSaved() string {
+	return Catalog.Format(msgs.locale, "backupSaved", nil)
+}
+
+// BackupFailed says "备份操作失败。%s"
+// in the language the app shows.
+func BackupFailed() string {
+	return Catalog.Say("backupFailed", nil)
+}
+
+// BackupFailed says "备份操作失败。%s"
+// in the language of msgs.
+func (msgs Messages) BackupFailed() string {
+	return Catalog.Format(msgs.locale, "backupFailed", nil)
+}
+
+// BackupScheduledFailed says "自动备份失败，稍后将重试。请检查备份目录和可用空间。"
+// in the language the app shows.
+func BackupScheduledFailed() string {
+	return Catalog.Say("backupScheduledFailed", nil)
+}
+
+// BackupScheduledFailed says "自动备份失败，稍后将重试。请检查备份目录和可用空间。"
+// in the language of msgs.
+func (msgs Messages) BackupScheduledFailed() string {
+	return Catalog.Format(msgs.locale, "backupScheduledFailed", nil)
+}
+
+// BackupPruneFailed says "备份失败，已保留原来的保留期和历史。"
+// in the language the app shows.
+func BackupPruneFailed() string {
+	return Catalog.Say("backupPruneFailed", nil)
+}
+
+// BackupPruneFailed says "备份失败，已保留原来的保留期和历史。"
+// in the language of msgs.
+func (msgs Messages) BackupPruneFailed() string {
+	return Catalog.Format(msgs.locale, "backupPruneFailed", nil)
+}
+
+// BackupRestoreScope says "恢复范围"
+// in the language the app shows.
+func BackupRestoreScope() string {
+	return Catalog.Say("backupRestoreScope", nil)
+}
+
+// BackupRestoreScope says "恢复范围"
+// in the language of msgs.
+func (msgs Messages) BackupRestoreScope() string {
+	return Catalog.Format(msgs.locale, "backupRestoreScope", nil)
+}
+
+// BackupPickFile says "选择备份并预览"
+// in the language the app shows.
+func BackupPickFile() string {
+	return Catalog.Say("backupPickFile", nil)
+}
+
+// BackupPickFile says "选择备份并预览"
+// in the language of msgs.
+func (msgs Messages) BackupPickFile() string {
+	return Catalog.Format(msgs.locale, "backupPickFile", nil)
+}
+
+// BackupFileType says "Shihen 数据库"
+// in the language the app shows.
+func BackupFileType() string {
+	return Catalog.Say("backupFileType", nil)
+}
+
+// BackupFileType says "Shihen 数据库"
+// in the language of msgs.
+func (msgs Messages) BackupFileType() string {
+	return Catalog.Format(msgs.locale, "backupFileType", nil)
+}
+
+// BackupConfirm says "合并备份记录？"
+// in the language the app shows.
+func BackupConfirm() string {
+	return Catalog.Say("backupConfirm", nil)
+}
+
+// BackupConfirm says "合并备份记录？"
+// in the language of msgs.
+func (msgs Messages) BackupConfirm() string {
+	return Catalog.Format(msgs.locale, "backupConfirm", nil)
+}
+
+// BackupConfirmText says "%s\n%s · %s\n共 %d 条，预计补回 %d 条，跳过 %d 条已有记录。\n\n…"
+// in the language the app shows.
+func BackupConfirmText() string {
+	return Catalog.Say("backupConfirmText", nil)
+}
+
+// BackupConfirmText says "%s\n%s · %s\n共 %d 条，预计补回 %d 条，跳过 %d 条已有记录。\n\n…"
+// in the language of msgs.
+func (msgs Messages) BackupConfirmText() string {
+	return Catalog.Format(msgs.locale, "backupConfirmText", nil)
+}
+
+// BackupRetentionNote says "…"
+// in the language the app shows.
+func BackupRetentionNote() string {
+	return Catalog.Say("backupRetentionNote", nil)
+}
+
+// BackupRetentionNote says "…"
+// in the language of msgs.
+func (msgs Messages) BackupRetentionNote() string {
+	return Catalog.Format(msgs.locale, "backupRetentionNote", nil)
+}
+
+// BackupMerge says "合并记录"
+// in the language the app shows.
+func BackupMerge() string {
+	return Catalog.Say("backupMerge", nil)
+}
+
+// BackupMerge says "合并记录"
+// in the language of msgs.
+func (msgs Messages) BackupMerge() string {
+	return Catalog.Format(msgs.locale, "backupMerge", nil)
+}
+
+// BackupRestored says "已补回 %d 条记录，跳过 %d 条已有记录。"
+// in the language the app shows.
+func BackupRestored() string {
+	return Catalog.Say("backupRestored", nil)
+}
+
+// BackupRestored says "已补回 %d 条记录，跳过 %d 条已有记录。"
+// in the language of msgs.
+func (msgs Messages) BackupRestored() string {
+	return Catalog.Format(msgs.locale, "backupRestored", nil)
+}
+
+// BackupNoRecords says "此备份中没有所选范围的记录。"
+// in the language the app shows.
+func BackupNoRecords() string {
+	return Catalog.Say("backupNoRecords", nil)
+}
+
+// BackupNoRecords says "此备份中没有所选范围的记录。"
+// in the language of msgs.
+func (msgs Messages) BackupNoRecords() string {
+	return Catalog.Format(msgs.locale, "backupNoRecords", nil)
+}
+
+// BackupAlreadyPresent says "%s 的 %d 条记录均已存在，无需恢复。"
+// in the language the app shows.
+func BackupAlreadyPresent() string {
+	return Catalog.Say("backupAlreadyPresent", nil)
+}
+
+// BackupAlreadyPresent says "%s 的 %d 条记录均已存在，无需恢复。"
+// in the language of msgs.
+func (msgs Messages) BackupAlreadyPresent() string {
+	return Catalog.Format(msgs.locale, "backupAlreadyPresent", nil)
+}
+
+// BackupBusy says "正在备份…"
+// in the language the app shows.
+func BackupBusy() string {
+	return Catalog.Say("backupBusy", nil)
+}
+
+// BackupBusy says "正在备份…"
+// in the language of msgs.
+func (msgs Messages) BackupBusy() string {
+	return Catalog.Format(msgs.locale, "backupBusy", nil)
+}
+
+// BackupChecking says "正在核对备份…"
+// in the language the app shows.
+func BackupChecking() string {
+	return Catalog.Say("backupChecking", nil)
+}
+
+// BackupChecking says "正在核对备份…"
+// in the language of msgs.
+func (msgs Messages) BackupChecking() string {
+	return Catalog.Format(msgs.locale, "backupChecking", nil)
+}
+
+// BackupRestoring says "正在合并记录…"
+// in the language the app shows.
+func BackupRestoring() string {
+	return Catalog.Say("backupRestoring", nil)
+}
+
+// BackupRestoring says "正在合并记录…"
+// in the language of msgs.
+func (msgs Messages) BackupRestoring() string {
+	return Catalog.Format(msgs.locale, "backupRestoring", nil)
+}
+
+// TrayResetOrder says "恢复默认顺序"
+// in the language the app shows.
+func TrayResetOrder() string {
+	return Catalog.Say("trayResetOrder", nil)
+}
+
+// TrayResetOrder says "恢复默认顺序"
+// in the language of msgs.
+func (msgs Messages) TrayResetOrder() string {
+	return Catalog.Format(msgs.locale, "trayResetOrder", nil)
+}
+
+// AiHalfHour says "每 30 分钟"
+// in the language the app shows.
+func AiHalfHour() string {
+	return Catalog.Say("aiHalfHour", nil)
+}
+
+// AiHalfHour says "每 30 分钟"
+// in the language of msgs.
+func (msgs Messages) AiHalfHour() string {
+	return Catalog.Format(msgs.locale, "aiHalfHour", nil)
+}
+
+// AiRollupFailed says "AI 用量汇总失败，稍后重试。"
+// in the language the app shows.
+func AiRollupFailed() string {
+	return Catalog.Say("aiRollupFailed", nil)
+}
+
+// AiRollupFailed says "AI 用量汇总失败，稍后重试。"
+// in the language of msgs.
+func (msgs Messages) AiRollupFailed() string {
+	return Catalog.Format(msgs.locale, "aiRollupFailed", nil)
+}
+
+// AiPartial says "AI 用量按半小时汇总，跨越所选时段边界的汇总未计入。"
+// in the language the app shows.
+func AiPartial() string {
+	return Catalog.Say("aiPartial", nil)
+}
+
+// AiPartial says "AI 用量按半小时汇总，跨越所选时段边界的汇总未计入。"
+// in the language of msgs.
+func (msgs Messages) AiPartial() string {
+	return Catalog.Format(msgs.locale, "aiPartial", nil)
+}
+
+// SettingsMonitors says "监控"
+// in the language the app shows.
+func SettingsMonitors() string {
+	return Catalog.Say("settingsMonitors", nil)
+}
+
+// SettingsMonitors says "监控"
+// in the language of msgs.
+func (msgs Messages) SettingsMonitors() string {
+	return Catalog.Format(msgs.locale, "settingsMonitors", nil)
+}
+
+// SettingsTools says "AI 工具"
+// in the language the app shows.
+func SettingsTools() string {
+	return Catalog.Say("settingsTools", nil)
+}
+
+// SettingsTools says "AI 工具"
+// in the language of msgs.
+func (msgs Messages) SettingsTools() string {
+	return Catalog.Format(msgs.locale, "settingsTools", nil)
+}
+
+// SettingsStorage says "存储"
+// in the language the app shows.
+func SettingsStorage() string {
+	return Catalog.Say("settingsStorage", nil)
+}
+
+// SettingsStorage says "存储"
+// in the language of msgs.
+func (msgs Messages) SettingsStorage() string {
+	return Catalog.Format(msgs.locale, "settingsStorage", nil)
+}
+
+// SettingsScreenshots says "截图"
+// in the language the app shows.
+func SettingsScreenshots() string {
+	return Catalog.Say("settingsScreenshots", nil)
+}
+
+// SettingsScreenshots says "截图"
+// in the language of msgs.
+func (msgs Messages) SettingsScreenshots() string {
+	return Catalog.Format(msgs.locale, "settingsScreenshots", nil)
+}
+
+// SettingsInterface says "界面"
+// in the language the app shows.
+func SettingsInterface() string {
+	return Catalog.Say("settingsInterface", nil)
+}
+
+// SettingsInterface says "界面"
+// in the language of msgs.
+func (msgs Messages) SettingsInterface() string {
+	return Catalog.Format(msgs.locale, "settingsInterface", nil)
+}
+
+// SettingsStartup says "启动与计时"
+// in the language the app shows.
+func SettingsStartup() string {
+	return Catalog.Say("settingsStartup", nil)
+}
+
+// SettingsStartup says "启动与计时"
+// in the language of msgs.
+func (msgs Messages) SettingsStartup() string {
+	return Catalog.Format(msgs.locale, "settingsStartup", nil)
+}
+
+// SettingsCleanup says "清理历史"
+// in the language the app shows.
+func SettingsCleanup() string {
+	return Catalog.Say("settingsCleanup", nil)
+}
+
+// SettingsCleanup says "清理历史"
+// in the language of msgs.
+func (msgs Messages) SettingsCleanup() string {
+	return Catalog.Format(msgs.locale, "settingsCleanup", nil)
+}
+
+// SettingsRetention says "保留与汇总"
+// in the language the app shows.
+func SettingsRetention() string {
+	return Catalog.Say("settingsRetention", nil)
+}
+
+// SettingsRetention says "保留与汇总"
+// in the language of msgs.
+func (msgs Messages) SettingsRetention() string {
+	return Catalog.Format(msgs.locale, "settingsRetention", nil)
+}
+
+// SettingsExport says "导出历史"
+// in the language the app shows.
+func SettingsExport() string {
+	return Catalog.Say("settingsExport", nil)
+}
+
+// SettingsExport says "导出历史"
+// in the language of msgs.
+func (msgs Messages) SettingsExport() string {
+	return Catalog.Format(msgs.locale, "settingsExport", nil)
+}
+
+// SettingsNoTools says "没有匹配的工具"
+// in the language the app shows.
+func SettingsNoTools() string {
+	return Catalog.Say("settingsNoTools", nil)
+}
+
+// SettingsNoTools says "没有匹配的工具"
+// in the language of msgs.
+func (msgs Messages) SettingsNoTools() string {
+	return Catalog.Format(msgs.locale, "settingsNoTools", nil)
+}
+
+// RollupDetail says "原始精度"
+// in the language the app shows.
+func RollupDetail() string {
+	return Catalog.Say("rollupDetail", nil)
+}
+
+// RollupDetail says "原始精度"
+// in the language of msgs.
+func (msgs Messages) RollupDetail() string {
+	return Catalog.Format(msgs.locale, "rollupDetail", nil)
+}
+
+// RollupMediumRates says "整机 5 分钟 · 应用 1 小时"
+// in the language the app shows.
+func RollupMediumRates() string {
+	return Catalog.Say("rollupMediumRates", nil)
+}
+
+// RollupMediumRates says "整机 5 分钟 · 应用 1 小时"
+// in the language of msgs.
+func (msgs Messages) RollupMediumRates() string {
+	return Catalog.Format(msgs.locale, "rollupMediumRates", nil)
+}
+
+// RollupOldRates says "整机 1 小时 · 应用 1 天"
+// in the language the app shows.
+func RollupOldRates() string {
+	return Catalog.Say("rollupOldRates", nil)
+}
+
+// RollupOldRates says "整机 1 小时 · 应用 1 天"
+// in the language of msgs.
+func (msgs Messages) RollupOldRates() string {
+	return Catalog.Format(msgs.locale, "rollupOldRates", nil)
+}
+
+// SettingsDisplay says "显示"
+// in the language the app shows.
+func SettingsDisplay() string {
+	return Catalog.Say("settingsDisplay", nil)
+}
+
+// SettingsDisplay says "显示"
+// in the language of msgs.
+func (msgs Messages) SettingsDisplay() string {
+	return Catalog.Format(msgs.locale, "settingsDisplay", nil)
+}
+
+// SettingsShortcut says "全局快捷键"
+// in the language the app shows.
+func SettingsShortcut() string {
+	return Catalog.Say("settingsShortcut", nil)
+}
+
+// SettingsShortcut says "全局快捷键"
+// in the language of msgs.
+func (msgs Messages) SettingsShortcut() string {
+	return Catalog.Format(msgs.locale, "settingsShortcut", nil)
+}
+
+// SettingsOutput says "输出"
+// in the language the app shows.
+func SettingsOutput() string {
+	return Catalog.Say("settingsOutput", nil)
+}
+
+// SettingsOutput says "输出"
+// in the language of msgs.
+func (msgs Messages) SettingsOutput() string {
+	return Catalog.Format(msgs.locale, "settingsOutput", nil)
+}
+
+// StorageJournal says "临时日志"
+// in the language the app shows.
+func StorageJournal() string {
+	return Catalog.Say("storageJournal", nil)
+}
+
+// StorageJournal says "临时日志"
+// in the language of msgs.
+func (msgs Messages) StorageJournal() string {
+	return Catalog.Format(msgs.locale, "storageJournal", nil)
+}
+
+// BackupMoveHelp says "仅更改新备份的保存位置。"
+// in the language the app shows.
+func BackupMoveHelp() string {
+	return Catalog.Say("backupMoveHelp", nil)
+}
+
+// BackupMoveHelp says "仅更改新备份的保存位置。"
+// in the language of msgs.
+func (msgs Messages) BackupMoveHelp() string {
+	return Catalog.Format(msgs.locale, "backupMoveHelp", nil)
+}
+
+// BackupDefaultName says "默认文件夹"
+// in the language the app shows.
+func BackupDefaultName() string {
+	return Catalog.Say("backupDefaultName", nil)
+}
+
+// BackupDefaultName says "默认文件夹"
+// in the language of msgs.
+func (msgs Messages) BackupDefaultName() string {
+	return Catalog.Format(msgs.locale, "backupDefaultName", nil)
+}
+
+// BackupChange says "更改…"
+// in the language the app shows.
+func BackupChange() string {
+	return Catalog.Say("backupChange", nil)
+}
+
+// BackupChange says "更改…"
+// in the language of msgs.
+func (msgs Messages) BackupChange() string {
+	return Catalog.Format(msgs.locale, "backupChange", nil)
 }

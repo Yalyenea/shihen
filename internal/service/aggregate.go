@@ -16,9 +16,11 @@ const (
 
 // Only the engine loop mutates this state. A session keeps its ID across flushes.
 type aggregate struct {
+	load loadTracker
 	domain.Snapshot
 	recording domain.HistorySettings
 	batch     domain.Batch
+	appIndex  map[appBucket]int
 	session   domain.Session
 	last      time.Time
 	cutoff    int64
@@ -82,6 +84,7 @@ func (a *aggregate) ingest(source string, ev domain.Event) {
 		p := *ev.System
 		a.Recent = append(a.Recent, p)
 		a.trimRecent(p.AtMS)
+		a.trackLoad(p)
 		cfg := a.recording
 		if cfg.SystemOff || cfg.SystemOmit&domain.SystemMetrics == domain.SystemMetrics {
 			return
@@ -97,6 +100,7 @@ func (a *aggregate) ingest(source string, ev domain.Event) {
 			a.batch.System = append(points, p)
 		}
 	case ev.AppResources != nil:
+		a.attributeLoad(*ev.AppResources)
 		a.appResources(*ev.AppResources)
 	case ev.AI != nil:
 		for _, u := range ev.AI.Usage {
@@ -234,11 +238,19 @@ func (a *aggregate) extend(at time.Time) {
 	}
 }
 
+type appBucket struct {
+	id      string
+	minute  int64
+	omitted domain.ResourceMask
+}
+
 func (a *aggregate) appResources(f domain.AppResourceFrame) {
 	if a.recording.MonitorOff&domain.ActivityMonitor != 0 {
 		return
 	}
-	a.LiveApps = slices.Clone(f.Apps)
+	// Published snapshots have their own copy, so this buffer can be reused.
+	clear(a.LiveApps[min(len(f.Apps), len(a.LiveApps)):])
+	a.LiveApps = append(a.LiveApps[:0], f.Apps...)
 	disabled := a.recording.AppsOmit & domain.AppMetrics
 	if a.recording.AppsOff || disabled == domain.AppMetrics || f.IntervalMS <= 0 || len(f.Apps) == 0 {
 		return
@@ -246,6 +258,15 @@ func (a *aggregate) appResources(f domain.AppResourceFrame) {
 	// Align to local time so an hourly bucket never crosses local midnight.
 	at := time.UnixMilli(f.AtMS)
 	minuteMS := at.Truncate(time.Minute).Add(-time.Duration(at.Minute()%a.recording.AppPeriod()) * time.Minute).UnixMilli()
+	// Commit and clear both drop the slice. Keep its index intact on a failed write.
+	if a.batch.AppResources == nil {
+		a.batch.AppResources = make([]domain.AppResourceMinute, 0, len(f.Apps))
+		if a.appIndex == nil {
+			a.appIndex = make(map[appBucket]int, len(f.Apps))
+		} else {
+			clear(a.appIndex)
+		}
+	}
 	const minPersistMem = 16 << 20
 	for _, app := range f.Apps {
 		omit := disabled | (app.Omitted & domain.AppMetrics)
@@ -273,49 +294,33 @@ func (a *aggregate) appResources(f domain.AppResourceFrame) {
 			app.MemBytes < minPersistMem {
 			continue
 		}
-		merged := false
-		for i := range a.batch.AppResources {
-			old := &a.batch.AppResources[i]
-			if old.MinuteMS == minuteMS && old.AppID == app.AppID && old.Omitted == omit {
-				old.Name = app.Name
-				old.Samples++
-				old.ObservedMS += f.IntervalMS
-				old.CPUMS += app.CPUMS
-				old.GPUMS += app.GPUMS
-				old.MemBytesSum += app.MemBytes
-				old.MemBytesMax = max(old.MemBytesMax, app.MemBytes)
-				old.DiskReadBytes += app.DiskReadBytes
-				old.DiskWriteBytes += app.DiskWriteBytes
-				old.NetRxBytes += app.NetRxBytes
-				old.NetTxBytes += app.NetTxBytes
-				merged = true
-				break
-			}
-		}
-		if !merged {
+		key := appBucket{app.AppID, minuteMS, omit}
+		i, found := a.appIndex[key]
+		if !found {
+			i = len(a.batch.AppResources)
+			a.appIndex[key] = i
 			a.batch.AppResources = append(a.batch.AppResources, domain.AppResourceMinute{
-				Omitted:        omit,
-				MinuteMS:       minuteMS,
-				AppID:          app.AppID,
-				Name:           app.Name,
-				Samples:        1,
-				ObservedMS:     f.IntervalMS,
-				CPUMS:          app.CPUMS,
-				GPUMS:          app.GPUMS,
-				MemBytesSum:    app.MemBytes,
-				MemBytesMax:    app.MemBytes,
-				DiskReadBytes:  app.DiskReadBytes,
-				DiskWriteBytes: app.DiskWriteBytes,
-				NetRxBytes:     app.NetRxBytes,
-				NetTxBytes:     app.NetTxBytes,
+				Omitted: omit, MinuteMS: minuteMS, AppID: app.AppID,
 			})
 		}
+		total := &a.batch.AppResources[i]
+		total.Name = app.Name
+		total.Samples++
+		total.ObservedMS += f.IntervalMS
+		total.CPUMS += app.CPUMS
+		total.GPUMS += app.GPUMS
+		total.MemBytesSum += app.MemBytes
+		total.MemBytesMax = max(total.MemBytesMax, app.MemBytes)
+		total.DiskReadBytes += app.DiskReadBytes
+		total.DiskWriteBytes += app.DiskWriteBytes
+		total.NetRxBytes += app.NetRxBytes
+		total.NetTxBytes += app.NetTxBytes
 	}
 }
 
 func (a *aggregate) pending() bool {
 	b := a.batch
-	return len(b.Sessions)+len(b.Keys)+len(b.System)+len(b.AppResources)+len(b.AI.Usage)+len(b.AI.Quotas)+len(b.AI.Cursors)+len(b.AI.ReplacedCodexIDs) > 0
+	return len(b.Anomalies)+len(b.Sessions)+len(b.Keys)+len(b.System)+len(b.AppResources)+len(b.AI.Usage)+len(b.AI.Quotas)+len(b.AI.Cursors)+len(b.AI.ReplacedCodexIDs) > 0
 }
 
 func (a *aggregate) clearKeyboardStatus() {

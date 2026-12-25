@@ -12,6 +12,7 @@ import (
 
 type processReading struct {
 	id, name      string
+	parent        int32
 	start         uint64
 	cpu           time.Duration
 	rss           int64
@@ -44,7 +45,7 @@ func (s *portableAppSampler) sample(now time.Time, p *domain.SystemPoint) *domai
 		s.next = make(map[int32]processReading, 256)
 	}
 	clear(s.next)
-	s.scanner.scan(s.ctx, s.off, s.next)
+	s.scanner.scan(s.ctx, s.off, s.next, s.prev)
 	frame := s.group(now, gpu)
 	s.prev, s.next = s.next, s.prev
 	s.prevAt = now
@@ -62,59 +63,50 @@ func (s *portableAppSampler) group(now time.Time, gpu map[int32]float64) *domain
 	if s.index == nil {
 		s.index = make(map[string]int)
 	}
-	list := make([]domain.AppResource, 0, len(s.index)+16)
-	clear(s.index)
+	groups := newProcessGroups(s.index, len(s.next))
 	for pid, cur := range s.next {
 		pct, hasGPU := gpu[pid]
 		if !cur.hasIO && !hasGPU && s.off&(domain.CPU|domain.Memory) == domain.CPU|domain.Memory {
 			continue
 		}
-		i, ok := s.index[cur.id]
-		if !ok {
-			i = len(list)
-			s.index[cur.id] = i
-			list = append(list, domain.AppResource{
-				AppID: cur.id, Name: cur.name, ObservedMS: intervalMS,
-				Omitted: domain.Network | domain.GPU | domain.Disk | (s.off & domain.AppMetrics),
-			})
-		}
-		app := &list[i]
-		app.Procs++
+		proc := domain.AppResource{Name: cur.name, ObservedMS: intervalMS, Omitted: domain.Network | domain.GPU | domain.Disk | (s.off & domain.AppMetrics)}
 		if s.off&domain.Memory == 0 {
-			app.IncludesRSS = true
-			app.MemBytes += cur.rss
-			app.MemPeakBytes = app.MemBytes
+			proc.IncludesRSS = true
+			proc.MemBytes = cur.rss
 		}
 		if hasGPU {
-			app.Omitted &^= domain.GPU
-			app.GPUPct += pct
-			app.GPUMS = int64(math.Round(app.GPUPct * float64(intervalMS) / 100))
+			proc.Omitted &^= domain.GPU
+			proc.GPUPct = pct
 		}
 		if cur.hasIO {
-			app.Omitted &^= domain.Disk
-			app.DiskReadTotal += int64(cur.read)
-			app.DiskWriteTotal += int64(cur.written)
+			proc.Omitted &^= domain.Disk
+			proc.DiskReadTotal += int64(cur.read)
+			proc.DiskWriteTotal += int64(cur.written)
 		}
 		// PID reuse, exec and sleep must not turn lifetime counters into spikes.
 		old, ok := s.prev[pid]
-		if !ok || intervalMS == 0 || old.start != cur.start || old.id != cur.id {
-			continue
-		}
-		if s.off&domain.CPU == 0 && cur.cpu >= old.cpu {
-			delta := cur.cpu - old.cpu
-			app.CPUMS += delta.Milliseconds()
-			app.CPUPct += 100 * float64(delta) / float64(time.Duration(intervalMS)*time.Millisecond)
-		}
-		if cur.hasIO && old.hasIO {
-			if cur.read >= old.read {
-				app.DiskReadBytes += int64(cur.read - old.read)
+		if ok && intervalMS > 0 && old.start == cur.start && old.id == cur.id {
+			if s.off&domain.CPU == 0 && cur.cpu >= old.cpu {
+				delta := cur.cpu - old.cpu
+				proc.CPUMS += delta.Milliseconds()
+				proc.CPUPct += 100 * float64(delta) / float64(time.Duration(intervalMS)*time.Millisecond)
 			}
-			if cur.written >= old.written {
-				app.DiskWriteBytes += int64(cur.written - old.written)
+			if cur.hasIO && old.hasIO {
+				if cur.read >= old.read {
+					proc.DiskReadBytes += int64(cur.read - old.read)
+				}
+				if cur.written >= old.written {
+					proc.DiskWriteBytes += int64(cur.written - old.written)
+				}
+				proc.DiskReadBPS = float64(proc.DiskReadBytes) * 1000 / float64(intervalMS)
+				proc.DiskWriteBPS = float64(proc.DiskWriteBytes) * 1000 / float64(intervalMS)
 			}
-			app.DiskReadBPS = float64(app.DiskReadBytes) * 1000 / float64(intervalMS)
-			app.DiskWriteBPS = float64(app.DiskWriteBytes) * 1000 / float64(intervalMS)
 		}
+		groups.add(cur.id, cur.name, pid, cur.parent, proc)
 	}
-	return &domain.AppResourceFrame{AtMS: now.UnixMilli(), IntervalMS: intervalMS, Apps: list}
+	for i := range groups.apps {
+		app := &groups.apps[i]
+		app.GPUMS = int64(math.Round(app.GPUPct * float64(intervalMS) / 100))
+	}
+	return &domain.AppResourceFrame{AtMS: now.UnixMilli(), IntervalMS: intervalMS, Apps: groups.apps}
 }

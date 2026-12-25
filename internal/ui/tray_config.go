@@ -23,14 +23,17 @@ const (
 
 // TrayConfig controls which metrics appear in the menu bar and how compactly they render.
 type TrayConfig struct {
-	Style      string `json:"style"`
-	HideLabels bool   `json:"hide_labels,omitempty"`
-	ShowCPU    bool   `json:"show_cpu"`
-	ShowMem    bool   `json:"show_mem"`
-	ShowGPU    bool   `json:"show_gpu"`
-	ShowNet    bool   `json:"show_net"`
-	ShowDisk   bool   `json:"show_disk"`
-	ShowAI     bool   `json:"show_ai"`
+	Style      string              `json:"style"`
+	HideLabels bool                `json:"hide_labels,omitempty"`
+	ShowCPU    bool                `json:"show_cpu"`
+	ShowMem    bool                `json:"show_mem"`
+	ShowGPU    bool                `json:"show_gpu"`
+	ShowNet    bool                `json:"show_net"`
+	ShowDisk   bool                `json:"show_disk"`
+	ShowAI     bool                `json:"show_ai"`
+	Order      trayOrder           `json:"metric_order,omitzero"`
+	RankBy     domain.ResourceMask `json:"rank_by,omitzero"`
+	Rows       int                 `json:"compact_rows,omitzero"`
 }
 
 // DefaultTrayConfig displays CPU and Memory together in the compact 2-row stacked style.
@@ -39,6 +42,8 @@ func DefaultTrayConfig() TrayConfig {
 		Style:   TrayStyleStacked,
 		ShowCPU: true,
 		ShowMem: true,
+		Rows:    5,
+		RankBy:  domain.CPU,
 	}
 }
 
@@ -48,7 +53,43 @@ func (c TrayConfig) normalized() TrayConfig {
 	default:
 		c.Style = TrayStyleStacked
 	}
+	if !c.Order.valid() {
+		c.Order = trayOrder{}
+	}
+	switch c.Rows {
+	case 3, 5, 8:
+	default:
+		c.Rows = 5
+	}
+	if c.RankBy&domain.AppMetrics == 0 || c.RankBy&(c.RankBy-1) != 0 {
+		c.RankBy = domain.CPU
+	}
 	return c
+}
+
+// A fixed array keeps tray preferences comparable and copied by value. With
+// no explicit order, keep the original pairing of percentages in two lines.
+type trayOrder [6]domain.ResourceMask
+
+func (order trayOrder) valid() bool {
+	var seen domain.ResourceMask
+	for _, kind := range order {
+		if kind == 0 || kind&(kind-1) != 0 || seen&kind != 0 {
+			return false
+		}
+		seen |= kind
+	}
+	return seen == domain.AppMetrics|domain.AIMonitor
+}
+
+func (c TrayConfig) order() trayOrder {
+	if c.Order.valid() {
+		return c.Order
+	}
+	if c.Style == TrayStyleStacked {
+		return trayOrder{domain.CPU, domain.Memory, domain.GPU, domain.AIMonitor, domain.Network, domain.Disk}
+	}
+	return trayOrder{domain.CPU, domain.Memory, domain.GPU, domain.Network, domain.Disk, domain.AIMonitor}
 }
 
 // Visible leaves the saved menu bar selection intact while a monitor is off.
@@ -155,29 +196,6 @@ func trayMemoryColor(pt *domain.SystemPoint) s.Color {
 	return s.Color{}
 }
 
-func (c TrayConfig) usageRows(pt *domain.SystemPoint) []TrayRow {
-	var rows []TrayRow
-	if c.ShowCPU {
-		v := ptCPU(pt)
-		rows = append(rows, c.percentage("CPU", v, trayLoadColor(v)))
-	}
-	if c.ShowMem {
-		v := ptMemPct(pt)
-		var color s.Color
-		if runtime.GOOS == "darwin" {
-			color = trayMemoryColor(pt)
-		} else {
-			color = trayLoadColor(v)
-		}
-		rows = append(rows, c.percentage("MEM", v, color))
-	}
-	if c.ShowGPU {
-		v := ptGPU(pt)
-		rows = append(rows, c.percentage("GPU", v, trayLoadColor(v)))
-	}
-	return rows
-}
-
 func (r TrayRow) ink() s.Color {
 	if r.color.IsSet() {
 		return r.color
@@ -204,50 +222,66 @@ func BuildTrayColumns(snap *domain.Snapshot, cfg TrayConfig) []TrayColumn {
 	if snap == nil || cfg.Style == TrayStyleIconOnly || !cfg.HasMetrics() {
 		return nil
 	}
-	if cfg.Style == TrayStyleCompact {
-		var cols []TrayColumn
-		for _, row := range compactRows(snap, cfg) {
-			cols = append(cols, TrayColumn{Top: row})
-		}
-		return cols
-	}
 	pt := latestSystem(snap)
-	scalars := cfg.usageRows(pt)
-	if cfg.ShowAI {
-		scalars = append(scalars, cfg.percentage("AI", snapAIPct(snap), s.Color{}))
+	if pt == nil {
+		pt = &domain.SystemPoint{}
 	}
-
+	stacked := cfg.Style == TrayStyleStacked
 	var cols []TrayColumn
-	for i := 0; i < len(scalars); i += 2 {
-		col := TrayColumn{Top: scalars[i]}
-		if i+1 < len(scalars) {
-			col.Bot = scalars[i+1]
+	// Paired rates always occupy a whole column. Pair adjacent percentages
+	// only, so a user's order is never rearranged to fill a gap.
+	percentage := func(row TrayRow) {
+		if n := len(cols); stacked && n > 0 && cols[n-1].Bot.Value == "" {
+			cols[n-1].Bot = row
+			return
 		}
-		cols = append(cols, col)
+		cols = append(cols, TrayColumn{Top: row})
 	}
-
-	if cfg.ShowNet {
-		var tx, rx *float64
-		if pt != nil {
-			tx, rx = pt.TxBPS, pt.RxBPS
+	for _, kind := range cfg.order() {
+		switch kind {
+		case domain.CPU:
+			if cfg.ShowCPU {
+				percentage(cfg.percentage("CPU", pt.CPUPct, trayLoadColor(pt.CPUPct)))
+			}
+		case domain.Memory:
+			if cfg.ShowMem {
+				v := ptMemPct(pt)
+				color := trayLoadColor(v)
+				if runtime.GOOS == "darwin" {
+					color = trayMemoryColor(pt)
+				}
+				percentage(cfg.percentage("MEM", v, color))
+			}
+		case domain.GPU:
+			if cfg.ShowGPU {
+				percentage(cfg.percentage("GPU", pt.GPUPct, trayLoadColor(pt.GPUPct)))
+			}
+		case domain.AIMonitor:
+			if cfg.ShowAI {
+				percentage(cfg.percentage("AI", snapAIPct(snap), s.Color{}))
+			}
+		case domain.Network:
+			if !cfg.ShowNet {
+				continue
+			}
+			rx, tx := fmtCompactRate(pt.RxBPS), fmtCompactRate(pt.TxBPS)
+			col := TrayColumn{Top: TrayRow{Value: "↓" + rx + " ↑" + tx}}
+			if stacked {
+				col = TrayColumn{Top: TrayRow{Label: "↑", Value: tx}, Bot: TrayRow{Label: "↓", Value: rx}}
+			}
+			cols = append(cols, col)
+		case domain.Disk:
+			if !cfg.ShowDisk {
+				continue
+			}
+			r, w := fmtCompactRate(pt.ReadBPS), fmtCompactRate(pt.WriteBPS)
+			col := TrayColumn{Top: TrayRow{Value: "R" + r + " W" + w}}
+			if stacked {
+				col = TrayColumn{Top: TrayRow{Label: "R", Value: r}, Bot: TrayRow{Label: "W", Value: w}}
+			}
+			cols = append(cols, col)
 		}
-		cols = append(cols, TrayColumn{
-			Top: TrayRow{Label: "↑", Value: fmtCompactRate(tx)},
-			Bot: TrayRow{Label: "↓", Value: fmtCompactRate(rx)},
-		})
 	}
-
-	if cfg.ShowDisk {
-		var r, w *float64
-		if pt != nil {
-			r, w = pt.ReadBPS, pt.WriteBPS
-		}
-		cols = append(cols, TrayColumn{
-			Top: TrayRow{Label: "R", Value: fmtCompactRate(r)},
-			Bot: TrayRow{Label: "W", Value: fmtCompactRate(w)},
-		})
-	}
-
 	return cols
 }
 
@@ -257,29 +291,12 @@ func FormatTrayTitleWithConfig(snap *domain.Snapshot, cfg TrayConfig) string {
 	if snap == nil || cfg.Style == TrayStyleIconOnly || !cfg.HasMetrics() {
 		return ""
 	}
+	cfg.Style = TrayStyleCompact
 	var parts []string
-	for _, row := range compactRows(snap, cfg) {
-		parts = append(parts, row.text())
+	for _, col := range BuildTrayColumns(snap, cfg) {
+		parts = append(parts, col.Top.text())
 	}
 	return strings.Join(parts, "  ")
-}
-
-func compactRows(snap *domain.Snapshot, cfg TrayConfig) []TrayRow {
-	pt := latestSystem(snap)
-	rows := cfg.usageRows(pt)
-	if pt == nil {
-		pt = &domain.SystemPoint{}
-	}
-	if cfg.ShowNet {
-		rows = append(rows, TrayRow{Value: "↓" + fmtCompactRate(pt.RxBPS) + " ↑" + fmtCompactRate(pt.TxBPS)})
-	}
-	if cfg.ShowDisk {
-		rows = append(rows, TrayRow{Value: "R" + fmtCompactRate(pt.ReadBPS) + " W" + fmtCompactRate(pt.WriteBPS)})
-	}
-	if cfg.ShowAI {
-		rows = append(rows, cfg.percentage("AI", snapAIPct(snap), s.Color{}))
-	}
-	return rows
 }
 
 // DesktopTrayText provides a one-line panel label and the selected readings

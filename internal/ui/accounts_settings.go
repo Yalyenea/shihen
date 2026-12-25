@@ -91,9 +91,9 @@ func accountSettings(st *appState) {
 		}, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
 				sectionHeader(locales.AcctHeading(), func() {
-					ui.Text(locales.AcctAdd()).Style(stInlineLink, s.TextColor(colAccent), s.FontWeight(s.Semibold)).Disabled(busy).OnClick(func() { edit(domain.APIAccount{}) })
+					ui.Text(locales.AcctAdd()).Style(stActionBtn, s.FontWeight(s.Semibold)).Disabled(busy).OnClick(func() { edit(domain.APIAccount{}) })
 				})
-				ui.Text(locales.AcctHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.45))
+				ui.Show(func() bool { return len(st.accountViews.Get()) > 0 }, func() { ui.Text(locales.AcctHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.45)) })
 			})
 			status()
 			ui.Dynamic(func() {

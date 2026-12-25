@@ -151,7 +151,7 @@ func main() {
 		mu.Lock()
 		fl := flyout
 		tr := tray
-		snap := lastSnap
+		snap, cfg := lastSnap, trayCfg
 		off := prefs.disabled()
 		mu.Unlock()
 		if fl != nil {
@@ -178,7 +178,7 @@ func main() {
 			Focusable:  true,
 			Shadow:     true,
 			Popover:    true,
-			Content:    ui.View(shihenui.Flyout(panelSnap, off, showMain, navigateMain, mygo.App.Quit, screenshot(&flyout))),
+			Content:    ui.View(shihenui.Flyout(panelSnap, off, cfg, showMain, navigateMain, mygo.App.Quit, screenshot(&flyout))),
 		})
 		mu.Lock()
 		flyout = panel
@@ -343,7 +343,7 @@ func main() {
 			// until the pointer leaves, without pausing the menu bar metrics.
 			b, p := tr.Bounds(), mygo.Screen.CursorScreenPoint()
 			hovered := p.X >= b.X && p.X < b.X+b.Width && p.Y >= b.Y && p.Y < b.Y+b.Height
-			tip := shihenui.TrayTooltip(appName, snap, off)
+			tip := shihenui.TrayTooltip(appName, snap, off, cfg)
 			if snap == nil {
 				// Show the selected metrics with placeholders until the first sample.
 				snap = &domain.Snapshot{}
@@ -473,7 +473,23 @@ func main() {
 			}
 		}
 		accounts := service.NewAccounts()
+		backups := new(service.Backups)
 		host := shihenui.HostActions{
+			Backups: backupHost(backups, func() *mygo.Window {
+				mu.Lock()
+				defer mu.Unlock()
+				return win
+			}, func(dir string) error {
+				mu.Lock()
+				defer mu.Unlock()
+				next := prefs
+				next.BackupDir = dir
+				if err := saveAppPrefs(prefsPath, next); err != nil {
+					return err
+				}
+				prefs = next
+				return nil
+			}),
 			Screenshot: screenshot(&win),
 			Accounts:   accounts,
 			QuickViewShortcut: func() (ui.KeyShortcut, bool) {
@@ -673,7 +689,7 @@ func main() {
 			p := prefs
 			mu.Unlock()
 
-			store, err := storage.Open(bootCtx, localDB)
+			store, err := storage.OpenWithBackups(bootCtx, localDB, p.BackupDir)
 			if err != nil {
 				if bootCtx.Err() != nil {
 					return
@@ -688,6 +704,7 @@ func main() {
 
 			engine := service.New(store, sources)
 			engine.AttachAccounts(accounts, store)
+			engine.AttachBackups(backups, store)
 			// Apply persisted idle & retention settings before Start so initial prune honors user config.
 			engine.SetHistory(p.HistorySettings)
 			engine.SetKeyboard(p.KeyboardEnabled)
@@ -836,6 +853,7 @@ func guidePermission(ctx context.Context, kind string) {
 }
 
 type appPrefs struct {
+	BackupDir       string                   `json:"backup_dir,omitempty"`
 	Screenshot      shihenui.ScreenshotPrefs `json:"screenshot,omitzero"`
 	QuickViewKey    string                   `json:"quick_view_key,omitempty"`
 	HistorySettings domain.HistorySettings   `json:"history,omitzero"`

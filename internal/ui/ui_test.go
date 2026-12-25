@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -15,6 +16,7 @@ import (
 )
 
 type fakeDashboard struct {
+	domain.AppTrendReader
 	mu            sync.Mutex
 	initial       *domain.Snapshot
 	selected      domain.Range
@@ -495,14 +497,29 @@ func TestSettingsAndHostActions(t *testing.T) {
 	} else if len(requests) != 0 {
 		t.Fatalf("unexpected permission requests on %s: %v", runtime.GOOS, requests)
 	}
+	tab := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(label, err)
+		}
+	}
+	if tt.HasText("导出时段") {
+		t.Fatal("storage controls in monitoring tab")
+	}
+	tab("存储")
+	if tt.HasText("导出时段") || tt.HasText("清空数据") {
+		t.Fatal("storage actions must start collapsed")
+	}
+	tab("导出历史")
 	if !tt.HasText("导出时段") {
 		t.Fatal("missing export range")
 	}
 
-	// Verify DBStats loaded asynchronously on Settings mount.
+	// Verify DBStats loaded asynchronously on Storage mount.
 	waitForText(t, tt, "2.0 MB")
 
 	// Status bar customization + General controls.
+	tab("菜单栏")
 	if err := tt.Click("状态栏样式:单行极简"); err != nil {
 		t.Fatalf("click compact tray style: %v", err)
 	}
@@ -518,6 +535,7 @@ func TestSettingsAndHostActions(t *testing.T) {
 	if !tt.HasText("50%") || tt.HasText("MEM") || !tt.HasText("↓") {
 		t.Fatalf("stacked value-only preview lost after style change: %v", tt.Texts())
 	}
+	tab("通用")
 	if err := tt.Click("外观:深色"); err != nil || gotTheme != ThemeModeDark {
 		t.Fatalf("set dark theme: err=%v got=%q", err, gotTheme)
 	}
@@ -533,10 +551,8 @@ func TestSettingsAndHostActions(t *testing.T) {
 	if err := tt.Click("空闲判定:10 分钟"); err != nil || dash.idleMinutes != 10 {
 		t.Fatalf("set idle minutes: err=%v got=%d", err, dash.idleMinutes)
 	}
-	if !tt.HasText("连续 10 分钟") {
-		t.Fatalf("idle explanation did not update: %v", tt.Texts())
-	}
-	tt.Scroll(ui.Point{X: 600, Y: 850}, 0, 180)
+	tab("存储")
+	tab("保留与汇总")
 	if err := tt.Click("数据保留:90 天"); err != nil {
 		t.Fatal(err)
 	}
@@ -555,6 +571,7 @@ func TestSettingsAndHostActions(t *testing.T) {
 		t.Fatalf("set retention days: err=%v got=%d", err, dash.retentionDays)
 	}
 
+	tab("监控")
 	if runtime.GOOS == "darwin" {
 		if tt.HasText("窗口标题") || tt.HasText("辅助功能") || gotPerm != "" {
 			t.Fatalf("unexpected permission state: %v, %q", tt.Texts(), gotPerm)
@@ -564,10 +581,11 @@ func TestSettingsAndHostActions(t *testing.T) {
 	if err := tt.Click("前往授权:input_monitoring"); err != nil || gotPerm != PermInputMonitoring {
 		t.Fatalf("open permission settings: err=%v got=%q", err, gotPerm)
 	}
-	tt.Scroll(ui.Point{X: 600, Y: 850}, 0, 180)
+	tab("存储")
 	if err := tt.Click("打开所在文件夹"); err != nil || !gotReveal {
 		t.Fatalf("reveal db in finder: err=%v got=%v", err, gotReveal)
 	}
+	tab("导出历史")
 	if err := tt.Click("导出 JSON"); err != nil {
 		t.Fatalf("export json: %v", err)
 	}
@@ -576,6 +594,11 @@ func TestSettingsAndHostActions(t *testing.T) {
 		t.Fatalf("expected json export, got %q", gotExportFmt)
 	}
 
+	// Opening a second action hides the previous one.
+	tab("清理历史")
+	if tt.HasText("导出时段") {
+		t.Fatal("export still expanded")
+	}
 	// Clear data with confirmation AlertDialog.
 	if err := tt.Click("清空数据"); err != nil {
 		t.Fatalf("open clear confirmation dialog: %v", err)
@@ -628,7 +651,7 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 	sig := ui.NewSignalFunc[*domain.Snapshot](snap, nil)
 	opened, quit := false, false
 	var navigated []Destination
-	tt := ui.NewTester(Flyout(sig, 0, func() { opened = true }, func(p Destination) { navigated = append(navigated, p) }, func() { quit = true }, nil), 348, 580)
+	tt := ui.NewTester(Flyout(sig, 0, DefaultTrayConfig(), func() { opened = true }, func(p Destination) { navigated = append(navigated, p) }, func() { quit = true }, nil), 348, 580)
 	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
@@ -655,7 +678,7 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 		t.Fatalf("expected live metrics and range badge in flyout, got %v", tt.Texts())
 	}
 	for _, detail := range []string{"2.1 / 10 核", "12.0 / 24 GB", "显存 450 MB"} {
-		if !tt.HasText(detail) || !strings.Contains(TrayTooltip("Shihen", snap, 0), detail) {
+		if !tt.HasText(detail) || !strings.Contains(TrayTooltip("Shihen", snap, 0, DefaultTrayConfig()), detail) {
 			t.Errorf("missing tray detail %q in flyout or tooltip", detail)
 		}
 	}
@@ -738,12 +761,12 @@ func TestFlyoutLiveRanking(t *testing.T) {
 		{Name: "Compiler", CPUPct: 208.2},
 		{Name: "Worker", CPUPct: 12},
 	}}
-	top := trayMetrics(0)[0].top(snap.LiveApps, 1)
+	top := DefaultTrayConfig().trayMetrics(0)[0].top(snap.LiveApps, 1)
 	if len(top) != 1 || top[0].Name != "Compiler" || snap.LiveApps[0].Name != "Idle" {
 		t.Fatalf("unexpected ranking or mutated snapshot: %v", top)
 	}
 	sig := ui.NewSignalFunc[*domain.Snapshot](nil, nil)
-	tt := ui.NewTester(Flyout(sig, 0, nil, nil, nil, nil), 348, 580)
+	tt := ui.NewTester(Flyout(sig, 0, DefaultTrayConfig(), nil, nil, nil, nil), 348, 580)
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
@@ -796,26 +819,33 @@ func TestLocaleSwitchPreservesSettings(t *testing.T) {
 		}
 	}
 	click("设置")
+	click("菜单栏")
 	click("状态栏样式:仅图标")
+	click("通用")
 	click("语言:English")
 	if chosen != "en" {
 		t.Fatalf("locale = %q", chosen)
 	}
 	tt.SetLocale(chosen)
-	if !tt.HasText("5 minutes without input") || !tt.HasText("Language") || !tt.HasText("Collection & permissions") || tt.HasText("Metrics") {
+	if !tt.HasText("Idle after") || !tt.HasText("Language") || tt.HasText("Metrics") {
 		t.Fatalf("settings or icon-only choice lost after language change: %v", tt.Texts())
 	}
 	tt.Resize(560, 1100)
+	click("Menu bar")
+	if tt.HasText("Metrics") {
+		t.Fatal("icon only preference lost")
+	}
 	click("Menu bar style: Two lines")
 	if !tt.HasText("Metrics") {
 		t.Fatal(tt.Texts())
 	}
+	click("General")
 	click("Language: 简体中文")
 	if chosen != "zh-Hans" {
 		t.Fatalf("locale = %q", chosen)
 	}
 	tt.SetLocale(chosen)
-	if !tt.HasText("连续 5 分钟") || !tt.HasText("显示指标") || !tt.HasText("数据与存储") {
+	if !tt.HasText("空闲判定") || !tt.HasText("菜单栏") || !tt.HasText("存储") {
 		t.Fatal(tt.Texts())
 	}
 	click("语言:跟随系统")
@@ -898,6 +928,7 @@ func TestMonitorSwitches(t *testing.T) {
 		}
 	}
 	click("设置")
+	click("监控")
 	if tt.Checked("监控 · 键盘统计") {
 		t.Fatal("a stale snapshot overrode the keyboard preference")
 	}
@@ -940,10 +971,13 @@ func TestHistoryControls(t *testing.T) {
 		}
 	}
 	click("设置")
+	click("监控")
 	click("系统刷新 · 10 秒")
 	if config.Refresh.Seconds() != 10 {
 		t.Fatal(config)
 	}
+	click("存储")
+	click("保留与汇总")
 	click("自动汇总系统历史")
 	click("取消")
 	if config.AutoRollup {
@@ -954,6 +988,7 @@ func TestHistoryControls(t *testing.T) {
 	if !config.AutoRollup {
 		t.Fatal("not enabled")
 	}
+	click("监控")
 	click("应用使用时长与切换")
 	click("系统资源历史 · CPU")
 	click("各应用资源占用历史 · 磁盘")
@@ -993,6 +1028,7 @@ func TestNetworkMonitorControlsSurfaces(t *testing.T) {
 	click("系统")
 	click("网络")
 	click("设置")
+	click("监控")
 	var omitted domain.ResourceMask
 	if runtime.GOOS == "darwin" {
 		click("各应用资源占用历史 · 网络")
@@ -1001,8 +1037,12 @@ func TestNetworkMonitorControlsSurfaces(t *testing.T) {
 		t.Fatal("unsupported network history option visible")
 	}
 	click("监控 · 网络")
-	if config.MonitorOff != domain.Network || tt.HasText("状态栏指标:网络") || tt.HasText("系统资源历史 · 网络") {
+	if config.MonitorOff != domain.Network || tt.HasText("系统资源历史 · 网络") {
 		t.Fatal(config, tt.Texts())
+	}
+	click("菜单栏")
+	if tt.HasText("状态栏指标:网络") {
+		t.Fatal("network option still visible")
 	}
 	click("系统")
 	if tt.HasText("网络") || !tt.HasText("CPU 曲线") || !tt.HasText("磁盘 I/O 曲线") {
@@ -1013,7 +1053,9 @@ func TestNetworkMonitorControlsSurfaces(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 	click("设置")
+	click("监控")
 	click("监控 · 网络")
+	click("菜单栏")
 	if config.MonitorOff != 0 || config.AppsOmit != omitted || !tt.HasText("状态栏指标:网络") {
 		t.Fatal(config)
 	}
@@ -1021,7 +1063,7 @@ func TestNetworkMonitorControlsSurfaces(t *testing.T) {
 	if got := cfg.Visible(domain.Network); got.ShowNet || !got.ShowDisk {
 		t.Fatal(got)
 	}
-	panel := ui.NewTester(Flyout(ui.NewSignalFunc(snap, nil), domain.Network|domain.Power, nil, nil, nil, nil), 348, 580)
+	panel := ui.NewTester(Flyout(ui.NewSignalFunc(snap, nil), domain.Network|domain.Power, DefaultTrayConfig(), nil, nil, nil, nil), 348, 580)
 	t.Cleanup(panel.Close)
 	panel.SetLocale("zh-Hans")
 	panel.Frame()
@@ -1042,7 +1084,7 @@ func TestTrayQuotaRings(t *testing.T) {
 	add("agy", "gemini-5h", 100)
 	add("agy", "gemini-weekly", 63)
 	sig := ui.NewSignalFunc[*domain.Snapshot](snap, nil)
-	tt := ui.NewTester(Flyout(sig, 0, func() {}, nil, func() {}, nil), 348, 580)
+	tt := ui.NewTester(Flyout(sig, 0, DefaultTrayConfig(), func() {}, nil, func() {}, nil), 348, 580)
 	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
@@ -1095,6 +1137,9 @@ func TestQuickViewShortcut(t *testing.T) {
 	tt.SetLocale("zh-Hans")
 	waitForText(t, tt, "Terminal")
 	if err := tt.Click("设置"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("菜单栏"); err != nil {
 		t.Fatal(err)
 	}
 	record := func(mods ui.Modifiers, k ui.Key) {
@@ -1192,7 +1237,7 @@ func TestSeparatePageRanges(t *testing.T) {
 	want(domain.Days30)
 	click("键盘")
 	want(domain.Last24Hours)
-	click("设置", "时间范围", "今天", toggle, "应用")
+	click("设置", "存储", "导出历史", "时间范围", "今天", "通用", toggle, "应用")
 	if saved {
 		t.Fatal("switch not disabled")
 	}
@@ -1201,5 +1246,51 @@ func TestSeparatePageRanges(t *testing.T) {
 	want(domain.Today)
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Fatal(u)
+	}
+}
+
+func TestSettingsNavigationInNarrowSidebar(t *testing.T) {
+	d := newFakeDashboard()
+	d.initial = sampleSnapshot(time.Now().UnixMilli())
+	var tools []string
+	for i := range 24 {
+		tools = append(tools, fmt.Sprintf("tool-%02d", i))
+	}
+	host := HostActions{SidebarOpen: true, SetHistory: func(domain.HistorySettings) {}, SetAI: func(domain.AISettings) {}, AIAgents: tools, Accounts: make(settingsManager, 1), Screenshot: &ScreenshotHost{Preferences: func() ScreenshotPrefs { return ScreenshotPrefs{} }, SetPreferences: func(ScreenshotPrefs) {}}}
+	tt := ui.NewTester(RootWithHost(d, host), 560, 540)
+	defer tt.Close()
+	tt.SetLocale("en")
+	waitForText(t, tt, "Terminal")
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(label, err)
+		}
+	}
+	click("Settings")
+	click("AI tools")
+	bar, ok := tt.Find("AI tools")
+	if !ok {
+		t.Fatal("missing AI tools tab")
+	}
+	tt.Scroll(ui.Point{X: 340, Y: 400}, 0, 1100)
+	tt.Frame()
+	if next, found := tt.Find("AI tools"); !found || next != bar {
+		t.Fatal("tab moved while scrolling", bar, next)
+	}
+	click("Track tool-23 usage")
+	click("General")
+	click("Appearance: Dark")
+	click("Monitors")
+	click("Menu bar")
+	click("Storage")
+	click("Capture")
+	click("Accounts")
+	click("AI tools")
+	if r, ok := tt.Find("Search local tools"); !ok || r.Y < bar.Y+bar.H || r.Y > 180 {
+		t.Fatal("search not at top", r)
+	}
+	if reads := tt.Untracked(); len(reads) != 0 {
+		t.Fatal(reads)
 	}
 }

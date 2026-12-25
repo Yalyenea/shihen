@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
+	"shihen/internal/domain"
 	"shihen/internal/locales"
 
 	s "github.com/egoist/mygo/style"
@@ -14,16 +16,28 @@ type comparedApp struct{ id, name string }
 
 // Foreground applications and process samplers can use different IDs.
 func (p comparedApp) matches(name, id string) bool {
-	return (id != "" && id == p.id) || strings.EqualFold(name, p.name)
+	if id != "" && id == p.id {
+		return true
+	}
+	if !strings.EqualFold(name, p.name) {
+		return false
+	}
+	// Keep distinct executables apart, even when their names coincide.
+	return id == "" || p.id == "" || resourceID(id) != resourceID(p.id)
+}
+
+func resourceID(id string) bool {
+	return strings.HasPrefix(id, "app:") || strings.HasPrefix(id, "proc:") || strings.HasPrefix(id, "exe:")
 }
 
 type appFilter struct {
 	query  *ui.Signal[string]
 	pinned *ui.Signal[[]comparedApp]
+	colors map[string]int
 }
 
 func newAppFilter() appFilter {
-	return appFilter{ui.NewSignal(""), ui.NewSignalFunc[[]comparedApp](nil, slices.Equal)}
+	return appFilter{ui.NewSignal(""), ui.NewSignalFunc[[]comparedApp](nil, slices.Equal), make(map[string]int)}
 }
 
 type appMatch struct {
@@ -80,7 +94,7 @@ func (f appFilter) name(label, detail, name, id string) {
 		s.Hover(s.TextColor(colAccent))).Tooltip(detail + "\n" + locales.CompareHint()).OnClick(func() { f.toggle(app) })
 }
 
-func (st *appState) comparison() {
+func (st *appState) comparison(metric domain.ResourceMask) {
 	f := st.appFilter
 	ui.Dynamic(func() {
 		pins := f.pinned.Get()
@@ -90,7 +104,20 @@ func (st *appState) comparison() {
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.Comparing()).Style(stMuted)
 			for _, p := range pins {
-				ui.Text(p.name+"  ×").Label(locales.RemoveCompare(p.name)).Style(stRangeTab, stRangeTabActive, s.MaxWidth(220), s.SingleLine(true)).Tooltip(p.id).OnClick(func() { f.toggle(p) })
+				label := p.name
+				number, total := 1, 0
+				for _, other := range pins {
+					if p.name == other.name {
+						total++
+						if other.id < p.id {
+							number++
+						}
+					}
+				}
+				if total > 1 {
+					label += fmt.Sprintf(" (%d)", number)
+				}
+				ui.Text(label+"  ×").Label(locales.RemoveCompare(label)).Style(stRangeTab, stRangeTabActive, s.MaxWidth(220), s.SingleLine(true)).Tooltip(label).OnClick(func() { f.toggle(p) })
 			}
 			ui.Text(locales.ClearCompare()).Style(stInlineLink).OnClick(func() {
 				f.pinned.Set(nil)
@@ -98,4 +125,5 @@ func (st *appState) comparison() {
 			})
 		})
 	})
+	st.appTrendPanel(metric)
 }

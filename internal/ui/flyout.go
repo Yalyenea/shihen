@@ -44,7 +44,8 @@ var stFlyoutRow = s.Of(
 )
 
 // Flyout returns the borderless native view for the menu bar popover panel.
-func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMain func(), onNavigate func(Destination), onQuit func(), screenshots *ScreenshotHost) func() {
+func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, onOpenMain func(), onNavigate func(Destination), onQuit func(), screenshots *ScreenshotHost) func() {
+	cfg = cfg.normalized()
 	jump := func(target Destination) {
 		if onNavigate != nil {
 			onNavigate(target)
@@ -71,7 +72,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12, 14, 10, 14), s.Gap(8)).Children(func() {
 			ui.Dynamic(func() {
 				if msg := writeWarning(snap.Get()); msg != "" {
-					ui.Text(msg).Style(stMuted, s.TextColor(colRose), s.Width(s.Fill)).OnClick(func() { jump(Destination{Page: PageSettings}) })
+					ui.Text(msg).Style(stMuted, s.TextColor(colRose), s.Width(s.Fill)).OnClick(func() { jump(Destination{Page: PageSettings, SettingsTab: settingsStorage}) })
 				}
 			})
 			if n := bits.OnesCount16(uint16((domain.CPU | domain.Memory | domain.GPU) &^ off)); n > 0 {
@@ -86,14 +87,18 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 							livePlot{height: s.Height(24), fixedMax: 100}.draw(snap, locales.TrendLabel(label), liveSeries{color, get})
 						})
 					}
-					if off&domain.CPU == 0 {
-						metric(domain.CPU, "CPU", colAccent, ptCPU)
-					}
-					if off&domain.Memory == 0 {
-						metric(domain.Memory, locales.Memory(), colTeal, ptMemPct)
-					}
-					if off&domain.GPU == 0 {
-						metric(domain.GPU, "GPU", colCyan, ptGPU)
+					for _, kind := range cfg.order() {
+						if off&kind != 0 {
+							continue
+						}
+						switch kind {
+						case domain.CPU:
+							metric(kind, "CPU", colAccent, ptCPU)
+						case domain.Memory:
+							metric(kind, locales.Memory(), colTeal, ptMemPct)
+						case domain.GPU:
+							metric(kind, "GPU", colCyan, ptGPU)
+						}
 					}
 				})
 			}
@@ -118,11 +123,16 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 							}
 						})
 					}
-					if off&domain.Network == 0 {
-						rateRow(domain.Network, locales.Network(), "↓", "↑", func(p *domain.SystemPoint) (*float64, *float64) { return p.RxBPS, p.TxBPS })
-					}
-					if off&domain.Disk == 0 {
-						rateRow(domain.Disk, locales.Disk(), locales.ReadShort(), locales.WriteShort(), func(p *domain.SystemPoint) (*float64, *float64) { return p.ReadBPS, p.WriteBPS })
+					for _, kind := range cfg.order() {
+						if off&kind != 0 {
+							continue
+						}
+						switch kind {
+						case domain.Network:
+							rateRow(kind, locales.Network(), "↓", "↑", func(p *domain.SystemPoint) (*float64, *float64) { return p.RxBPS, p.TxBPS })
+						case domain.Disk:
+							rateRow(kind, locales.Disk(), locales.ReadShort(), locales.WriteShort(), func(p *domain.SystemPoint) (*float64, *float64) { return p.ReadBPS, p.WriteBPS })
+						}
 					}
 				})
 			}
@@ -142,8 +152,8 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 					})
 				})
 			}
-			if metrics := trayMetrics(off); len(metrics) > 0 {
-				flyoutApps(snap, metrics, jump)
+			if metrics := cfg.trayMetrics(off); len(metrics) > 0 {
+				flyoutApps(snap, metrics, cfg, jump)
 			}
 			if off&domain.ActivityMonitor == 0 {
 				ui.Dynamic(func() {
@@ -246,8 +256,8 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 	}
 }
 
-func flyoutApps(snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, jump func(Destination)) {
-	sortBy := ui.NewSignal(0)
+func flyoutApps(snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, cfg TrayConfig, jump func(Destination)) {
+	sortBy := ui.NewSignal(cfg.rankIndex(metrics))
 	expanded := ui.NewSignal(false)
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2)).Children(func() {
 		ui.Row().Style(stInlineLink, s.Padding(4, 5), s.Align(s.Center), s.Gap(3)).Label(locales.QuickUsage()).OnClick(func() {
@@ -270,13 +280,13 @@ func flyoutApps(snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, jum
 			searchField(filter.query, locales.FilterApps(), locales.FilterApps()).Style(s.Width(s.Fill))
 		}
 		ui.DynamicOn(sortBy.Get, func(i int) {
-			flyoutRanking(snap, metrics[i], open, filter, jump)
+			flyoutRanking(snap, metrics[i], cfg.Rows, open, filter, jump)
 		})
 	})
 }
 
-func flyoutRanking(snap *ui.Signal[*domain.Snapshot], m resourceMetric, expanded bool, filter appFilter, jump func(Destination)) {
-	const compactRows, expandedRows = 5, 10
+func flyoutRanking(snap *ui.Signal[*domain.Snapshot], m resourceMetric, compactRows int, expanded bool, filter appFilter, jump func(Destination)) {
+	const expandedRows = 10
 	frame, hover := hoverFrame(snap.Get)
 	apps := ui.NewMemoFunc(func() []domain.AppResource {
 		cur := frame.Get()
@@ -300,7 +310,7 @@ func flyoutRanking(snap *ui.Signal[*domain.Snapshot], m resourceMetric, expanded
 	// anchored. Search results can take less space, and the screen bounds it.
 	height := func() float32 {
 		if !expanded {
-			return compactRows * flyoutRowHeight
+			return float32(compactRows * flyoutRowHeight)
 		}
 		if filter.current().active() {
 			return float32(max(2, min(expandedRows, len(apps.Get()))) * flyoutRowHeight)

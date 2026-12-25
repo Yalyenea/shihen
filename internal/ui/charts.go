@@ -127,6 +127,7 @@ func (plot livePlot) draw(snap *ui.Signal[*domain.Snapshot], label string, serie
 }
 
 type barDatum struct {
+	Break   bool
 	Label   string
 	Value   float64
 	HasData bool

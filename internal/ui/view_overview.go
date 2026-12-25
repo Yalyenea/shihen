@@ -14,7 +14,9 @@ import (
 
 func viewOverview(st *appState, off domain.ResourceMask) {
 	if (domain.SystemMetrics|domain.ActivityMonitor|domain.AIMonitor|domain.KeyboardMonitor)&^off == 0 {
-		ui.Box().Style(s.Width(s.Fill), s.MinHeight(300), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(locales.NoMonitors()).Style(stActionBtn).OnClick(func() { st.page.Set(PageSettings) }) })
+		ui.Box().Style(s.Width(s.Fill), s.MinHeight(300), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Text(locales.NoMonitors()).Style(stActionBtn).OnClick(func() { st.openSettings(settingsMonitor) })
+		})
 		return
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(24)).Children(func() {
@@ -43,7 +45,7 @@ func viewOverview(st *appState, off domain.ResourceMask) {
 				s.Cursor(s.CursorPointer),
 				s.Hover(s.Background(colHover)),
 			).Label(locales.OverviewAlert()).OnClick(func() {
-				st.page.Set(PageSettings)
+				st.openHealthSettings(issue)
 			}).Children(func() {
 				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(3.5), s.Background(dotCol), s.NoShrink(true))
 				ui.Text(msg).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(textCol), s.SingleLine(true), s.Grow(1))

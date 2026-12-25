@@ -74,7 +74,7 @@ func TestAccountsPage(t *testing.T) {
 func TestAccountsEmptyState(t *testing.T) {
 	d := newFakeDashboard()
 	d.initial = sampleSnapshot(time.Now().UnixMilli())
-	tt := ui.NewTester(Root(d), 960, 700)
+	tt := ui.NewTester(RootWithHost(d, HostActions{Accounts: make(settingsManager, 1)}), 960, 700)
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")
 	waitForText(t, tt, "Terminal")
@@ -89,7 +89,7 @@ func TestAccountsEmptyState(t *testing.T) {
 	if err := tt.Click("管理账户"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("常规") {
+	if !tt.HasText("添加账户") {
 		t.Fatal(tt.Texts())
 	}
 }

@@ -139,7 +139,7 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 
 	ui.Watch(func() bool { return pageEnabled(st.page.Get(), st.disabled()) }, func(enabled, _ bool) {
 		if !enabled {
-			st.page.Set(PageSettings)
+			st.openSettings(settingsMonitor)
 		}
 	})
 
@@ -240,7 +240,7 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 					s.Cursor(s.CursorPointer),
 					s.Hover(s.Background(colHover)),
 				).Label(locales.HealthAlert()).Tooltip(tip).OnClick(func() {
-					st.page.Set(PageSettings)
+					st.openHealthSettings(issue)
 				}).Children(func() {
 					ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(dotCol))
 				})
@@ -297,6 +297,10 @@ func renderMainCanvas(st *appState) {
 	size := ui.Current().Size()
 	ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
 		ui.DynamicOn(st.page.Get, func(p string) {
+			if p == PageSettings {
+				viewSettings(st)
+				return
+			}
 			scroll := ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.Height(s.Fill))
 			st.scroll = scroll
 			if st.shoot != nil {
@@ -325,8 +329,6 @@ func renderMainCanvas(st *appState) {
 						viewKeys(st)
 					case PageAI:
 						viewAI(st)
-					case PageSettings:
-						viewSettings(st)
 					default:
 						ui.DynamicOn(st.disabled, func(off domain.ResourceMask) { viewOverview(st, off) })
 					}

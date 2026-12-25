@@ -12,13 +12,15 @@ import (
 )
 
 type testStore struct {
-	writes  []domain.Batch
-	prunes  []int64
-	rollups atomic.Int32
-	clears  []string
-	exports []string
-	closed  int
-	fail    error
+	domain.AppTrendReader
+	writes    []domain.Batch
+	prunes    []int64
+	rollups   atomic.Int32
+	aiRollups atomic.Int32
+	clears    []string
+	exports   []string
+	closed    int
+	fail      error
 }
 
 func (s *testStore) LoadCursors(_ context.Context, source string) ([]domain.Cursor, error) {
@@ -29,9 +31,14 @@ func (s *testStore) Prune(_ context.Context, beforeMS int64) error {
 	s.prunes = append(s.prunes, beforeMS)
 	return nil
 }
+func (s *testStore) RollupAI(context.Context, time.Time) error {
+	s.aiRollups.Add(1)
+	return nil
+}
 func (s *testStore) RollupSystem(context.Context, time.Time) (bool, error) {
 	return s.rollups.Add(1) == 1, nil
 }
+func (s *testStore) RecordStorageDay(context.Context, time.Time) error { return nil }
 func (s *testStore) Stats(_ context.Context) (domain.DBStats, error) {
 	return domain.DBStats{Path: "/tmp/test.db", SizeBytes: 4096, AppRows: int64(len(s.writes))}, nil
 }
@@ -672,6 +679,25 @@ func TestRollupScheduleWithoutRetention(t *testing.T) {
 		time.Sleep(3 * time.Second)
 		if latest(t, e).RollingUp || db.rollups.Load() != 2 || len(db.prunes) > 0 {
 			t.Fatal(db.rollups.Load(), db.prunes)
+		}
+	})
+}
+
+func TestAIUsageRollupSchedule(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := new(testStore)
+		e := New(db, nil)
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer e.Shutdown(t.Context())
+		time.Sleep(2 * time.Second)
+		if db.aiRollups.Load() != 1 || db.rollups.Load() != 0 {
+			t.Fatal("independent AI rollup did not run")
+		}
+		time.Sleep(30 * time.Minute)
+		if db.aiRollups.Load() != 2 {
+			t.Fatal("missing half-hour rollup", db.aiRollups.Load())
 		}
 	})
 }

@@ -101,6 +101,8 @@ func TestExportRangeAndScopedClear(t *testing.T) {
 		}
 	}
 	click("设置")
+	click("存储")
+	click("导出历史")
 	click("时间范围")
 	click("过去 24 小时")
 	click("导出 CSV")
@@ -108,6 +110,7 @@ func TestExportRangeAndScopedClear(t *testing.T) {
 	if w := <-exported; w.Range != domain.Last24Hours || d.selected != domain.Today {
 		t.Fatal(w, d.selected)
 	}
+	click("清理历史")
 	click("清空范围 · 键盘")
 	click("清空数据")
 	if !tt.HasText("「键盘」") {

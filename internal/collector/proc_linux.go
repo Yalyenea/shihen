@@ -16,7 +16,7 @@ import (
 
 type processScanner struct{}
 
-func (*processScanner) scan(ctx context.Context, off domain.ResourceMask, dst map[int32]processReading) {
+func (*processScanner) scan(ctx context.Context, off domain.ResourceMask, dst, _ map[int32]processReading) {
 	proc, err := os.Open("/proc")
 	if err != nil {
 		return
@@ -45,9 +45,12 @@ func (*processScanner) scan(ctx context.Context, off domain.ResourceMask, dst ma
 		}
 		// Group helper processes by the executable, rather than the truncated comm.
 		if exe, err := os.Readlink(base + "/exe"); err == nil {
-			cur.name = strings.TrimSuffix(filepath.Base(exe), " (deleted)")
+			exe = strings.TrimSuffix(exe, " (deleted)")
+			cur.name = filepath.Base(exe)
+			cur.id = executableID(exe)
+		} else {
+			cur.id = "proc:" + cur.name
 		}
-		cur.id = "proc:" + cur.name
 		if off&domain.Disk == 0 {
 			if data, err := os.ReadFile(base + "/io"); err == nil {
 				cur.read, cur.written, cur.hasIO = parseProcIO(string(data))
@@ -73,6 +76,11 @@ func parseProcStat(line string, off domain.ResourceMask) (r processReading, ok b
 		return r, false
 	}
 	r.name = line[left+1 : right]
+	parent, err := strconv.ParseInt(fields[4-3], 10, 32)
+	if err != nil {
+		return r, false
+	}
+	r.parent = int32(parent)
 	r.start, err = strconv.ParseUint(fields[22-3], 10, 64)
 	if err != nil {
 		return r, false

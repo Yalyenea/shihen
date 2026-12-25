@@ -18,7 +18,7 @@ func TestScreenshotSettings(t *testing.T) {
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")
 	waitForText(t, tt, "设置")
-	for _, label := range []string{"设置", "快捷截图", "仅图标", "不署名", "另存为 PNG", "偏好设置", "快捷截图"} {
+	for _, label := range []string{"设置", "截图", "仅图标", "不署名", "另存为 PNG", "通用", "截图"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(label, err, tt.Texts())
 		}

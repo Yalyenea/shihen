@@ -100,7 +100,7 @@ func viewApps(st *appState) {
 			sectionHeader(locales.Ranking(), func() {
 				compactSearchField(query, locales.FilterApps(), locales.FilterRanking())
 			})
-			st.comparison()
+			st.comparison(domain.ActivityMonitor)
 			ui.Dynamic(func() {
 				snap := st.historyFrame.Get()
 				q := st.appFilter.current()

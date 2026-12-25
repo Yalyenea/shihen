@@ -27,6 +27,10 @@ func (s *store) Stats(ctx context.Context) (domain.DBStats, error) {
 			return st, fmt.Errorf("storage breakdown: %w", err)
 		}
 		st.Space = space
+		st.Growth, err = s.storageReadings(ctx, time.Now(), space)
+		if err != nil {
+			return st, fmt.Errorf("storage growth: %w", err)
+		}
 		for _, suffix := range []string{"", "-wal", "-shm"} {
 			if info, err := os.Stat(s.path + suffix); err == nil {
 				st.SizeBytes += info.Size()
@@ -39,16 +43,17 @@ func (s *store) Stats(ctx context.Context) (domain.DBStats, error) {
 	rows, err := s.db.Query(ctx, `SELECT
   (SELECT count(*) FROM app_usage),
   (SELECT count(*) FROM key_stats),
-  (SELECT count(*) FROM sys_metrics),
+  (SELECT count(*) FROM sys_metrics)+(SELECT count(*) FROM system_anomaly),
   (SELECT count(*) FROM app_sys_metrics),
   (SELECT count(*) FROM ai_usage)+(SELECT count(*) FROM ai_quota)+(SELECT count(*) FROM api_samples)+(SELECT count(*) FROM api_days),
   (SELECT min(ts) FROM (
     SELECT min(start_ms) AS ts FROM app_usage
     UNION ALL SELECT min(minute_ms) FROM key_stats
     UNION ALL SELECT min(minute_ms) FROM sys_metrics
+    UNION ALL SELECT min(peak_ms) FROM system_anomaly
     UNION ALL SELECT min(minute_ms) FROM app_sys_metrics
     UNION ALL SELECT min(at_ms) FROM ai_usage
-    UNION ALL SELECT min(at_ms) FROM ai_quota
+    UNION ALL SELECT min((SELECT min(at_ms) FROM ai_quota WHERE series=s.id)) FROM ai_quota_series s
     UNION ALL SELECT min(at_ms) FROM api_samples
     UNION ALL SELECT min(start_ms) FROM api_days
   ) WHERE ts IS NOT NULL),
@@ -56,9 +61,10 @@ func (s *store) Stats(ctx context.Context) (domain.DBStats, error) {
     SELECT max(end_ms) AS ts FROM app_usage
     UNION ALL SELECT max(minute_ms) FROM key_stats
     UNION ALL SELECT max(minute_ms) FROM sys_metrics
+    UNION ALL SELECT max(peak_ms) FROM system_anomaly
     UNION ALL SELECT max(minute_ms) FROM app_sys_metrics
-    UNION ALL SELECT max(at_ms) FROM ai_usage
-    UNION ALL SELECT max(at_ms) FROM ai_quota
+    UNION ALL SELECT max(coalesce(last_ms,at_ms)) FROM ai_usage
+    UNION ALL SELECT max((SELECT max(at_ms) FROM ai_quota WHERE series=s.id)) FROM ai_quota_series s
     UNION ALL SELECT max(at_ms) FROM api_samples
     UNION ALL SELECT max(start_ms) FROM api_days
   ) WHERE ts IS NOT NULL)`)
@@ -98,22 +104,28 @@ func (s *store) Clear(ctx context.Context, scope string) error {
 	case "system":
 		queries = []string{"DELETE FROM sys_metrics", "DELETE FROM app_sys_metrics", "DELETE FROM resource_apps"}
 	case "ai":
-		queries = []string{"DELETE FROM ai_usage", "DELETE FROM ai_series", "DELETE FROM ai_quota", "DELETE FROM ai_quota_series", "DELETE FROM ai_cursor"}
+		queries = []string{"DELETE FROM ai_usage", "DELETE FROM ai_series", "DELETE FROM ai_quota", "DELETE FROM ai_quota_state", "DELETE FROM ai_quota_series", "DELETE FROM ai_cursor"}
 	case "all":
 		queries = []string{
+			"DELETE FROM storage_days",
 			"DELETE FROM app_usage",
 			"DELETE FROM key_stats",
 			"DELETE FROM sys_metrics",
 			"DELETE FROM app_sys_metrics", "DELETE FROM resource_apps",
 			"DELETE FROM ai_usage", "DELETE FROM ai_series",
-			"DELETE FROM ai_quota", "DELETE FROM ai_quota_series",
+			"DELETE FROM ai_quota", "DELETE FROM ai_quota_state", "DELETE FROM ai_quota_series",
 			"DELETE FROM ai_cursor",
 		}
 	default:
 		return fmt.Errorf("unsupported clear scope %q", scope)
 	}
+	if s.file {
+		if _, err := s.backupLocked(ctx, "clear"); err != nil {
+			return fmt.Errorf("backup before clear: %w", err)
+		}
+	}
 	if scope == "system" || scope == "all" {
-		queries = append(queries, "UPDATE system_rollup SET hourly_before=0,daily_before=0")
+		queries = append(queries, "DELETE FROM system_anomaly", "UPDATE system_rollup SET hourly_before=0,daily_before=0")
 	}
 	stmts := make([]sqlite.Statement, len(queries))
 	for i, q := range queries {

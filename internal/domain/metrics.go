@@ -107,6 +107,7 @@ type DBStats struct {
 	SizeBytes    int64
 	JournalBytes int64
 	Space        StorageSpace
+	Growth       []StorageReading
 	AppRows      int64
 	KeyRows      int64
 	SystemRows   int64
@@ -123,10 +124,12 @@ type StorageSpace struct {
 
 // AppResource holds live or historically aggregated resource usage for one application.
 type AppResource struct {
-	Omitted        ResourceMask `json:",omitempty"` // historical metrics without samples in the selected window
-	AppID          string
-	Name           string
-	Procs          int
+	Omitted   ResourceMask `json:",omitempty"` // unsupported or unobserved metrics
+	AppID     string
+	Name      string
+	Procs     int
+	Processes *ProcessResource `json:"-"`
+
 	CPUPct         float64 // live % (100% = 1 core, matching Activity Monitor) or historical avg %
 	CPUMS          int64   // sample delta or historical cumulative CPU time in ms
 	GPUPct         float64 // live % or historical avg % while observed
@@ -147,6 +150,22 @@ type AppResource struct {
 	NetRxTotal     int64   // live cumulative process rx bytes
 	NetTxTotal     int64   // live cumulative process tx bytes
 	ObservedMS     int64   // sample duration or historical observed duration in ms
+}
+
+// ProcessResource holds a single live process. Members are allocated together
+// for each frame and frozen before publication, so snapshots can share them.
+type ProcessResource struct {
+	PID, ParentPID                int32
+	Name                          string
+	Omitted                       ResourceMask
+	CPUPct, GPUPct                float64
+	MemBytes                      int64
+	IncludesRSS                   bool
+	DiskReadBPS, DiskWriteBPS     float64
+	DiskReadTotal, DiskWriteTotal int64
+	NetRxBPS, NetTxBPS            float64
+	NetRxTotal, NetTxTotal        int64
+	Next                          *ProcessResource
 }
 
 // AppResourceFrame carries one live per-app sample emitted alongside SystemPoint.
@@ -238,6 +257,7 @@ type Session struct {
 
 // Batch is committed atomically in a single SQLite transaction.
 type Batch struct {
+	Anomalies    []LoadEvent
 	Sessions     []Session
 	Keys         []KeyMinute
 	System       []SystemPoint

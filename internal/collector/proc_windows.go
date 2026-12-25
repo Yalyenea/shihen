@@ -12,8 +12,8 @@ import (
 
 type processScanner struct{ buf []byte }
 
-func (s *processScanner) scan(ctx context.Context, off domain.ResourceMask, dst map[int32]processReading) {
-	// A single system snapshot avoids opening hundreds of process handles per tick.
+func (s *processScanner) scan(ctx context.Context, off domain.ResourceMask, dst, prev map[int32]processReading) {
+	// Reuse the executable identity until a process exits or its PID is recycled.
 	if s.buf == nil {
 		s.buf = make([]byte, 1<<20)
 	}
@@ -37,7 +37,12 @@ func (s *processScanner) scan(ctx context.Context, off domain.ResourceMask, dst 
 			if len(image) > 4 && strings.EqualFold(image[len(image)-4:], ".exe") {
 				name = image[:len(image)-4]
 			}
-			cur := processReading{name: name, id: "proc:" + strings.ToLower(image), start: uint64(info.CreateTime)}
+			cur := processReading{name: name, parent: int32(info.InheritedFromUniqueProcessID), start: uint64(info.CreateTime)}
+			if old, ok := prev[pid]; ok && old.start == cur.start && old.name == name {
+				cur.id = old.id
+			} else {
+				cur.id = windowsExecutableID(pid, image)
+			}
 			if off&domain.CPU == 0 {
 				cur.cpu = time.Duration(info.UserTime+info.KernelTime) * 100 * time.Nanosecond
 			}
@@ -56,4 +61,17 @@ func (s *processScanner) scan(ctx context.Context, off domain.ResourceMask, dst 
 		}
 		pos += info.NextEntryOffset
 	}
+}
+
+func windowsExecutableID(pid int32, image string) string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err == nil {
+		defer windows.CloseHandle(h)
+		var buf [1024]uint16
+		n := uint32(len(buf))
+		if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) == nil && n > 0 {
+			return executableID(strings.ToLower(windows.UTF16ToString(buf[:n])))
+		}
+	}
+	return "proc:" + strings.ToLower(image)
 }

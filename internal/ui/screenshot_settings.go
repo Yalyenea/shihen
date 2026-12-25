@@ -37,9 +37,9 @@ func screenshotSettings(st *appState) {
 			Keys:     &[2]string{keys[0].Peek().Accelerator(), keys[1].Peek().Accelerator()},
 		})
 	}
-	ui.Box().Style(sectionGrid(36)).Children(func() {
+	ui.Box().Style(settingsGrid(st)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(26)).Children(func() {
-			settingsGroup(locales.ShotTitle(), func() {
+			settingsGroup(locales.SettingsOutput(), func() {
 				settingOptions(locales.ShotFrame(), mode.Get, func(v int) { mode.Set(v); apply() }, func(v string) string { return v },
 					choice[int]{signWithName, locales.ShotName()}, choice[int]{signIcon, locales.IconOnly()}, choice[int]{signNone, locales.ShotNone()})
 				settingsDivider()
@@ -53,7 +53,7 @@ func screenshotSettings(st *appState) {
 						rec.Validate(func(k ui.KeyShortcut) error {
 							return st.validateShotShortcut(k, keys[1-i].Peek())
 						})
-						rec.Style(s.Width(180)).OnChange(apply)
+						rec.Style(s.Width(170)).OnChange(apply)
 					})
 				}
 				ui.Text(locales.ShotHelp()).Style(stMuted, s.Width(s.Fill))

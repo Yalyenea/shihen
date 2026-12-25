@@ -25,6 +25,7 @@ var _ domain.Dashboard = (*Engine)(nil)
 type Engine struct {
 	store   domain.Store
 	cloud   *Accounts
+	backups domain.BackupManager
 	sources []domain.Collector
 	updates chan *domain.Snapshot
 	changed chan struct{}
@@ -310,6 +311,8 @@ type runner struct {
 	retryAt                    map[string]time.Time
 	dayStartMS                 int64
 	nextRollup                 time.Time
+	nextAIRollup               time.Time
+	retryBackup                time.Time
 	dirty                      bool
 	activityDirty              bool
 	retry                      time.Time
@@ -328,6 +331,7 @@ func (r *runner) initialize(ctx context.Context) error {
 	now := time.Now()
 	r.dayStartMS = domain.DayStart(now, 0).UnixMilli()
 	r.cutoff = domain.RetentionCutoff(now, r.RetentionDays)
+	r.scheduledBackup(ctx, now)
 	if r.cutoff > 0 {
 		if err := r.store.Prune(ctx, r.cutoff); err != nil {
 			return fmt.Errorf("prune: %w", err)
@@ -464,6 +468,9 @@ func (r *runner) controls(ctx context.Context) {
 		r.RollingUp = false
 		r.clearRollupError()
 	}
+	if history.SystemOff != r.recording.SystemOff || history.SystemOmit != r.recording.SystemOmit {
+		r.load = loadTracker{}
+	}
 	r.recording = history
 	r.accountControls(ctx)
 	r.IdleMinutes = idleMin
@@ -471,7 +478,7 @@ func (r *runner) controls(ctx context.Context) {
 		cutoff := domain.RetentionCutoff(time.Now(), retDays)
 		// Publish only applied settings: the host persists the retention
 		// period from the snapshot, including after a failed change.
-		if cutoff > r.cutoff && !r.prune(ctx, cutoff) {
+		if cutoff > r.cutoff && !r.shortenRetention(ctx, cutoff) {
 			r.mu.Lock()
 			if r.retentionDays == retDays {
 				r.retentionDays = r.RetentionDays
@@ -546,6 +553,8 @@ func (r *runner) clearMemory(scope string) {
 	}
 	clearSys := func() {
 		r.systemCleared = now
+		r.load = loadTracker{}
+		r.batch.Anomalies = nil
 		r.batch.System = nil
 		r.batch.AppResources = nil
 		r.Recent = nil
@@ -691,6 +700,9 @@ func (r *runner) run(ctx context.Context) error {
 				}
 			}
 			todayMS := domain.DayStart(now, 0).UnixMilli()
+			if todayMS != r.dayStartMS || (!r.retryBackup.IsZero() && !now.Before(r.retryBackup)) {
+				r.scheduledBackup(ctx, now)
+			}
 			if todayMS != r.dayStartMS {
 				r.dayStartMS = todayMS
 				r.nextRollup = time.Time{}
@@ -703,6 +715,9 @@ func (r *runner) run(ctx context.Context) error {
 				}
 				r.dirty = true
 				periodic = true
+			}
+			if r.retry.IsZero() && !now.Before(r.nextAIRollup) {
+				r.rollupAI(ctx, now)
 			}
 			if r.recording.AutoRollup && r.retry.IsZero() && !now.Before(r.nextRollup) {
 				r.rollup(ctx, now)
@@ -740,6 +755,32 @@ func (r *runner) run(ctx context.Context) error {
 		}
 	}
 	return r.drain()
+}
+
+// Collectors poll every 5–15 seconds and discover new files once a minute.
+// Allow the final page to arrive before sealing a half hour.
+const aiImportDelay = time.Minute
+
+func (r *runner) pendingAIImport(now time.Time) bool {
+	cutoff := now.Truncate(domain.AIUsageInterval).UnixMilli()
+	return len(r.batch.AI.ReplacedCodexIDs) > 0 ||
+		slices.ContainsFunc(r.batch.AI.Usage, func(u domain.Usage) bool { return u.AtMS < cutoff })
+}
+
+func (r *runner) rollupAI(ctx context.Context, now time.Time) {
+	if r.pendingAIImport(now) {
+		r.nextAIRollup = now.Add(aiImportDelay)
+		return
+	}
+	until := now.Add(-aiImportDelay).Truncate(domain.AIUsageInterval)
+	if err := r.store.RollupAI(ctx, until); err != nil {
+		r.report(domain.Status{Source: "storage", Capability: "ai_rollup", State: domain.Error, Detail: "ai_rollup_failed"})
+		r.nextAIRollup = now.Add(5 * time.Minute)
+		return
+	}
+	r.Status = slices.DeleteFunc(r.Status, func(s domain.Status) bool { return s.Source == "storage" && s.Capability == "ai_rollup" })
+	r.nextAIRollup = until.Add(domain.AIUsageInterval + aiImportDelay)
+	r.dirty = true
 }
 
 func (r *runner) clearRollupError() {
@@ -802,18 +843,23 @@ func (r *runner) commit() error {
 	}
 	if r.cutoff > 0 {
 		// The retention period may have shortened while this batch was queued.
+		r.batch.Anomalies = slices.DeleteFunc(r.batch.Anomalies, func(e domain.LoadEvent) bool { return e.PeakMS < r.cutoff })
 		r.batch.AI.Usage = slices.DeleteFunc(r.batch.AI.Usage, func(u domain.Usage) bool { return u.AtMS < r.cutoff })
 		r.batch.AI.Quotas = slices.DeleteFunc(r.batch.AI.Quotas, func(q domain.Quota) bool { return q.AtMS < r.cutoff })
 	}
 	if err := r.store.Write(r.ioCtx, r.batch); err != nil {
 		return fmt.Errorf("commit telemetry: %w", err)
 	}
+	now := time.Now()
+	if r.pendingAIImport(now) {
+		r.nextAIRollup = now.Add(aiImportDelay)
+	}
 	b := &r.batch
 	if len(b.Sessions)+len(b.Keys)+len(b.AI.Usage)+len(b.AI.ReplacedCodexIDs) > 0 {
 		r.activityDirty = true
 	}
 	r.batch = domain.Batch{}
-	r.LastCommitMS = time.Now().UnixMilli()
+	r.LastCommitMS = now.UnixMilli()
 	r.dirty = true
 	return nil
 }
