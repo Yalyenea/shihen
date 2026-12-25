@@ -6873,3 +6873,207 @@ func AiChooseAgents() string {
 func (msgs Messages) AiChooseAgents() string {
 	return Catalog.Format(msgs.locale, "aiChooseAgents", nil)
 }
+
+// ShotTitle says "快捷截图"
+// in the language the app shows.
+func ShotTitle() string {
+	return Catalog.Say("shotTitle", nil)
+}
+
+// ShotTitle says "快捷截图"
+// in the language of msgs.
+func (msgs Messages) ShotTitle() string {
+	return Catalog.Format(msgs.locale, "shotTitle", nil)
+}
+
+// ShotArea says "框选截图"
+// in the language the app shows.
+func ShotArea() string {
+	return Catalog.Say("shotArea", nil)
+}
+
+// ShotArea says "框选截图"
+// in the language of msgs.
+func (msgs Messages) ShotArea() string {
+	return Catalog.Format(msgs.locale, "shotArea", nil)
+}
+
+// ShotWindow says "截取完整内容"
+// in the language the app shows.
+func ShotWindow() string {
+	return Catalog.Say("shotWindow", nil)
+}
+
+// ShotWindow says "截取完整内容"
+// in the language of msgs.
+func (msgs Messages) ShotWindow() string {
+	return Catalog.Format(msgs.locale, "shotWindow", nil)
+}
+
+// ShotFrame says "右下角署名"
+// in the language the app shows.
+func ShotFrame() string {
+	return Catalog.Say("shotFrame", nil)
+}
+
+// ShotFrame says "右下角署名"
+// in the language of msgs.
+func (msgs Messages) ShotFrame() string {
+	return Catalog.Format(msgs.locale, "shotFrame", nil)
+}
+
+// ShotName says "图标和名称"
+// in the language the app shows.
+func ShotName() string {
+	return Catalog.Say("shotName", nil)
+}
+
+// ShotName says "图标和名称"
+// in the language of msgs.
+func (msgs Messages) ShotName() string {
+	return Catalog.Format(msgs.locale, "shotName", nil)
+}
+
+// ShotNone says "不署名"
+// in the language the app shows.
+func ShotNone() string {
+	return Catalog.Say("shotNone", nil)
+}
+
+// ShotNone says "不署名"
+// in the language of msgs.
+func (msgs Messages) ShotNone() string {
+	return Catalog.Format(msgs.locale, "shotNone", nil)
+}
+
+// ShotOutput says "截图后"
+// in the language the app shows.
+func ShotOutput() string {
+	return Catalog.Say("shotOutput", nil)
+}
+
+// ShotOutput says "截图后"
+// in the language of msgs.
+func (msgs Messages) ShotOutput() string {
+	return Catalog.Format(msgs.locale, "shotOutput", nil)
+}
+
+// ShotCopy says "复制到剪贴板"
+// in the language the app shows.
+func ShotCopy() string {
+	return Catalog.Say("shotCopy", nil)
+}
+
+// ShotCopy says "复制到剪贴板"
+// in the language of msgs.
+func (msgs Messages) ShotCopy() string {
+	return Catalog.Format(msgs.locale, "shotCopy", nil)
+}
+
+// ShotSave says "另存为 PNG"
+// in the language the app shows.
+func ShotSave() string {
+	return Catalog.Say("shotSave", nil)
+}
+
+// ShotSave says "另存为 PNG"
+// in the language of msgs.
+func (msgs Messages) ShotSave() string {
+	return Catalog.Format(msgs.locale, "shotSave", nil)
+}
+
+// ShotDone says "截图已复制"
+// in the language the app shows.
+func ShotDone() string {
+	return Catalog.Say("shotDone", nil)
+}
+
+// ShotDone says "截图已复制"
+// in the language of msgs.
+func (msgs Messages) ShotDone() string {
+	return Catalog.Format(msgs.locale, "shotDone", nil)
+}
+
+// ShotSaved says "截图已保存"
+// in the language the app shows.
+func ShotSaved() string {
+	return Catalog.Say("shotSaved", nil)
+}
+
+// ShotSaved says "截图已保存"
+// in the language of msgs.
+func (msgs Messages) ShotSaved() string {
+	return Catalog.Format(msgs.locale, "shotSaved", nil)
+}
+
+// ShotError says "截图失败"
+// in the language the app shows.
+func ShotError() string {
+	return Catalog.Say("shotError", nil)
+}
+
+// ShotError says "截图失败"
+// in the language of msgs.
+func (msgs Messages) ShotError() string {
+	return Catalog.Format(msgs.locale, "shotError", nil)
+}
+
+// ShotDrag says "拖动框选，按 Esc 取消"
+// in the language the app shows.
+func ShotDrag() string {
+	return Catalog.Say("shotDrag", nil)
+}
+
+// ShotDrag says "拖动框选，按 Esc 取消"
+// in the language of msgs.
+func (msgs Messages) ShotDrag() string {
+	return Catalog.Format(msgs.locale, "shotDrag", nil)
+}
+
+// ShotHelp says "…"
+// in the language the app shows.
+func ShotHelp() string {
+	return Catalog.Say("shotHelp", nil)
+}
+
+// ShotHelp says "…"
+// in the language of msgs.
+func (msgs Messages) ShotHelp() string {
+	return Catalog.Format(msgs.locale, "shotHelp", nil)
+}
+
+// ShotLimit says "最多两个键"
+// in the language the app shows.
+func ShotLimit() string {
+	return Catalog.Say("shotLimit", nil)
+}
+
+// ShotLimit says "最多两个键"
+// in the language of msgs.
+func (msgs Messages) ShotLimit() string {
+	return Catalog.Format(msgs.locale, "shotLimit", nil)
+}
+
+// ShotKeys says "截图快捷键"
+// in the language the app shows.
+func ShotKeys() string {
+	return Catalog.Say("shotKeys", nil)
+}
+
+// ShotKeys says "截图快捷键"
+// in the language of msgs.
+func (msgs Messages) ShotKeys() string {
+	return Catalog.Format(msgs.locale, "shotKeys", nil)
+}
+
+// ShotExample says "效果预览"
+// in the language the app shows.
+func ShotExample() string {
+	return Catalog.Say("shotExample", nil)
+}
+
+// ShotExample says "效果预览"
+// in the language of msgs.
+func (msgs Messages) ShotExample() string {
+	return Catalog.Format(msgs.locale, "shotExample", nil)
+}

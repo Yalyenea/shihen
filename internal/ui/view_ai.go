@@ -78,8 +78,8 @@ func (a aiAggregate) volume() string {
 
 func viewAI(st *appState) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
-		pageTabs(st.showAccounts, locales.AiUsageTab(), locales.AiAccountsTab())
-		ui.Show(st.showAccounts, func() { viewAccounts(st) }, func() { viewAgentUsage(st) })
+		tabs := pageTabs(st.showAccounts, choice[bool]{false, locales.AiUsageTab()}, choice[bool]{true, locales.AiAccountsTab()})
+		ui.Show(st.showAccounts, func() { st.pageToolbar(tabs); viewAccounts(st) }, func() { viewAgentUsage(st) })
 	})
 }
 
@@ -95,7 +95,7 @@ func viewAgentUsage(st *appState) {
 				})
 			})
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+		st.pageToolbar(ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8), s.Wrap(true))).Children(func() {
 			ui.Dynamic(func() {
 				ids := map[string]bool{}
 				for _, day := range st.activityDays.Get() {

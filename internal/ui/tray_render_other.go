@@ -2,7 +2,7 @@
 
 package ui
 
-// RenderTrayStacked is macOS-specific; non-Darwin platforms use compact text or the static tray icon.
-func RenderTrayStacked(_ []TrayColumn) ([]byte, int, int, bool) {
+// RenderTray is macOS-specific; non-Darwin platforms use compact text or the static tray icon.
+func RenderTray(_ []TrayColumn, _ string, _ bool) ([]byte, int, int, bool) {
 	return nil, 0, 0, false
 }

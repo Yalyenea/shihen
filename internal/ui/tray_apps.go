@@ -85,6 +85,30 @@ func writeWarning(snap *domain.Snapshot) string {
 	return ""
 }
 
+func trayDetail(pt *domain.SystemPoint, kind domain.ResourceMask) string {
+	if pt == nil {
+		return ""
+	}
+	switch kind {
+	case domain.CPU:
+		if pt.CPUPct != nil && pt.CPUCores > 0 {
+			cores := *pt.CPUPct * float64(pt.CPUCores) / 100
+			return fmt.Sprintf("%.1f / %s", cores, fmt.Sprintf(locales.CpuCoreCount(), pt.CPUCores))
+		}
+	case domain.Memory:
+		if pt.MemUsed != nil && pt.MemTotal != nil && *pt.MemTotal > 0 {
+			used, total := fmtBytes(*pt.MemUsed), fmtBytes(*pt.MemTotal)
+			value, unit, _ := strings.Cut(total, " ")
+			return strings.TrimSuffix(used, " "+unit) + " / " + strings.TrimSuffix(value, ".0") + " " + unit
+		}
+	case domain.GPU:
+		if pt.GPUMemUsed != nil {
+			return fmt.Sprintf(locales.VideoMemory(), fmtBytes(*pt.GPUMemUsed))
+		}
+	}
+	return ""
+}
+
 func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask) string {
 	if snap == nil {
 		return appName
@@ -96,15 +120,18 @@ func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask)
 	}
 	pt := latestSystem(snap)
 	if pt != nil {
-		if off&domain.CPU == 0 {
-			fmt.Fprintf(&b, "  ·  CPU %s", fmtPct(pt.CPUPct))
+		reading := func(kind domain.ResourceMask, label, pct string) {
+			if off&kind != 0 {
+				return
+			}
+			fmt.Fprintf(&b, "\n%s %s", label, pct)
+			if detail := trayDetail(pt, kind); detail != "" {
+				fmt.Fprintf(&b, "  ·  %s", detail)
+			}
 		}
-		if off&domain.Memory == 0 {
-			fmt.Fprintf(&b, "  ·  %s %s", locales.Memory(), fmtShortPct(ptMemPct(pt)))
-		}
-		if off&domain.GPU == 0 {
-			fmt.Fprintf(&b, "  ·  GPU %s", fmtPct(pt.GPUPct))
-		}
+		reading(domain.CPU, "CPU", fmtPct(pt.CPUPct))
+		reading(domain.Memory, locales.Memory(), fmtShortPct(ptMemPct(pt)))
+		reading(domain.GPU, "GPU", fmtPct(pt.GPUPct))
 		if off&domain.Network == 0 {
 			fmt.Fprintf(&b, "\n%s %s   %s %s", locales.Download(), fmtRateBPS(pt.RxBPS), locales.Upload(), fmtRateBPS(pt.TxBPS))
 		}

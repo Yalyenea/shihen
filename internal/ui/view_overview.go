@@ -110,7 +110,7 @@ func viewAllLink(label string, open func()) {
 
 func overviewHistory(st *appState, off domain.ResourceMask, showAllAI func()) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-		sectionHeader(locales.History(), func() { rangePicker(st.rangeState) })
+		st.pageToolbar(sectionHeader(locales.History(), func() { rangePicker(st.rangeState) }))
 		ui.Box().Style(
 			s.Width(s.Fill), s.Margin(0, -10, 0, -10),
 			s.Columns(s.RepeatAutoFit(s.Fr(1).Min(150))), s.Gap(8),

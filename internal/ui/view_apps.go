@@ -24,7 +24,7 @@ func viewApps(st *appState) {
 
 	ui.Column().Style(s.Width(s.Fill), s.Gap(34)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+			st.pageToolbar(ui.Row().Style(s.Width(s.Fill), s.Justify(s.End))).Children(func() {
 				rangePicker(st.rangeState)
 			})
 			metricRow(func() {

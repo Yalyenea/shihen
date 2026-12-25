@@ -568,5 +568,22 @@
   "acctClear": "清空本机 AI 用量和账单历史？此操作无法撤销。再次同步时仍可看到服务商提供的当前额度和消费汇总。",
   "acctToolSearch": "搜索本机工具",
   "aiNoneSelected": "尚未开启本机工具采集。",
-  "aiChooseAgents": "选择采集工具"
+  "aiChooseAgents": "选择采集工具",
+  "shotTitle": "快捷截图",
+  "shotArea": "框选截图",
+  "shotWindow": "截取完整内容",
+  "shotFrame": "右下角署名",
+  "shotName": "图标和名称",
+  "shotNone": "不署名",
+  "shotOutput": "截图后",
+  "shotCopy": "复制到剪贴板",
+  "shotSave": "另存为 PNG",
+  "shotDone": "截图已复制",
+  "shotSaved": "截图已保存",
+  "shotError": "截图失败",
+  "shotDrag": "拖动框选，按 Esc 取消",
+  "shotHelp": "最多两个键，可用一个修饰键搭配一个按键，或单独使用功能键。整页截图包含滚动区域中的内容。",
+  "shotLimit": "最多两个键",
+  "shotKeys": "截图快捷键",
+  "shotExample": "效果预览"
 }

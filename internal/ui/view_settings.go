@@ -17,15 +17,34 @@ import (
 )
 
 func viewSettings(st *appState) {
-	if st.host.Accounts == nil {
+	tabs := []choice[string]{{"prefs", locales.AcctPrefs()}}
+	if st.host.Accounts != nil {
+		tabs = append(tabs, choice[string]{"accounts", locales.AcctTitle()})
+	}
+	if st.host.Screenshot != nil {
+		tabs = append(tabs, choice[string]{"screenshots", locales.ShotTitle()})
+	}
+	if len(tabs) == 1 {
 		preferences(st)
 		return
 	}
-	accounts := ui.NewSignal(st.revealAccounts)
-	st.revealAccounts = false
+	active := ui.NewSignal("prefs")
+	if st.revealAccounts && st.host.Accounts != nil {
+		active.Set("accounts")
+		st.revealAccounts = false
+	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
-		pageTabs(accounts, locales.AcctPrefs(), locales.AcctTitle())
-		ui.Show(accounts, func() { accountSettings(st) }, func() { preferences(st) })
+		st.pageToolbar(pageTabs(active, tabs...))
+		ui.DynamicOn(active.Get, func(page string) {
+			switch page {
+			case "accounts":
+				accountSettings(st)
+			case "screenshots":
+				screenshotSettings(st)
+			default:
+				preferences(st)
+			}
+		})
 	})
 }
 
@@ -150,19 +169,33 @@ func menuBarSettings(st *appState) {
 									if r.Label != "" {
 										ui.Text(r.Label).Style(stMuted, s.FontSize(10))
 									}
-									ui.Text(r.Value).Style(stNum, s.FontSize(11), s.FontWeight(s.Semibold))
+									ui.Text(r.Value).Style(stNum, s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(r.ink()))
 								})
 							}
 							line(col.Top)
-							if col.Bot != nil {
-								line(*col.Bot)
+							if col.Bot.Value != "" {
+								line(col.Bot)
 							}
 						})
 					}
 				} else if cfg.Style == TrayStyleIconOnly || !cfg.HasMetrics() {
 					ui.Text("◉").Style(stNum, s.FontSize(18)).Tooltip(locales.IconOnly())
 				} else {
-					ui.Text(FormatTrayPreview(snap, cfg)).Style(stBody, s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true))
+					ui.RichText(func() {
+						if snap == nil {
+							ui.Text("—")
+							return
+						}
+						for i, r := range compactRows(snap, cfg) {
+							if i > 0 {
+								ui.Text("  ")
+							}
+							if r.Label != "" {
+								ui.Text(r.Label + " ")
+							}
+							ui.Text(r.Value).Style(s.TextColor(r.ink()))
+						}
+					}).Style(stBody, s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true))
 				}
 			})
 		})

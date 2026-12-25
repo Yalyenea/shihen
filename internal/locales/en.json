@@ -568,5 +568,22 @@
   "acctClear": "Clear local AI activity and billing history? This can’t be undone. Syncing again will show current quotas and spending totals from the provider.",
   "acctToolSearch": "Search local tools",
   "aiNoneSelected": "No local tools are being tracked.",
-  "aiChooseAgents": "Choose tools to track"
+  "aiChooseAgents": "Choose tools to track",
+  "shotTitle": "Screenshots",
+  "shotArea": "Capture area",
+  "shotWindow": "Capture full content",
+  "shotFrame": "Signature",
+  "shotName": "Icon & name",
+  "shotNone": "None",
+  "shotOutput": "After capture",
+  "shotCopy": "Copy to clipboard",
+  "shotSave": "Save as PNG",
+  "shotDone": "Screenshot copied",
+  "shotSaved": "Screenshot saved",
+  "shotError": "Screenshot failed",
+  "shotDrag": "Drag to select · Esc to cancel",
+  "shotHelp": "Use one modifier plus a key, or a function key alone. Full capture includes content below the fold.",
+  "shotLimit": "Two keys maximum",
+  "shotKeys": "Capture shortcuts",
+  "shotExample": "Preview"
 }

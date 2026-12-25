@@ -308,16 +308,16 @@ func makeThemes() (*ui.Theme, *ui.Theme) {
 	return &light, &dark
 }
 
-func pageTabs(active *ui.Signal[bool], first, second string) {
-	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-		for _, tab := range []choice[bool]{{false, first}, {true, second}} {
+func pageTabs[T comparable](active *ui.Signal[T], options ...choice[T]) ui.Element {
+	return ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+		for _, tab := range options {
 			ui.Text(tab.label).Style(stRangeTab, s.When(func() bool { return active.Get() == tab.value }, stRangeTabActive)).Label(tab.label).OnClick(func() { active.Set(tab.value) })
 		}
 	})
 }
 
-func sectionHeader(title string, right func()) {
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+func sectionHeader(title string, right func()) ui.Element {
+	return ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 		ui.Text(title).Style(stSecTitle)
 		ui.Spacer()
 		if right != nil {

@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	s "github.com/egoist/mygo/style"
 )
 
 var trayCG struct {
@@ -39,6 +40,7 @@ var trayCG struct {
 	ctCtxColorKey uintptr
 	labelDict     uintptr
 	valueDict     uintptr
+	compactDict   uintptr
 }
 
 const (
@@ -140,7 +142,8 @@ var hasTrayCG = sync.OnceValue(func() bool {
 	}
 	trayCG.labelDict = makeDict(ctUIFontSystem, trayLabelFontSizePt)
 	trayCG.valueDict = makeDict(ctUIFontEmphasized, trayValueFontSizePt)
-	return trayCG.labelDict != 0 && trayCG.valueDict != 0
+	trayCG.compactDict = makeDict(ctUIFontSystem, 13)
+	return trayCG.labelDict != 0 && trayCG.valueDict != 0 && trayCG.compactDict != 0
 })
 
 type measuredLine struct {
@@ -184,8 +187,8 @@ var (
 	minRateValW = sync.OnceValue(func() float64 { return measureWidth("8888M", trayCG.valueDict) })
 )
 
-// RenderTrayStacked draws a Retina @2x macOS template PNG for stacked 2-row menu bar columns.
-func RenderTrayStacked(cols []TrayColumn) ([]byte, int, int, bool) {
+// RenderTray draws a Retina @2x PNG for the current menu bar appearance.
+func RenderTray(cols []TrayColumn, style string, dark bool) ([]byte, int, int, bool) {
 	if len(cols) == 0 || !hasTrayCG() {
 		return nil, 0, 0, false
 	}
@@ -208,19 +211,30 @@ func RenderTrayStacked(cols []TrayColumn) ([]byte, int, int, bool) {
 		}
 	}()
 
+	labelDict, valueDict := trayCG.labelDict, trayCG.valueDict
+	compact := style == TrayStyleCompact
+	if compact {
+		labelDict, valueDict = trayCG.compactDict, trayCG.compactDict
+	}
 	totalW := trayPadXPt * 2
 	for i, col := range cols {
 		var l colLayout
-		l.topLbl = makeCTLine(col.Top.Label, trayCG.labelDict)
-		l.topVal = makeCTLine(col.Top.Value, trayCG.valueDict)
-		if col.Bot != nil {
+		l.topLbl = makeCTLine(col.Top.Label, labelDict)
+		l.topVal = makeCTLine(col.Top.Value, valueDict)
+		if col.Bot.Value != "" {
 			l.hasBot = true
-			l.botLbl = makeCTLine(col.Bot.Label, trayCG.labelDict)
-			l.botVal = makeCTLine(col.Bot.Value, trayCG.valueDict)
+			l.botLbl = makeCTLine(col.Bot.Label, labelDict)
+			l.botVal = makeCTLine(col.Bot.Value, valueDict)
 		}
 		labelW := max(l.topLbl.width, l.botLbl.width)
 		valueW := max(l.topVal.width, l.botVal.width)
-		if labelW == 0 {
+		if compact {
+			l.width = valueW
+			if labelW > 0 {
+				l.width += labelW + 4
+			}
+			l.valRight = l.width
+		} else if labelW == 0 {
 			// Center both rows as a group, keeping the percent signs aligned.
 			l.width = max(valueW, compactPctW())
 			l.valRight = (l.width + valueW) / 2
@@ -267,33 +281,48 @@ func RenderTrayStacked(cols []TrayColumn) ([]byte, int, int, bool) {
 	trayCG.cgSmooth(ctx, false)
 	trayCG.cgScaleCTM(ctx, trayScale, trayScale)
 
-	drawLine := func(m measuredLine, x, y, alpha float64) {
+	ink := s.RGB(0, 0, 0)
+	if dark {
+		ink = s.RGB(255, 255, 255)
+	}
+	drawLine := func(m measuredLine, x, y, alpha float64, color s.Color) {
 		if m.line == 0 {
 			return
 		}
-		trayCG.cgSetRGBFill(ctx, 0, 0, 0, alpha)
+		if light, night, ok := color.Pair(); ok {
+			color = light
+			if dark {
+				color = night
+			}
+		} else if !color.IsSet() {
+			color = ink
+		}
+		trayCG.cgSetRGBFill(ctx, float64(color.R)/255, float64(color.G)/255, float64(color.B)/255, alpha)
 		trayCG.cgSetTextPos(ctx, x, y)
 		trayCG.ctLineDraw(m.line, ctx)
 	}
 
 	x := trayPadXPt + (float64(widthPt)-totalW)/2
-	for _, l := range layouts {
+	for i, l := range layouts {
 		valRight := x + l.valRight
+		col := cols[i]
 		if l.hasBot {
-			drawLine(l.topLbl, x, 12.5, 0.87)
-			drawLine(l.topVal, valRight-l.topVal.width, 12.0, 1.0)
-			drawLine(l.botLbl, x, 2.5, 0.87)
-			drawLine(l.botVal, valRight-l.botVal.width, 2.0, 1.0)
+			drawLine(l.topLbl, x, 12.5, 0.87, ink)
+			drawLine(l.topVal, valRight-l.topVal.width, 12.0, 1.0, col.Top.color)
+			drawLine(l.botLbl, x, 2.5, 0.87, ink)
+			drawLine(l.botVal, valRight-l.botVal.width, 2.0, 1.0, col.Bot.color)
+		} else if compact {
+			drawLine(l.topLbl, x, 6.5, 1, ink)
+			drawLine(l.topVal, valRight-l.topVal.width, 6.5, 1, col.Top.color)
 		} else {
-			drawLine(l.topLbl, x, 8.0, 0.87)
-			drawLine(l.topVal, valRight-l.topVal.width, 7.4, 1.0)
+			drawLine(l.topLbl, x, 8.0, 0.87, ink)
+			drawLine(l.topVal, valRight-l.topVal.width, 7.4, 1.0, col.Top.color)
 		}
 		x += l.width + trayColGapPt
 	}
 
-	// CGBitmapContext maps top of canvas (y=height) to row 0 in memory, matching top-down image.NRGBA.
-	// Since R=G=B=0 for template images, premultiplied RGBA matches NRGBA byte-for-byte.
-	img := &image.NRGBA{
+	// Core Graphics premultiplies the color channels by alpha.
+	img := &image.RGBA{
 		Pix:    buf,
 		Stride: pxW * 4,
 		Rect:   image.Rect(0, 0, pxW, pxH),

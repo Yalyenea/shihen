@@ -74,7 +74,7 @@ func viewSystem(st *appState, off domain.ResourceMask) {
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(28), s.When(func() bool { return active() == SysTabOverview }, s.Gap(16))).Children(func() {
 		// The selected tab may have been disabled from Settings.
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8)).Children(func() {
+		st.pageToolbar(ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8))).Children(func() {
 			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				for _, item := range tabs {
 					id := item.ID

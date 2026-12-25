@@ -26,7 +26,7 @@ func TestDesktopPaletteFollowsOpenWindows(t *testing.T) {
 	t.Cleanup(func() { SetDesktopPalette(nil) })
 	main := ui.NewTester(Root(newFakeDashboard()), 800, 580)
 	t.Cleanup(main.Close)
-	panel := ui.NewTester(Flyout(ui.NewSignal[*domain.Snapshot](nil), 0, nil, nil, nil), 348, 560)
+	panel := ui.NewTester(Flyout(ui.NewSignal[*domain.Snapshot](nil), 0, nil, nil, nil, nil), 348, 560)
 	t.Cleanup(panel.Close)
 	check := func(hex string) {
 		t.Helper()

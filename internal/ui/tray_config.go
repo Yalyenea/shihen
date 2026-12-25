@@ -6,10 +6,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"shihen/internal/domain"
 	"shihen/internal/locales"
+
+	s "github.com/egoist/mygo/style"
 )
 
 const (
@@ -98,17 +101,88 @@ func SaveTrayConfig(path string, cfg TrayConfig) error {
 	return os.Rename(tmp, path)
 }
 
-// TrayRow represents one label+value line inside a stacked menu bar column.
+// AppKit system colors, mixed toward the menu bar foreground for small text.
+var (
+	trayLow    = s.LightDark(s.Hex("#34c759").Mix(s.RGB(0, 0, 0), .40), s.Hex("#30d158").Mix(s.RGB(255, 255, 255), .25))
+	trayMedium = s.LightDark(s.Hex("#ffcc00").Mix(s.RGB(0, 0, 0), .46), s.Hex("#ffd600").Mix(s.RGB(255, 255, 255), .25))
+	trayHigh   = s.LightDark(s.Hex("#ff383c").Mix(s.RGB(0, 0, 0), .23), s.Hex("#ff4245").Mix(s.RGB(255, 255, 255), .25))
+)
+
+// TrayRow represents a menu bar reading. An unset color uses the bar's foreground.
 type TrayRow struct {
 	Label string
 	Value string
+	color s.Color
 }
 
-func (c TrayConfig) percentage(label string, value *float64) TrayRow {
+func (c TrayConfig) percentage(label string, value *float64, color s.Color) TrayRow {
 	if c.HideLabels {
 		label = ""
 	}
-	return TrayRow{Label: label, Value: fmtShortPct(value)}
+	row := TrayRow{Label: label, Value: fmtShortPct(value)}
+	if value != nil && *value >= 0 {
+		row.color = color
+	}
+	return row
+}
+
+func trayLoadColor(value *float64) s.Color {
+	if value == nil {
+		return s.Color{}
+	}
+	switch pct := math.Round(*value); {
+	case pct >= 80:
+		return trayHigh
+	case pct >= 50:
+		return trayMedium
+	default:
+		return trayLow
+	}
+}
+
+func trayMemoryColor(pt *domain.SystemPoint) s.Color {
+	if pt == nil || pt.MemPressure == nil {
+		return s.Color{}
+	}
+	switch *pt.MemPressure {
+	case "normal":
+		return trayLow
+	case "warning":
+		return trayMedium
+	case "critical":
+		return trayHigh
+	}
+	return s.Color{}
+}
+
+func (c TrayConfig) usageRows(pt *domain.SystemPoint) []TrayRow {
+	var rows []TrayRow
+	if c.ShowCPU {
+		v := ptCPU(pt)
+		rows = append(rows, c.percentage("CPU", v, trayLoadColor(v)))
+	}
+	if c.ShowMem {
+		v := ptMemPct(pt)
+		var color s.Color
+		if runtime.GOOS == "darwin" {
+			color = trayMemoryColor(pt)
+		} else {
+			color = trayLoadColor(v)
+		}
+		rows = append(rows, c.percentage("MEM", v, color))
+	}
+	if c.ShowGPU {
+		v := ptGPU(pt)
+		rows = append(rows, c.percentage("GPU", v, trayLoadColor(v)))
+	}
+	return rows
+}
+
+func (r TrayRow) ink() s.Color {
+	if r.color.IsSet() {
+		return r.color
+	}
+	return colInk
 }
 
 func (r TrayRow) text() string {
@@ -121,37 +195,33 @@ func (r TrayRow) text() string {
 // TrayColumn represents a compact vertical column (1 or 2 rows) in the macOS menu bar.
 type TrayColumn struct {
 	Top TrayRow
-	Bot *TrayRow
+	Bot TrayRow
 }
 
-// BuildTrayColumns builds compact vertical column pairs from the current Snapshot and TrayConfig.
+// BuildTrayColumns builds single or paired readings from the current Snapshot and TrayConfig.
 func BuildTrayColumns(snap *domain.Snapshot, cfg TrayConfig) []TrayColumn {
 	cfg = cfg.normalized()
 	if snap == nil || cfg.Style == TrayStyleIconOnly || !cfg.HasMetrics() {
 		return nil
 	}
+	if cfg.Style == TrayStyleCompact {
+		var cols []TrayColumn
+		for _, row := range compactRows(snap, cfg) {
+			cols = append(cols, TrayColumn{Top: row})
+		}
+		return cols
+	}
 	pt := latestSystem(snap)
-
-	var scalars []TrayRow
-	if cfg.ShowCPU {
-		scalars = append(scalars, cfg.percentage("CPU", ptCPU(pt)))
-	}
-	if cfg.ShowMem {
-		scalars = append(scalars, cfg.percentage("MEM", ptMemPct(pt)))
-	}
-	if cfg.ShowGPU {
-		scalars = append(scalars, cfg.percentage("GPU", ptGPU(pt)))
-	}
+	scalars := cfg.usageRows(pt)
 	if cfg.ShowAI {
-		scalars = append(scalars, cfg.percentage("AI", snapAIPct(snap)))
+		scalars = append(scalars, cfg.percentage("AI", snapAIPct(snap), s.Color{}))
 	}
 
 	var cols []TrayColumn
 	for i := 0; i < len(scalars); i += 2 {
 		col := TrayColumn{Top: scalars[i]}
 		if i+1 < len(scalars) {
-			bot := scalars[i+1]
-			col.Bot = &bot
+			col.Bot = scalars[i+1]
 		}
 		cols = append(cols, col)
 	}
@@ -161,10 +231,9 @@ func BuildTrayColumns(snap *domain.Snapshot, cfg TrayConfig) []TrayColumn {
 		if pt != nil {
 			tx, rx = pt.TxBPS, pt.RxBPS
 		}
-		bot := TrayRow{Label: "↓", Value: fmtCompactRate(rx)}
 		cols = append(cols, TrayColumn{
 			Top: TrayRow{Label: "↑", Value: fmtCompactRate(tx)},
-			Bot: &bot,
+			Bot: TrayRow{Label: "↓", Value: fmtCompactRate(rx)},
 		})
 	}
 
@@ -173,10 +242,9 @@ func BuildTrayColumns(snap *domain.Snapshot, cfg TrayConfig) []TrayColumn {
 		if pt != nil {
 			r, w = pt.ReadBPS, pt.WriteBPS
 		}
-		bot := TrayRow{Label: "W", Value: fmtCompactRate(w)}
 		cols = append(cols, TrayColumn{
 			Top: TrayRow{Label: "R", Value: fmtCompactRate(r)},
-			Bot: &bot,
+			Bot: TrayRow{Label: "W", Value: fmtCompactRate(w)},
 		})
 	}
 
@@ -189,31 +257,29 @@ func FormatTrayTitleWithConfig(snap *domain.Snapshot, cfg TrayConfig) string {
 	if snap == nil || cfg.Style == TrayStyleIconOnly || !cfg.HasMetrics() {
 		return ""
 	}
-	pt := latestSystem(snap)
-
 	var parts []string
-	if cfg.ShowCPU {
-		parts = append(parts, cfg.percentage("CPU", ptCPU(pt)).text())
+	for _, row := range compactRows(snap, cfg) {
+		parts = append(parts, row.text())
 	}
-	if cfg.ShowMem {
-		parts = append(parts, cfg.percentage("MEM", ptMemPct(pt)).text())
-	}
-	if cfg.ShowGPU {
-		parts = append(parts, cfg.percentage("GPU", ptGPU(pt)).text())
-	}
+	return strings.Join(parts, "  ")
+}
+
+func compactRows(snap *domain.Snapshot, cfg TrayConfig) []TrayRow {
+	pt := latestSystem(snap)
+	rows := cfg.usageRows(pt)
 	if pt == nil {
 		pt = &domain.SystemPoint{}
 	}
 	if cfg.ShowNet {
-		parts = append(parts, "↓"+fmtCompactRate(pt.RxBPS)+" ↑"+fmtCompactRate(pt.TxBPS))
+		rows = append(rows, TrayRow{Value: "↓" + fmtCompactRate(pt.RxBPS) + " ↑" + fmtCompactRate(pt.TxBPS)})
 	}
 	if cfg.ShowDisk {
-		parts = append(parts, "R"+fmtCompactRate(pt.ReadBPS)+" W"+fmtCompactRate(pt.WriteBPS))
+		rows = append(rows, TrayRow{Value: "R" + fmtCompactRate(pt.ReadBPS) + " W" + fmtCompactRate(pt.WriteBPS)})
 	}
 	if cfg.ShowAI {
-		parts = append(parts, cfg.percentage("AI", snapAIPct(snap)).text())
+		rows = append(rows, cfg.percentage("AI", snapAIPct(snap), s.Color{}))
 	}
-	return strings.Join(parts, "  ")
+	return rows
 }
 
 // DesktopTrayText provides a one-line panel label and the selected readings
@@ -232,7 +298,7 @@ func DesktopTrayText(appName string, snap *domain.Snapshot, cfg TrayConfig) (str
 	var top, bottom []string
 	for _, col := range BuildTrayColumns(snap, cfg) {
 		top = append(top, col.Top.text())
-		if col.Bot != nil {
+		if col.Bot.Value != "" {
 			bottom = append(bottom, col.Bot.text())
 		}
 	}
@@ -262,7 +328,7 @@ func FormatTrayPreview(snap *domain.Snapshot, cfg TrayConfig) string {
 	var groups []string
 	for _, col := range cols {
 		line := col.Top.text()
-		if col.Bot != nil {
+		if col.Bot.Value != "" {
 			line += " / " + col.Bot.text()
 		}
 		groups = append(groups, line)

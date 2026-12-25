@@ -126,6 +126,7 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 		return a.History == b.History
 	})
 	st.startBridge(c, onSnapshot)
+	st.shoot = bindScreenshot(host.Screenshot)
 
 	if st.host.NavSignal != nil {
 		ui.Watch(st.host.NavSignal.Get, func(target, _ string) {
@@ -216,6 +217,7 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 
 		// Right track: balances the left track and shows a subtle 6px health dot if any collector needs attention.
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 18, 0, 0), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+			screenshotButton(st.shoot)
 			ui.Dynamic(func() {
 				issue := firstHealthIssue(st.historyFrame.Get(), off)
 				if issue == nil {
@@ -295,8 +297,12 @@ func renderMainCanvas(st *appState) {
 	size := ui.Current().Size()
 	ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
 		ui.DynamicOn(st.page.Get, func(p string) {
-			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-				ui.Box().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr {
+			scroll := ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill))
+			if st.shoot != nil {
+				st.shoot.page = shotPage{scroll: scroll}
+			}
+			scroll.Children(func() {
+				body := ui.Box().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr {
 					if size.Get().Width < compactWidth {
 						return s.Padding(12, 16, 24, 16)
 					}
@@ -304,7 +310,11 @@ func renderMainCanvas(st *appState) {
 						return s.Padding(16, 20, 32, 20)
 					}
 					return s.Padding(16, 36, 36, 36)
-				})).Children(func() {
+				}))
+				if st.shoot != nil {
+					st.shoot.page.body = body
+				}
+				body.Children(func() {
 					switch p {
 					case PageSystem:
 						ui.DynamicOn(st.disabled, func(off domain.ResourceMask) { viewSystem(st, off) })

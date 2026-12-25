@@ -75,7 +75,7 @@ var (
 
 func viewKeys(st *appState) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(32)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+		st.pageToolbar(ui.Column().Style(s.Width(s.Fill), s.Gap(12))).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(14)).Children(func() {
 				ui.Switch(st.keyboard, locales.MonitorKeys()).OnChange(func() {
 					st.toggleKeyboard(st.keyboard.Peek())

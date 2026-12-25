@@ -35,7 +35,7 @@ func hoverFrame(read func() *domain.Snapshot) (*ui.Memo[*domain.Snapshot], func(
 }
 
 // Flyout returns the borderless native view for the menu bar popover panel.
-func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMain func(), onNavigate func(page string), onQuit func()) func() {
+func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMain func(), onNavigate func(page string), onQuit func(), screenshots *ScreenshotHost) func() {
 	jump := func(page string) {
 		if onNavigate != nil {
 			onNavigate(page)
@@ -49,6 +49,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 	return func() {
 		c := ui.Current()
 		bindTheme(c)
+		shoot := bindScreenshot(screenshots)
 
 		vibrant := c.Vibrancy()
 		c.Root().Style(s.Dynamic(func() s.Attr {
@@ -66,21 +67,24 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 			})
 			if n := bits.OnesCount16(uint16((domain.CPU | domain.Memory | domain.GPU) &^ off)); n > 0 {
 				ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(n, s.Fr(1))), s.Gap(6)).Children(func() {
-					metric := func(label string, color s.Color, get func(*domain.SystemPoint) *float64) {
+					metric := func(kind domain.ResourceMask, label string, color s.Color, get func(*domain.SystemPoint) *float64) {
 						ui.Column().Style(s.Padding(5, 6), s.Gap(3), s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover))).Label(locales.QuickMetric(label)).OnClick(func() { jump(PageSystem) }).Children(func() {
 							ui.Text(label).Style(stMicroLabel)
 							ui.Text(func() string { return fmtPct(get(latestSystem(snap.Get()))) }).Style(stNum, s.FontSize(20), s.FontWeight(s.Semibold))
+							ui.Text(func() string {
+								return trayDetail(latestSystem(snap.Get()), kind)
+							}).Style(stNumMuted, s.FontSize(11), s.SingleLine(true))
 							livePlot{height: s.Height(24), fixedMax: 100}.draw(snap, locales.TrendLabel(label), liveSeries{color, get})
 						})
 					}
 					if off&domain.CPU == 0 {
-						metric("CPU", colAccent, ptCPU)
+						metric(domain.CPU, "CPU", colAccent, ptCPU)
 					}
 					if off&domain.Memory == 0 {
-						metric(locales.Memory(), colTeal, ptMemPct)
+						metric(domain.Memory, locales.Memory(), colTeal, ptMemPct)
 					}
 					if off&domain.GPU == 0 {
-						metric("GPU", colCyan, ptGPU)
+						metric(domain.GPU, "GPU", colCyan, ptGPU)
 					}
 				})
 			}
@@ -197,7 +201,11 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 
 			}
 			// Clean borderless actions row.
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(2, 0, 0, 0), s.Gap(4)).Children(func() {
+			actions := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(2, 0, 0, 0), s.Gap(4))
+			if shoot != nil {
+				shoot.page.actions = actions
+			}
+			actions.Children(func() {
 				ui.Text(locales.OpenShihen()).Style(
 					s.FontSize(12),
 					s.FontWeight(s.Medium),
@@ -212,6 +220,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 					}
 				})
 				ui.Spacer()
+				screenshotButton(shoot)
 				ui.Box().Style(
 					s.Width(26),
 					s.Height(26),

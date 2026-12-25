@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -605,13 +606,14 @@ func TestSettingsAndHostActions(t *testing.T) {
 func TestFlyoutAndTrayTitle(t *testing.T) {
 	nowMS := time.Date(2026, 12, 18, 23, 0, 0, 0, time.Local).UnixMilli()
 	snap := sampleSnapshot(nowMS)
+	snap.Recent[len(snap.Recent)-1].CPUCores = 10
 	if got := FormatTrayTitle(snap); got != "CPU 21%  MEM 50%" {
 		t.Fatalf("unexpected default compact tray title %q", got)
 	}
 	cfg := DefaultTrayConfig()
 	cfg.ShowNet = true
 	cols := BuildTrayColumns(snap, cfg)
-	if len(cols) != 2 || cols[0].Top.Label != "CPU" || cols[0].Bot == nil || cols[0].Bot.Label != "MEM" || cols[1].Top.Label != "↑" {
+	if len(cols) != 2 || cols[0].Top.Label != "CPU" || cols[0].Bot.Label != "MEM" || cols[1].Top.Label != "↑" {
 		t.Fatalf("unexpected tray columns: %+v", cols)
 	}
 	cfgPath := filepath.Join(t.TempDir(), "tray.json")
@@ -626,7 +628,7 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 	sig := ui.NewSignalFunc[*domain.Snapshot](snap, nil)
 	opened, quit := false, false
 	var navigated []string
-	tt := ui.NewTester(Flyout(sig, 0, func() { opened = true }, func(p string) { navigated = append(navigated, p) }, func() { quit = true }), 348, 580)
+	tt := ui.NewTester(Flyout(sig, 0, func() { opened = true }, func(p string) { navigated = append(navigated, p) }, func() { quit = true }, nil), 348, 580)
 	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
@@ -640,17 +642,22 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 		t.Fatalf("unexpected value-only preview %q", preview)
 	}
 	if runtime.GOOS == "darwin" {
-		pngBytes, w, h, ok := RenderTrayStacked(cols)
+		pngBytes, w, h, ok := RenderTray(cols, cfg.Style, false)
 		if !ok || len(pngBytes) < 64 || w < 40 || h != 22 {
-			t.Fatalf("RenderTrayStacked failed: ok=%v len=%d w=%d h=%d", ok, len(pngBytes), w, h)
+			t.Fatalf("RenderTray failed: ok=%v len=%d w=%d h=%d", ok, len(pngBytes), w, h)
 		}
-		if _, narrow, _, ok := RenderTrayStacked(values); !ok || narrow >= w {
+		if _, narrow, _, ok := RenderTray(values, cfg.Style, false); !ok || narrow >= w {
 			t.Fatalf("expected a narrower menu bar image without names: %d vs %d", narrow, w)
 		}
 	}
 
 	if !tt.HasText("Google Chrome") || !tt.HasText("15.2%") || !tt.HasText("21.2%") || !tt.HasText("活跃 · 今天") {
 		t.Fatalf("expected live metrics and range badge in flyout, got %v", tt.Texts())
+	}
+	for _, detail := range []string{"2.1 / 10 核", "12.0 / 24 GB", "显存 450 MB"} {
+		if !tt.HasText(detail) || !strings.Contains(TrayTooltip("Shihen", snap, 0), detail) {
+			t.Errorf("missing tray detail %q in flyout or tooltip", detail)
+		}
 	}
 	if !tt.HasText("电量") || !tt.HasText("82%") || !tt.HasText("已接电源") {
 		t.Fatalf("expected battery level and power source, got %v", tt.Texts())
@@ -722,7 +729,7 @@ func TestFlyoutLiveRanking(t *testing.T) {
 		t.Fatalf("unexpected ranking or mutated snapshot: %v", top)
 	}
 	sig := ui.NewSignalFunc[*domain.Snapshot](nil, nil)
-	tt := ui.NewTester(Flyout(sig, 0, nil, nil, nil), 348, 580)
+	tt := ui.NewTester(Flyout(sig, 0, nil, nil, nil, nil), 348, 580)
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
@@ -986,7 +993,7 @@ func TestNetworkMonitorControlsSurfaces(t *testing.T) {
 	if got := cfg.Visible(domain.Network); got.ShowNet || !got.ShowDisk {
 		t.Fatal(got)
 	}
-	panel := ui.NewTester(Flyout(ui.NewSignalFunc(snap, nil), domain.Network|domain.Power, nil, nil, nil), 348, 580)
+	panel := ui.NewTester(Flyout(ui.NewSignalFunc(snap, nil), domain.Network|domain.Power, nil, nil, nil, nil), 348, 580)
 	t.Cleanup(panel.Close)
 	panel.SetLocale("zh-Hans")
 	panel.Frame()
@@ -1007,7 +1014,7 @@ func TestTrayQuotaRings(t *testing.T) {
 	add("agy", "gemini-5h", 100)
 	add("agy", "gemini-weekly", 63)
 	sig := ui.NewSignalFunc[*domain.Snapshot](snap, nil)
-	tt := ui.NewTester(Flyout(sig, 0, func() {}, nil, func() {}), 348, 580)
+	tt := ui.NewTester(Flyout(sig, 0, func() {}, nil, func() {}, nil), 348, 580)
 	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-Hans")
 	tt.Frame()

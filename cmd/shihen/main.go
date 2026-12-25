@@ -59,6 +59,9 @@ func main() {
 		eng                 *service.Engine
 		dbPath              string
 		lastTrayKey         string
+		lastTrayStyle       string
+		lastTrayCols        []shihenui.TrayColumn
+		lastTrayDark        bool
 		lastTrayTip         string
 		lastSnap            *domain.Snapshot
 		trayCfg             = shihenui.DefaultTrayConfig()
@@ -121,6 +124,29 @@ func main() {
 		}
 	}
 
+	screenshot := func(target **mygo.Window) *shihenui.ScreenshotHost {
+		return &shihenui.ScreenshotHost{
+			Capture: func() ([]byte, error) {
+				mu.Lock()
+				w := *target
+				mu.Unlock()
+				if w == nil {
+					return nil, errors.New("window closed")
+				}
+				return w.CapturePage()
+			},
+			Preferences: func() shihenui.ScreenshotPrefs {
+				mu.Lock()
+				defer mu.Unlock()
+				return prefs.Screenshot
+			},
+			SetPreferences: func(next shihenui.ScreenshotPrefs) {
+				updatePrefs(func(p *appPrefs) { p.Screenshot = next })
+			},
+			Output: outputScreenshot,
+		}
+	}
+
 	toggleFlyout := func() {
 		mu.Lock()
 		fl := flyout
@@ -153,7 +179,7 @@ func main() {
 			Focusable:  true,
 			Shadow:     true,
 			Popover:    true,
-			Content:    ui.View(shihenui.Flyout(panelSnap, off, showMain, navigateMain, mygo.App.Quit)),
+			Content:    ui.View(shihenui.Flyout(panelSnap, off, showMain, navigateMain, mygo.App.Quit, screenshot(&flyout))),
 		})
 		mu.Lock()
 		flyout = panel
@@ -323,13 +349,16 @@ func main() {
 				// Show the selected metrics with placeholders until the first sample.
 				snap = &domain.Snapshot{}
 			}
-			key := cfg.Style + "|" + shihenui.FormatTrayPreview(snap, cfg)
+			dark := tr.Dark()
+			cols := shihenui.BuildTrayColumns(snap, cfg)
 			mu.Lock()
 			if hovered && lastTrayTip != "" {
 				tip = lastTrayTip
 			}
-			tipChanged, iconChanged := tip != lastTrayTip, key != lastTrayKey
-			lastTrayTip, lastTrayKey = tip, key
+			tipChanged := tip != lastTrayTip
+			iconChanged := cfg.Style != lastTrayStyle || dark != lastTrayDark || !slices.Equal(cols, lastTrayCols)
+			lastTrayStyle, lastTrayDark, lastTrayCols = cfg.Style, dark, cols
+			lastTrayTip = tip
 			mu.Unlock()
 			if tipChanged {
 				tr.SetToolTip(tip)
@@ -344,15 +373,11 @@ func main() {
 				tr.SetTitle("")
 				return
 			}
-			if cfg.Style == shihenui.TrayStyleStacked {
-				cols := shihenui.BuildTrayColumns(snap, cfg)
-				if pngData, w, h, ok := shihenui.RenderTrayStacked(cols); ok {
-					_ = tr.SetIconSize(pngData, true, w, h)
-					tr.SetTitle("")
-					return
-				}
+			if pngData, w, h, ok := shihenui.RenderTray(cols, cfg.Style, dark); ok {
+				_ = tr.SetIconSize(pngData, false, w, h)
+				tr.SetTitle("")
+				return
 			}
-			// Compact single-line text mode: omit the icon so the menu bar stays tight.
 			title := shihenui.FormatTrayTitleWithConfig(snap, cfg)
 			if title == "" {
 				_ = tr.SetIconSize(trayIcon, true, 16, 16)
@@ -363,6 +388,14 @@ func main() {
 			tr.SetTitle(title)
 		}
 
+		if runtime.GOOS == "darwin" && tr != nil {
+			tr.OnAppearanceChange(func() {
+				mu.Lock()
+				snap, cfg := lastSnap, trayCfg
+				mu.Unlock()
+				applyTray(snap, cfg)
+			})
+		}
 		applyTray(nil, trayCfg)
 
 		// The fanout runs off the main thread. Render from the latest state
@@ -442,7 +475,8 @@ func main() {
 		}
 		accounts := service.NewAccounts()
 		host := shihenui.HostActions{
-			Accounts: accounts,
+			Screenshot: screenshot(&win),
+			Accounts:   accounts,
 			QuickViewShortcut: func() (ui.KeyShortcut, bool) {
 				mu.Lock()
 				saved := prefs.QuickViewKey
@@ -803,16 +837,17 @@ func guidePermission(ctx context.Context, kind string) {
 }
 
 type appPrefs struct {
-	QuickViewKey    string                 `json:"quick_view_key,omitempty"`
-	HistorySettings domain.HistorySettings `json:"history,omitzero"`
-	AISettings      domain.AISettings      `json:"ai,omitzero"`
-	Theme           string                 `json:"theme,omitempty"`
-	SidebarOpen     bool                   `json:"sidebar_open"`
-	SeparateRanges  bool                   `json:"separate_ranges,omitempty"`
-	StartHidden     bool                   `json:"start_hidden"`
-	KeyboardEnabled bool                   `json:"keyboard_enabled"`
-	IdleMinutes     int                    `json:"idle_minutes,omitempty"`
-	RetentionDays   *int                   `json:"retention_days,omitempty"`
+	Screenshot      shihenui.ScreenshotPrefs `json:"screenshot,omitzero"`
+	QuickViewKey    string                   `json:"quick_view_key,omitempty"`
+	HistorySettings domain.HistorySettings   `json:"history,omitzero"`
+	AISettings      domain.AISettings        `json:"ai,omitzero"`
+	Theme           string                   `json:"theme,omitempty"`
+	SidebarOpen     bool                     `json:"sidebar_open"`
+	SeparateRanges  bool                     `json:"separate_ranges,omitempty"`
+	StartHidden     bool                     `json:"start_hidden"`
+	KeyboardEnabled bool                     `json:"keyboard_enabled"`
+	IdleMinutes     int                      `json:"idle_minutes,omitempty"`
+	RetentionDays   *int                     `json:"retention_days,omitempty"`
 }
 
 func (p appPrefs) disabled() domain.ResourceMask {

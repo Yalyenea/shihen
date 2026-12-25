@@ -87,6 +87,7 @@ func navItems(off domain.ResourceMask) []navItem {
 // HostActions connects the pure UI package to OS/host actions owned by cmd/shihen.
 // Zero values are valid for headless tests via Root(dash).
 type HostActions struct {
+	Screenshot           *ScreenshotHost
 	Accounts             domain.AccountManager
 	QuickViewShortcut    func() (ui.KeyShortcut, bool)
 	SetQuickViewShortcut func(ui.KeyShortcut) error
@@ -121,6 +122,7 @@ type HostActions struct {
 
 // appState owns reactive UI signals for a mounted window.
 type appState struct {
+	shoot           *screenshots
 	revealAccounts  bool
 	revealAgents    bool
 	revealAccountID string
