@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strconv"
 	"time"
 
 	"shihen/internal/domain"
@@ -16,7 +17,10 @@ const loadMetrics = domain.CPU | domain.GPU | domain.Memory
 func sysViewLoad(st *appState, off domain.ResourceMask) {
 	expanded := ui.NewSignal(false)
 	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-		sectionHeader(locales.AnomalyEvents(), nil)
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(9)).Children(func() {
+			ui.Icon(icoSystem).Style(s.Width(21), s.Height(21), s.TextColor(colAccent))
+			ui.Text(locales.AnomalyEvents()).Style(stSecTitle, s.FontSize(19))
+		})
 		ui.Text(locales.AnomalyRules()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
 		ui.Show(func() bool {
 			cfg := st.recording.Get()
@@ -40,10 +44,16 @@ func sysViewLoad(st *appState, off domain.ResourceMask) {
 				}
 			}
 			if total == 0 {
-				ui.Text(locales.AnomalyEmpty()).Style(stBody, s.Padding(16, 0))
+				ui.Column().Style(s.Width(s.Fill), s.Padding(42, 16), s.Align(s.Center), s.Gap(14)).Children(func() {
+					ui.Icon(icoSystem).Style(s.Width(38), s.Height(38), s.TextColor(colSubtle))
+					ui.Text(locales.AnomalyEmpty()).Style(stMuted, s.FontSize(14))
+				})
 				return
 			}
-			ui.Text(locales.AnomalyNote()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+				ui.Text(locales.Records(strconv.Itoa(total))).Style(stNum, s.TextColor(colAccent))
+				ui.Text(locales.AnomalyNote()).Style(stMuted, s.Grow(1), s.MinWidth(0), s.LineHeight(1.4))
+			})
 			cols := s.Of(s.Width(s.Fill), s.Columns(s.Tracks(s.Fixed(118), s.Fixed(112), s.Fixed(84), s.Fr(1))), s.Gap(10), s.Align(s.Center), s.Padding(8, 0),
 				s.When(narrowWindow(), s.Columns(s.Tracks(s.Fixed(88), s.Fixed(94), s.Fixed(64), s.Fr(1))), s.Gap(6)))
 			ui.Box().Style(cols).Children(func() {
@@ -85,7 +95,7 @@ func loadRow(e domain.LoadEvent, cols s.Attr, off domain.ResourceMask) {
 		})
 		ui.Column().Style(s.Gap(3)).Children(func() {
 			ui.Text(metric).Style(stBody)
-			ui.Text(peak).Style(stNum, s.TextColor(color))
+			ui.Text(peak).Style(stNum, s.AlignSelf(s.Start), s.TextColor(color))
 		})
 		ui.Text(fmtDurationMS(e.EndMS - e.StartMS)).Style(stNumMuted).Tooltip(stamp(e.StartMS) + " – " + stamp(e.EndMS))
 		if e.AppName == "" || off&domain.ActivityMonitor != 0 {

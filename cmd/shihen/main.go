@@ -572,6 +572,21 @@ func main() {
 			OpenPermission: func(kind string) {
 				go guidePermission(bootCtx, kind)
 			},
+			Temperatures: collector.Temperatures,
+			PickDiskFolder: func() (string, error) {
+				mu.Lock()
+				parent := win
+				mu.Unlock()
+				paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: parent, Directory: true, Title: locales.DriveChoose()})
+				if errors.Is(err, mygo.ErrCanceled) || (err == nil && len(paths) == 0) {
+					return "", nil
+				}
+				if err != nil {
+					return "", err
+				}
+				return paths[0], nil
+			},
+			RevealDiskItem: mygo.Shell.ShowItemInFolder,
 			ShowDBInFolder: func() {
 				mu.Lock()
 				p := dbPath

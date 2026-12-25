@@ -61,12 +61,8 @@ func (plot livePlot) draw(snap *ui.Signal[*domain.Snapshot], label string, serie
 		r.Y += 2
 		r.H = max(1, r.H-4)
 		if plot.grid {
-			grid := p.Theme().Resolve(colInk).Alpha(.09)
-			for i := range 13 {
-				x := r.X + r.W*float32(i)/12
-				p.Line(x, r.Y, x, r.Y+r.H, 1, grid)
-			}
-			for i := range 5 {
+			grid := p.Theme().Resolve(colInk).Alpha(.065)
+			for i := 1; i <= 4; i++ {
 				y := r.Y + r.H*float32(i)/4
 				p.Line(r.X, y, r.X+r.W, y, 1, grid)
 			}
@@ -115,7 +111,12 @@ func (plot livePlot) draw(snap *ui.Signal[*domain.Snapshot], label string, serie
 			}
 			color := p.Theme().Resolve(line.color)
 			if j == 0 {
-				p.FillPath(chart.Area(r, xs, nil, ys, chart.CurveMonotone), color.Alpha(.11))
+				fill := chart.Area(r, xs, nil, ys, chart.CurveMonotone)
+				if plot.grid {
+					p.FillPathGradient(fill, ui.LinearGradient{From: color.Alpha(.22), To: color.Alpha(.015), Angle: 180})
+				} else {
+					p.FillPath(fill, color.Alpha(.11))
+				}
 			}
 			p.StrokePath(chart.Line(r, xs, ys, chart.CurveMonotone), 1.6, color)
 			if i := len(xs) - 1; plot.grid && !math.IsNaN(float64(ys[i])) {

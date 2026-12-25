@@ -4390,6 +4390,462 @@ func (msgs Messages) Write() string {
 	return Catalog.Format(msgs.locale, "write", nil)
 }
 
+// DriveHealth says "系统盘健康"
+// in the language the app shows.
+func DriveHealth() string {
+	return Catalog.Say("driveHealth", nil)
+}
+
+// DriveHealth says "系统盘健康"
+// in the language of msgs.
+func (msgs Messages) DriveHealth() string {
+	return Catalog.Format(msgs.locale, "driveHealth", nil)
+}
+
+// DriveOK says "正常"
+// in the language the app shows.
+func DriveOK() string {
+	return Catalog.Say("driveOK", nil)
+}
+
+// DriveOK says "正常"
+// in the language of msgs.
+func (msgs Messages) DriveOK() string {
+	return Catalog.Format(msgs.locale, "driveOK", nil)
+}
+
+// DriveWarning says "警告"
+// in the language the app shows.
+func DriveWarning() string {
+	return Catalog.Say("driveWarning", nil)
+}
+
+// DriveWarning says "警告"
+// in the language of msgs.
+func (msgs Messages) DriveWarning() string {
+	return Catalog.Format(msgs.locale, "driveWarning", nil)
+}
+
+// DriveUnknown says "健康状态未知"
+// in the language the app shows.
+func DriveUnknown() string {
+	return Catalog.Say("driveUnknown", nil)
+}
+
+// DriveUnknown says "健康状态未知"
+// in the language of msgs.
+func (msgs Messages) DriveUnknown() string {
+	return Catalog.Format(msgs.locale, "driveUnknown", nil)
+}
+
+// DriveHelp says "系统或设备未提供健康数据，或当前账户无权读取。"
+// in the language the app shows.
+func DriveHelp() string {
+	return Catalog.Say("driveHelp", nil)
+}
+
+// DriveHelp says "系统或设备未提供健康数据，或当前账户无权读取。"
+// in the language of msgs.
+func (msgs Messages) DriveHelp() string {
+	return Catalog.Format(msgs.locale, "driveHelp", nil)
+}
+
+// DriveLinuxHelp says "需要 smartctl 和系统盘读取权限。"
+// in the language the app shows.
+func DriveLinuxHelp() string {
+	return Catalog.Say("driveLinuxHelp", nil)
+}
+
+// DriveLinuxHelp says "需要 smartctl 和系统盘读取权限。"
+// in the language of msgs.
+func (msgs Messages) DriveLinuxHelp() string {
+	return Catalog.Format(msgs.locale, "driveLinuxHelp", nil)
+}
+
+// DriveRefresh says "刷新健康信息"
+// in the language the app shows.
+func DriveRefresh() string {
+	return Catalog.Say("driveRefresh", nil)
+}
+
+// DriveRefresh says "刷新健康信息"
+// in the language of msgs.
+func (msgs Messages) DriveRefresh() string {
+	return Catalog.Format(msgs.locale, "driveRefresh", nil)
+}
+
+// DriveUpdated says "更新于 %s"
+// in the language the app shows.
+func DriveUpdated() string {
+	return Catalog.Say("driveUpdated", nil)
+}
+
+// DriveUpdated says "更新于 %s"
+// in the language of msgs.
+func (msgs Messages) DriveUpdated() string {
+	return Catalog.Format(msgs.locale, "driveUpdated", nil)
+}
+
+// DriveCapacity says "总容量"
+// in the language the app shows.
+func DriveCapacity() string {
+	return Catalog.Say("driveCapacity", nil)
+}
+
+// DriveCapacity says "总容量"
+// in the language of msgs.
+func (msgs Messages) DriveCapacity() string {
+	return Catalog.Format(msgs.locale, "driveCapacity", nil)
+}
+
+// DriveLife says "预估剩余寿命"
+// in the language the app shows.
+func DriveLife() string {
+	return Catalog.Say("driveLife", nil)
+}
+
+// DriveLife says "预估剩余寿命"
+// in the language of msgs.
+func (msgs Messages) DriveLife() string {
+	return Catalog.Format(msgs.locale, "driveLife", nil)
+}
+
+// DriveLifeTip says "根据设备报告的寿命消耗估算，不能预测故障时间。"
+// in the language the app shows.
+func DriveLifeTip() string {
+	return Catalog.Say("driveLifeTip", nil)
+}
+
+// DriveLifeTip says "根据设备报告的寿命消耗估算，不能预测故障时间。"
+// in the language of msgs.
+func (msgs Messages) DriveLifeTip() string {
+	return Catalog.Format(msgs.locale, "driveLifeTip", nil)
+}
+
+// DriveSpare says "可用备用空间"
+// in the language the app shows.
+func DriveSpare() string {
+	return Catalog.Say("driveSpare", nil)
+}
+
+// DriveSpare says "可用备用空间"
+// in the language of msgs.
+func (msgs Messages) DriveSpare() string {
+	return Catalog.Format(msgs.locale, "driveSpare", nil)
+}
+
+// DriveSpareTip says "SSD 用于替换坏块的备用空间比例。"
+// in the language the app shows.
+func DriveSpareTip() string {
+	return Catalog.Say("driveSpareTip", nil)
+}
+
+// DriveSpareTip says "SSD 用于替换坏块的备用空间比例。"
+// in the language of msgs.
+func (msgs Messages) DriveSpareTip() string {
+	return Catalog.Format(msgs.locale, "driveSpareTip", nil)
+}
+
+// SensorTemperature says "当前读数最高的%s温度传感器"
+// in the language the app shows.
+func SensorTemperature() string {
+	return Catalog.Say("sensorTemperature", nil)
+}
+
+// SensorTemperature says "当前读数最高的%s温度传感器"
+// in the language of msgs.
+func (msgs Messages) SensorTemperature() string {
+	return Catalog.Format(msgs.locale, "sensorTemperature", nil)
+}
+
+// DriveTemp says "温度"
+// in the language the app shows.
+func DriveTemp() string {
+	return Catalog.Say("driveTemp", nil)
+}
+
+// DriveTemp says "温度"
+// in the language of msgs.
+func (msgs Messages) DriveTemp() string {
+	return Catalog.Format(msgs.locale, "driveTemp", nil)
+}
+
+// DriveWritten says "累计写入"
+// in the language the app shows.
+func DriveWritten() string {
+	return Catalog.Say("driveWritten", nil)
+}
+
+// DriveWritten says "累计写入"
+// in the language of msgs.
+func (msgs Messages) DriveWritten() string {
+	return Catalog.Format(msgs.locale, "driveWritten", nil)
+}
+
+// DriveHours says "通电时间"
+// in the language the app shows.
+func DriveHours() string {
+	return Catalog.Say("driveHours", nil)
+}
+
+// DriveHours says "通电时间"
+// in the language of msgs.
+func (msgs Messages) DriveHours() string {
+	return Catalog.Format(msgs.locale, "driveHours", nil)
+}
+
+// DriveErrors says "介质错误"
+// in the language the app shows.
+func DriveErrors() string {
+	return Catalog.Say("driveErrors", nil)
+}
+
+// DriveErrors says "介质错误"
+// in the language of msgs.
+func (msgs Messages) DriveErrors() string {
+	return Catalog.Format(msgs.locale, "driveErrors", nil)
+}
+
+// DriveFilter says "筛选当前目录"
+// in the language the app shows.
+func DriveFilter() string {
+	return Catalog.Say("driveFilter", nil)
+}
+
+// DriveFilter says "筛选当前目录"
+// in the language of msgs.
+func (msgs Messages) DriveFilter() string {
+	return Catalog.Format(msgs.locale, "driveFilter", nil)
+}
+
+// DriveNoMatch says "没有匹配的项目"
+// in the language the app shows.
+func DriveNoMatch() string {
+	return Catalog.Say("driveNoMatch", nil)
+}
+
+// DriveNoMatch says "没有匹配的项目"
+// in the language of msgs.
+func (msgs Messages) DriveNoMatch() string {
+	return Catalog.Format(msgs.locale, "driveNoMatch", nil)
+}
+
+// DriveAnalyzePath says "分析 %s"
+// in the language the app shows.
+func DriveAnalyzePath() string {
+	return Catalog.Say("driveAnalyzePath", nil)
+}
+
+// DriveAnalyzePath says "分析 %s"
+// in the language of msgs.
+func (msgs Messages) DriveAnalyzePath() string {
+	return Catalog.Format(msgs.locale, "driveAnalyzePath", nil)
+}
+
+// DriveAnalyze says "分析应用"
+// in the language the app shows.
+func DriveAnalyze() string {
+	return Catalog.Say("driveAnalyze", nil)
+}
+
+// DriveAnalyze says "分析应用"
+// in the language of msgs.
+func (msgs Messages) DriveAnalyze() string {
+	return Catalog.Format(msgs.locale, "driveAnalyze", nil)
+}
+
+// DriveDirectories says "更多目录"
+// in the language the app shows.
+func DriveDirectories() string {
+	return Catalog.Say("driveDirectories", nil)
+}
+
+// DriveDirectories says "更多目录"
+// in the language of msgs.
+func (msgs Messages) DriveDirectories() string {
+	return Catalog.Format(msgs.locale, "driveDirectories", nil)
+}
+
+// DriveChoose says "选择文件夹…"
+// in the language the app shows.
+func DriveChoose() string {
+	return Catalog.Say("driveChoose", nil)
+}
+
+// DriveChoose says "选择文件夹…"
+// in the language of msgs.
+func (msgs Messages) DriveChoose() string {
+	return Catalog.Format(msgs.locale, "driveChoose", nil)
+}
+
+// DriveScanning says "正在分析"
+// in the language the app shows.
+func DriveScanning() string {
+	return Catalog.Say("driveScanning", nil)
+}
+
+// DriveScanning says "正在分析"
+// in the language of msgs.
+func (msgs Messages) DriveScanning() string {
+	return Catalog.Format(msgs.locale, "driveScanning", nil)
+}
+
+// DriveItems says "%d 项"
+// in the language the app shows.
+func DriveItems() string {
+	return Catalog.Say("driveItems", nil)
+}
+
+// DriveItems says "%d 项"
+// in the language of msgs.
+func (msgs Messages) DriveItems() string {
+	return Catalog.Format(msgs.locale, "driveItems", nil)
+}
+
+// DriveSkipped says "已跳过 %d 项"
+// in the language the app shows.
+func DriveSkipped() string {
+	return Catalog.Say("driveSkipped", nil)
+}
+
+// DriveSkipped says "已跳过 %d 项"
+// in the language of msgs.
+func (msgs Messages) DriveSkipped() string {
+	return Catalog.Format(msgs.locale, "driveSkipped", nil)
+}
+
+// DriveUsage says "空间分布"
+// in the language the app shows.
+func DriveUsage() string {
+	return Catalog.Say("driveUsage", nil)
+}
+
+// DriveUsage says "空间分布"
+// in the language of msgs.
+func (msgs Messages) DriveUsage() string {
+	return Catalog.Format(msgs.locale, "driveUsage", nil)
+}
+
+// DriveSmall says "小文件合计（< 1 MiB）"
+// in the language the app shows.
+func DriveSmall() string {
+	return Catalog.Say("driveSmall", nil)
+}
+
+// DriveSmall says "小文件合计（< 1 MiB）"
+// in the language of msgs.
+func (msgs Messages) DriveSmall() string {
+	return Catalog.Format(msgs.locale, "driveSmall", nil)
+}
+
+// DriveScanHint says "从外到内显示三层目录，点击色段或目录查看明细。"
+// in the language the app shows.
+func DriveScanHint() string {
+	return Catalog.Say("driveScanHint", nil)
+}
+
+// DriveScanHint says "从外到内显示三层目录，点击色段或目录查看明细。"
+// in the language of msgs.
+func (msgs Messages) DriveScanHint() string {
+	return Catalog.Format(msgs.locale, "driveScanHint", nil)
+}
+
+// DriveAllocation says "按文件分配空间估算。共享数据块可能重复计入，未统计符号链接和其他挂载点。"
+// in the language the app shows.
+func DriveAllocation() string {
+	return Catalog.Say("driveAllocation", nil)
+}
+
+// DriveAllocation says "按文件分配空间估算。共享数据块可能重复计入，未统计符号链接和其他挂载点。"
+// in the language of msgs.
+func (msgs Messages) DriveAllocation() string {
+	return Catalog.Format(msgs.locale, "driveAllocation", nil)
+}
+
+// DriveEmpty says "未找到占用磁盘空间的文件"
+// in the language the app shows.
+func DriveEmpty() string {
+	return Catalog.Say("driveEmpty", nil)
+}
+
+// DriveEmpty says "未找到占用磁盘空间的文件"
+// in the language of msgs.
+func (msgs Messages) DriveEmpty() string {
+	return Catalog.Format(msgs.locale, "driveEmpty", nil)
+}
+
+// DriveFailed says "无法分析该目录。%s"
+// in the language the app shows.
+func DriveFailed() string {
+	return Catalog.Say("driveFailed", nil)
+}
+
+// DriveFailed says "无法分析该目录。%s"
+// in the language of msgs.
+func (msgs Messages) DriveFailed() string {
+	return Catalog.Format(msgs.locale, "driveFailed", nil)
+}
+
+// DriveRescan says "重新分析"
+// in the language the app shows.
+func DriveRescan() string {
+	return Catalog.Say("driveRescan", nil)
+}
+
+// DriveRescan says "重新分析"
+// in the language of msgs.
+func (msgs Messages) DriveRescan() string {
+	return Catalog.Format(msgs.locale, "driveRescan", nil)
+}
+
+// DriveReveal says "在文件管理器中显示"
+// in the language the app shows.
+func DriveReveal() string {
+	return Catalog.Say("driveReveal", nil)
+}
+
+// DriveReveal says "在文件管理器中显示"
+// in the language of msgs.
+func (msgs Messages) DriveReveal() string {
+	return Catalog.Format(msgs.locale, "driveReveal", nil)
+}
+
+// DriveParent says "上一级"
+// in the language the app shows.
+func DriveParent() string {
+	return Catalog.Say("driveParent", nil)
+}
+
+// DriveParent says "上一级"
+// in the language of msgs.
+func (msgs Messages) DriveParent() string {
+	return Catalog.Format(msgs.locale, "driveParent", nil)
+}
+
+// DrivePrevious says "上一页"
+// in the language the app shows.
+func DrivePrevious() string {
+	return Catalog.Say("drivePrevious", nil)
+}
+
+// DrivePrevious says "上一页"
+// in the language of msgs.
+func (msgs Messages) DrivePrevious() string {
+	return Catalog.Format(msgs.locale, "drivePrevious", nil)
+}
+
+// DriveNext says "下一页"
+// in the language the app shows.
+func DriveNext() string {
+	return Catalog.Say("driveNext", nil)
+}
+
+// DriveNext says "下一页"
+// in the language of msgs.
+func (msgs Messages) DriveNext() string {
+	return Catalog.Format(msgs.locale, "driveNext", nil)
+}
+
 // DiskIO says "磁盘 I/O"
 // in the language the app shows.
 func DiskIO() string {

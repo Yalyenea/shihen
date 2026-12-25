@@ -76,15 +76,20 @@ func viewSystem(st *appState, off domain.ResourceMask) {
 		}
 		return tabs[0].ID
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Gap(28), s.When(func() bool { return active() == SysTabOverview }, s.Gap(16))).Children(func() {
+	st.watchTemperatures(off, active)
+	size := ui.Current().Size()
+	compactTabs := func() bool { return size.Get().Width < 880 || st.sidebarOpen.Get() && size.Get().Width < 1040 }
+	ui.Column().Style(s.Width(s.Fill), s.Gap(24), s.When(narrowWindow(), s.Gap(16))).Children(func() {
 		// The selected tab may have been disabled from Settings.
 		st.pageToolbar(ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8))).Children(func() {
-			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ui.Row().Style(s.Gap(24), s.When(compactTabs, s.Gap(14)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				for _, item := range tabs {
 					id := item.ID
 					ui.Text(item.Label).Style(
-						stRangeTab, s.When(narrowWindow(), s.Padding(5, 6)),
-						s.When(func() bool { return active() == id }, stRangeTabActive),
+						stMicroLabel, s.FontSize(13), s.Padding(7, 0), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(colAccent)),
+						s.When(compactTabs, s.FontSize(12)),
+						s.BorderWidth(0, 0, 2, 0), s.BorderColor(colAccent.Alpha(0)),
+						s.When(func() bool { return active() == id }, s.TextColor(colInk), s.FontWeight(s.Semibold), s.BorderColor(colAccent)),
 					).Label(item.Label).OnClick(func() {
 						if id == SysTabOverview {
 							st.sysMode.Set(SysModeLive)
@@ -165,7 +170,7 @@ func sysViewCompute(st *appState, off domain.ResourceMask, open *ui.Set[string])
 	sortCol, sortDesc := st.computeSort, st.computeDesc
 	expanded := ui.NewSignal(false)
 
-	ui.Column().Style(s.Width(s.Fill), s.Gap(30)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(24)).Children(func() {
 		ui.DynamicOn(st.sysMode.Get, func(mode string) {
 			if mode == SysModeHistory && (cpu || gpu) {
 				metricRow(func() {
@@ -197,13 +202,7 @@ func sysViewCompute(st *appState, off domain.ResourceMask, open *ui.Set[string])
 
 			metricRow(func() {
 				if cpu {
-					kpi("CPU", func() string {
-						pt := latestSystem(st.snap.Get())
-						if pt == nil {
-							return "—"
-						}
-						return fmtPct(pt.CPUPct)
-					}, nil)
+					st.chipKPI("CPU", ptCPU)
 				}
 
 				if cpu {
@@ -217,13 +216,7 @@ func sysViewCompute(st *appState, off domain.ResourceMask, open *ui.Set[string])
 				}
 
 				if gpu {
-					kpi("GPU", func() string {
-						pt := latestSystem(st.snap.Get())
-						if pt == nil {
-							return "—"
-						}
-						return fmtPct(pt.GPUPct)
-					}, nil)
+					st.chipKPI("GPU", ptGPU)
 				}
 
 				if !cpu && off&domain.Thermal == 0 {
@@ -258,7 +251,7 @@ func sysViewCompute(st *appState, off domain.ResourceMask, open *ui.Set[string])
 		}
 		ui.DynamicOn(st.sysMode.Get, func(mode string) {
 			if mode == SysModeHistory {
-				ui.Box().Style(sectionGrid(40), s.When(!cpu || !gpu, s.Columns(s.Repeat(1, s.Fr(1))))).Children(func() {
+				ui.Box().Style(sectionGrid(24), s.When(!cpu || !gpu, s.Columns(s.Repeat(1, s.Fr(1))))).Children(func() {
 					if cpu {
 						ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 							sectionHeader(locales.CpuTrend(), nil)
@@ -291,7 +284,7 @@ func sysViewCompute(st *appState, off domain.ResourceMask, open *ui.Set[string])
 				return
 			}
 
-			ui.Box().Style(sectionGrid(40), s.When(!cpu || !gpu, s.Columns(s.Repeat(1, s.Fr(1))))).Children(func() {
+			ui.Box().Style(sectionGrid(24), s.When(!cpu || !gpu, s.Columns(s.Repeat(1, s.Fr(1))))).Children(func() {
 				if cpu {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 						sectionHeader("CPU", func() {
@@ -318,7 +311,7 @@ func sysViewCompute(st *appState, off domain.ResourceMask, open *ui.Set[string])
 								}).Style(stNumMuted)
 							})
 						})
-						livePlot{height: s.Height(96)}.draw(st.snap, locales.CpuCurve(), cpuUsage, cpuSystem)
+						livePlot{height: s.Height(124), grid: true}.draw(st.snap, locales.CpuCurve(), cpuUsage, cpuSystem)
 					})
 				}
 
@@ -336,7 +329,7 @@ func sysViewCompute(st *appState, off domain.ResourceMask, open *ui.Set[string])
 								return fmtPct(pt.GPUPct)
 							}).Style(stNumMuted)
 						})
-						livePlot{height: s.Height(96), fixedMax: 100}.draw(st.snap, locales.GpuCurve(), gpuUsage)
+						livePlot{height: s.Height(124), grid: true, fixedMax: 100}.draw(st.snap, locales.GpuCurve(), gpuUsage)
 					})
 				}
 			})
@@ -568,7 +561,7 @@ func sysViewMem(st *appState, off domain.ResourceMask, open *ui.Set[string]) {
 	sortDesc := ui.NewSignal(true)
 	expanded := ui.NewSignal(false)
 
-	ui.Column().Style(s.Width(s.Fill), s.Gap(30)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(24)).Children(func() {
 		ui.DynamicOn(st.sysMode.Get, func(mode string) {
 			if mode == SysModeHistory {
 				metricRow(func() {
@@ -690,13 +683,14 @@ func sysViewMem(st *appState, off domain.ResourceMask, open *ui.Set[string]) {
 				}
 				ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 					sectionHeader(locales.MemoryMix(), func() {
+						st.temperature(locales.Memory())
 						used := *pt.MemUsed
 						ui.Text(fmt.Sprintf("%s / %s (%.0f%%)", fmtBytes(used), fmtBytes(*pt.MemTotal), float64(used)*100/tot)).Style(stNumMuted)
 					})
 					ui.Row().Style(
 						s.Width(s.Fill),
-						s.Height(7),
-						s.Radius(3.5),
+						s.Height(14),
+						s.Radius(7),
 						s.Background(colTrack),
 						s.Overflow(s.Clip),
 						s.Gap(1),
@@ -750,7 +744,7 @@ func sysViewMem(st *appState, off domain.ResourceMask, open *ui.Set[string]) {
 					})
 					return
 				}
-				livePlot{height: s.Height(90), fixedMax: 100}.draw(st.snap, locales.MemoryCurve(), ramUsage)
+				livePlot{height: s.Height(112), grid: true, fixedMax: 100}.draw(st.snap, locales.MemoryCurve(), ramUsage)
 			})
 		})
 
@@ -918,13 +912,14 @@ func sysViewDisk(st *appState, off domain.ResourceMask, open *ui.Set[string]) {
 	sortDesc := ui.NewSignal(true)
 	expanded := ui.NewSignal(false)
 
-	ui.Column().Style(s.Width(s.Fill), s.Gap(30)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(24)).Children(func() {
 		point := func() *domain.SystemPoint {
 			if st.sysMode.Get() == SysModeHistory {
 				return historySystem(st.systemHistory.Get())
 			}
 			return latestSystem(st.snap.Get())
 		}
+		ui.Show(func() bool { return st.sysMode.Get() == SysModeLive }, func() { drivePanel(st) })
 		ui.DynamicOn(st.sysMode.Get, func(mode string) {
 			used, available, read, write := locales.SpaceUsed(), locales.SpaceAvailable(), locales.Read(), locales.Write()
 			if mode == SysModeHistory {
@@ -1016,15 +1011,17 @@ func sysViewDisk(st *appState, off domain.ResourceMask, open *ui.Set[string]) {
 					})
 					return
 				}
-				livePlot{height: s.Height(96)}.draw(st.snap, locales.DiskCurve(), diskRead, diskWrite)
+				livePlot{height: s.Height(124), grid: true}.draw(st.snap, locales.DiskCurve(), diskRead, diskWrite)
 			})
-			inlineMeter(locales.StorageSpace(), func() float64 {
-				pt := point()
-				if pt == nil || pt.DiskUsed == nil || pt.DiskTotal == nil || *pt.DiskTotal <= 0 {
-					return 0
-				}
-				return math.Min(100, float64(*pt.DiskUsed)*100/float64(*pt.DiskTotal))
-			}, &ui.MeterLevels{Warning: 80, Critical: 92, NormalColor: colAccent, WarningColor: colAmber, CriticalColor: colRose})
+			ui.Show(func() bool { return st.sysMode.Get() == SysModeHistory }, func() {
+				inlineMeter(locales.StorageSpace(), func() float64 {
+					pt := point()
+					if pt == nil || pt.DiskUsed == nil || pt.DiskTotal == nil || *pt.DiskTotal <= 0 {
+						return 0
+					}
+					return math.Min(100, float64(*pt.DiskUsed)*100/float64(*pt.DiskTotal))
+				}, &ui.MeterLevels{Warning: 80, Critical: 92, NormalColor: colAccent, WarningColor: colAmber, CriticalColor: colRose})
+			})
 		})
 
 		if off&domain.ActivityMonitor != 0 {
@@ -1235,7 +1232,7 @@ func sysViewNet(st *appState, off domain.ResourceMask, open *ui.Set[string]) {
 	sortDesc := ui.NewSignal(true)
 	expanded := ui.NewSignal(false)
 
-	ui.Column().Style(s.Width(s.Fill), s.Gap(30)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(24)).Children(func() {
 		ui.DynamicOn(st.sysMode.Get, func(mode string) {
 			hasApps := off&domain.ActivityMonitor == 0 && appResourceKinds()&domain.Network != 0
 			if mode == SysModeHistory && !hasApps {
@@ -1336,7 +1333,7 @@ func sysViewNet(st *appState, off domain.ResourceMask, open *ui.Set[string]) {
 					})
 					return
 				}
-				livePlot{height: s.Height(96)}.draw(st.snap, locales.NetCurve(), netDown, netUp)
+				livePlot{height: s.Height(124), grid: true}.draw(st.snap, locales.NetCurve(), netDown, netUp)
 			})
 		})
 

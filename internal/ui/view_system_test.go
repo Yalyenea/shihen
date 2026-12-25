@@ -103,3 +103,44 @@ func TestPerformanceWaitingForSamples(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 }
+
+func TestTemperatureViews(t *testing.T) {
+	d := newFakeDashboard()
+	d.initial = sampleSnapshot(time.Now().UnixMilli())
+	host := HostActions{Temperatures: func(off domain.ResourceMask) domain.Temperatures {
+		var t domain.Temperatures
+		if off&domain.CPU == 0 {
+			t.CPU = 65
+		}
+		if off&domain.GPU == 0 {
+			t.GPU = 48
+		}
+		if off&domain.Memory == 0 {
+			t.Memory = 41
+		}
+		return t
+	}}
+	tt := ui.NewTester(RootWithHost(d, host), 960, 680)
+	t.Cleanup(tt.Close)
+	tt.SetLocale("zh-Hans")
+	waitForText(t, tt, "Terminal")
+	for _, step := range []struct {
+		target string
+		values []string
+	}{
+		{"系统", []string{"65 °C", "48 °C", "41 °C"}},
+		{"CPU / GPU", []string{"65 °C", "48 °C"}},
+		{"内存", []string{"41 °C"}},
+		{"历史模式", nil},
+	} {
+		if err := tt.Click(step.target); err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range step.values {
+			waitForText(t, tt, v)
+		}
+	}
+	if tt.HasText("°C") {
+		t.Fatal("live temperature shown in history")
+	}
+}

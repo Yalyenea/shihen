@@ -21,36 +21,54 @@ func sysViewOverview(st *appState, off domain.ResourceMask) {
 	height := s.Dynamic(func() s.Attr {
 		h := size.Get().Height
 		if usage == 0 || rates == 0 {
-			return s.Height(min(320, max(120, h-320)))
+			return s.Height(min(320, max(120, h-310)))
 		}
-		return s.Height(min(220, max(72, (h-386)/2)))
+		reserved := float32(440)
+		if compact() {
+			reserved = 376
+		}
+		return s.Height(min(268, max(50, (h-reserved)/2)))
 	})
 	latest := func() *domain.SystemPoint { return latestSystem(st.snap.Get()) }
 	row := func(mask domain.ResourceMask, body func()) {
 		if mask == 0 {
 			return
 		}
-		ui.Box().Style(s.Width(s.Fill), s.Margin(0, -8, 0, -8), s.Columns(s.Repeat(bits.OnesCount16(uint16(mask)), s.Fr(1))), s.Gap(16), s.When(compact, s.Gap(2))).Children(body)
+		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(bits.OnesCount16(uint16(mask)), s.Fr(1))), s.Gap(36), s.When(compact, s.Gap(16))).Children(body)
 	}
-	panel := func(name, tab string, value func() string, body func()) {
-		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(8), s.Gap(10), s.Radius(10),
-			s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover))).Label(locales.SystemResource(name)).
+	resource := func(name, tab string, icon *ui.SVG, color s.Color, value func() string, body func()) {
+		hover := ui.NewSignal(false)
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(10), s.When(compact, s.Gap(6)), s.Cursor(s.CursorPointer)).OnHover(hover.Set).Label(locales.SystemResource(name)).
 			OnClick(func() { st.openLiveSystem(tab) }).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Baseline), s.Justify(s.SpaceBetween), s.Gap(4)).Children(func() {
-				ui.Text(name).Style(stSecTitle, s.When(compact, s.FontSize(13)))
-				v := ui.Text(value).Style(stKPIVal, s.FontSize(21), s.When(compact, s.FontSize(16)))
-				switch tab {
-				case SysTabNet:
-					v.Tooltip(locales.TrafficSum())
-				case SysTabDisk:
-					v.Tooltip(locales.DiskSum())
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7)).Children(func() {
+				ui.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(color), s.When(compact, s.Width(15), s.Height(15)))
+				ui.Text(name).Style(stSecTitle, s.FontSize(14), s.When(hover.Get, s.TextColor(color)), s.When(compact, s.FontSize(12)))
+				ui.Spacer()
+				if tab == SysTabCompute || tab == SysTabMem {
+					st.temperature(name)
 				}
+				ui.Show(func() bool { return !compact() }, func() {
+					ui.Icon(icoChevronRight).Style(stChevron, s.TextColor(colSubtle), s.When(hover.Get, s.TextColor(color)))
+				})
 			})
+			v := ui.Text(value).Style(stKPIVal, s.FontSize(28), s.When(compact, s.FontSize(20)))
+			switch tab {
+			case SysTabNet:
+				v.Tooltip(locales.TrafficSum())
+			case SysTabDisk:
+				v.Tooltip(locales.DiskSum())
+			}
 			body()
 		})
 	}
 	percent := func(name, tab, curve string, line liveSeries, detail func(*domain.SystemPoint) string) {
-		panel(name, tab, func() string { return fmtPct(line.value(latest())) }, func() {
+		icon := icoChip
+		if name == "GPU" {
+			icon = icoGPU
+		} else if tab == SysTabMem {
+			icon = icoRAM
+		}
+		resource(name, tab, icon, line.color, func() string { return fmtPct(line.value(latest())) }, func() {
 			livePlot{height: height, fixedMax: 100, grid: true}.draw(st.snap, curve, line)
 			ui.Text(func() string {
 				if pt := latest(); pt != nil {
@@ -61,7 +79,11 @@ func sysViewOverview(st *appState, off domain.ResourceMask) {
 		})
 	}
 	activity := func(name, tab, curve, first, second string, a, b liveSeries) {
-		panel(name, tab, func() string {
+		icon := icoNetwork
+		if tab == SysTabDisk {
+			icon = icoDrive
+		}
+		resource(name, tab, icon, a.color, func() string {
 			pt := latest()
 			if pt == nil {
 				return "—"
@@ -91,7 +113,7 @@ func sysViewOverview(st *appState, off domain.ResourceMask) {
 		})
 	}
 
-	ui.Column().Style(s.Width(s.Fill), s.Gap(20), s.When(compact, s.Gap(10))).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(32), s.When(compact, s.Gap(22))).Children(func() {
 		row(usage, func() {
 			if usage&domain.CPU != 0 {
 				percent("CPU", SysTabCompute, locales.CpuCurve(), cpuUsage, func(pt *domain.SystemPoint) string {
@@ -131,26 +153,30 @@ func sysViewOverview(st *appState, off domain.ResourceMask) {
 			}
 		})
 		row(enabled&(domain.Power|domain.Thermal|domain.Disk), func() {
-			status := func(name, tab string, reading func(*domain.SystemPoint) string) {
-				ui.Column().Style(s.MinWidth(0), s.Padding(8), s.Gap(4), s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover))).
+			status := func(name, tab string, icon *ui.SVG, reading func(*domain.SystemPoint) string) {
+				hover := ui.NewSignal(false)
+				ui.Row().Style(s.MinWidth(0), s.Align(s.Center), s.Gap(10), s.When(compact, s.Gap(5)), s.Cursor(s.CursorPointer)).OnHover(hover.Set).
 					Label(locales.SystemResource(name)).OnClick(func() { st.openLiveSystem(tab) }).Children(func() {
-					ui.Text(name).Style(stMicroLabel)
-					ui.Text(func() string {
-						if pt := latest(); pt != nil {
-							return reading(pt)
-						}
-						return "—"
-					}).Style(stNum, s.SingleLine(true), s.When(compact, s.FontSize(12)))
+					ui.Icon(icon).Style(s.Width(19), s.Height(19), s.TextColor(colAccent), s.When(compact, s.Height(15), s.Width(15)))
+					ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Gap(3)).Children(func() {
+						ui.Text(name).Style(stMicroLabel, s.When(compact, s.FontSize(11)))
+						ui.Text(func() string {
+							if pt := latest(); pt != nil {
+								return reading(pt)
+							}
+							return "—"
+						}).Style(stNum, s.SingleLine(true), s.When(hover.Get, s.TextColor(colAccent)), s.When(compact, s.FontSize(12)))
+					})
 				})
 			}
 			if enabled&domain.Power != 0 {
-				status(locales.Power(), SysTabCompute, fmtPowerBrief)
+				status(locales.Power(), SysTabCompute, icoPower, fmtPowerBrief)
 			}
 			if enabled&domain.Thermal != 0 {
-				status(locales.ThermalState(), SysTabCompute, thermalLabel)
+				status(locales.ThermalState(), SysTabCompute, icoThermometer, thermalLabel)
 			}
 			if enabled&domain.Disk != 0 {
-				status(locales.DiskFree(), SysTabDisk, func(pt *domain.SystemPoint) string {
+				status(locales.DiskFree(), SysTabDisk, icoDrive, func(pt *domain.SystemPoint) string {
 					if pt.DiskUsed == nil || pt.DiskTotal == nil || *pt.DiskUsed > *pt.DiskTotal {
 						return "—"
 					}

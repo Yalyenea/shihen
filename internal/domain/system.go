@@ -101,3 +101,9 @@ func (s SystemSummary) Point() *SystemPoint {
 		PeakCPU: s.PeakCPU, PeakMemory: s.PeakMemory, Charging: s.Charging, OnAC: s.OnAC, Thermal: s.Thermal,
 	}
 }
+
+// Temperatures are live-only component readings in °C. Zero means unavailable.
+type Temperatures struct {
+	CPU, GPU, Memory float64
+	MemorySensor     string
+}

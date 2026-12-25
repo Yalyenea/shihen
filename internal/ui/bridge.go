@@ -118,12 +118,16 @@ type HostActions struct {
 	RequestPermission    func(kind string)
 	OpenPermission       func(kind string)
 	ShowDBInFolder       func()
+	Temperatures         func(domain.ResourceMask) domain.Temperatures
+	PickDiskFolder       func() (string, error)
+	RevealDiskItem       func(string)
 	ExportData           func(format string, win domain.Window) (string, error)
 	NavSignal            *ui.Signal[Destination]
 }
 
 // appState owns reactive UI signals for a mounted window.
 type appState struct {
+	temperatures    *ui.Signal[domain.Temperatures]
 	scroll          ui.Element
 	ranking         ui.Element
 	rankingExpanded *ui.Signal[bool]
@@ -145,6 +149,7 @@ type appState struct {
 // navigation and the latest snapshot outside that view's subscription lifetime.
 type windowState struct {
 	storageBusy  atomic.Bool
+	drive        driveReading
 	recording    *ui.Signal[domain.HistorySettings]
 	aiSettings   domain.AISettings
 	aiEnabled    *ui.Signal[bool]

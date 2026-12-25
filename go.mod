@@ -6,9 +6,11 @@ require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/egoist/mygo v1.0.0-beta.14
 	github.com/shirou/gopsutil/v4 v4.26.11
+	github.com/yusufpapurcu/wmi v1.2.4
 	golang.org/x/image v0.46.0
 	golang.org/x/sys v0.50.0
 	google.golang.org/protobuf v1.36.10
+	howett.net/plist v1.0.1
 )
 
 require (
@@ -19,7 +21,6 @@ require (
 	github.com/power-devops/perfstat v0.0.0-20260916203055-22a1a467d9f0 // indirect
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
-	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
 	golang.org/x/net v0.59.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
