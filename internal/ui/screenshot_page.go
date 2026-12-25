@@ -63,8 +63,7 @@ func (p shotPage) capture(host *ScreenshotHost, bg color.RGBA, scale float32) (i
 	}
 	body := p.body.Bounds()
 	start := view.Y - body.Y
-	p.scroll.Scrollbars(false)
-	defer func() { p.scroll.ScrollTo(0, start); p.scroll.Scrollbars(true) }()
+	defer p.scroll.ScrollTo(0, start)
 	top := float32(0)
 	if bar := p.toolbar.Bounds(); bar.H > 0 {
 		top = bar.Y + bar.H - body.Y

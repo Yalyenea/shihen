@@ -49,7 +49,27 @@ func RetentionCutoff(now time.Time, retentionDays int) int64 {
 	if retentionDays <= 0 {
 		return 0
 	}
-	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -(retentionDays - 1)).UnixMilli()
+	return DayStart(now, 1-retentionDays).UnixMilli()
+}
+
+// DayStart returns the first instant of the local calendar date offset from t.
+// Compute the date before applying the zone: a missing midnight may resolve
+// to 23:00 the day before, and a repeated midnight can resolve to its second occurrence.
+func DayStart(t time.Time, offset int) time.Time {
+	y, m, d := t.Date()
+	y, m, d = time.Date(y, m, d+offset, 0, 0, 0, 0, time.UTC).Date()
+	start := time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+	if start.Day() != d {
+		_, next := start.ZoneBounds()
+		return next
+	}
+	prev := start.Add(-time.Nanosecond)
+	if prev.Day() == d {
+		_, before := prev.Zone()
+		_, after := start.Zone()
+		return start.Add(time.Duration(after-before) * time.Second)
+	}
+	return start
 }
 
 // Activity summarizes foreground active, idle, unfiltered, switch, and focus metrics.
@@ -121,16 +141,17 @@ type AITotal struct {
 type History struct {
 	Window Window
 	Activity
-	Apps       []AppTotal
-	SysApps    []AppResource
-	System     *SystemPoint
-	Keys       Keyboard
-	Hours      []Bucket
-	Days       []Bucket
-	AI         []AITotal
-	AISessions map[string]int64 // Distinct sessions by agent across models.
-	Quotas     []Quota
-	LiveQuotas []Quota `json:"-"`
+	Apps          []AppTotal
+	SysApps       []AppResource
+	PartialSystem bool `json:",omitempty"`
+	System        *SystemPoint
+	Keys          Keyboard
+	Hours         []Bucket
+	Days          []Bucket
+	AI            []AITotal
+	AISessions    map[string]int64 // Distinct sessions by agent across models.
+	Quotas        []Quota
+	LiveQuotas    []Quota `json:"-"`
 }
 
 // RecentSpan is the shared time axis for the live system readings.
@@ -169,6 +190,7 @@ type Snapshot struct {
 	KeyboardEnabled bool
 	IdleMinutes     int
 	RetentionDays   int
+	RollingUp       bool
 }
 
 // Dashboard is the sole interface between the service engine and the native UI.

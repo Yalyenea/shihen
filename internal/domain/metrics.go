@@ -65,6 +65,7 @@ type KeyMinute struct {
 // SystemPoint holds a point-in-time system resource observation.
 // Optional fields use pointers so missing readings stay distinct from zero.
 type SystemPoint struct {
+	Refresh       RefreshSeconds `json:"-"`
 	AtMS          int64
 	Samples       *SystemSummary `json:"-"`
 	PeakCPU       *float64       `json:",omitempty"`
@@ -105,6 +106,7 @@ type DBStats struct {
 	Path         string
 	SizeBytes    int64
 	JournalBytes int64
+	Space        StorageSpace
 	AppRows      int64
 	KeyRows      int64
 	SystemRows   int64
@@ -112,6 +114,11 @@ type DBStats struct {
 	AIRows       int64
 	OldestMS     int64
 	NewestMS     int64
+}
+
+// StorageSpace counts allocated bytes, including indexes, separately from reusable pages.
+type StorageSpace struct {
+	Apps, Keys, System, AppSystem, AIUsage, Quotas, Accounts, Other, Free int64
 }
 
 // AppResource holds live or historically aggregated resource usage for one application.

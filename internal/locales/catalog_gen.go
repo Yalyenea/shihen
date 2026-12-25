@@ -1522,16 +1522,100 @@ func (msgs Messages) Ranking() string {
 	return Catalog.Format(msgs.locale, "ranking", nil)
 }
 
-// FilterApps says "筛选应用…"
+// FilterApps says "多应用用逗号分隔"
 // in the language the app shows.
 func FilterApps() string {
 	return Catalog.Say("filterApps", nil)
 }
 
-// FilterApps says "筛选应用…"
+// FilterApps says "多应用用逗号分隔"
 // in the language of msgs.
 func (msgs Messages) FilterApps() string {
 	return Catalog.Format(msgs.locale, "filterApps", nil)
+}
+
+// CompareHint says "点击名称加入或移出对比"
+// in the language the app shows.
+func CompareHint() string {
+	return Catalog.Say("compareHint", nil)
+}
+
+// CompareHint says "点击名称加入或移出对比"
+// in the language of msgs.
+func (msgs Messages) CompareHint() string {
+	return Catalog.Format(msgs.locale, "compareHint", nil)
+}
+
+// Comparing says "对比"
+// in the language the app shows.
+func Comparing() string {
+	return Catalog.Say("comparing", nil)
+}
+
+// Comparing says "对比"
+// in the language of msgs.
+func (msgs Messages) Comparing() string {
+	return Catalog.Format(msgs.locale, "comparing", nil)
+}
+
+// RemoveCompare says "移出对比 · {name}"
+// in the language the app shows.
+func RemoveCompare(name string) string {
+	return Catalog.Say("removeCompare", map[string]any{"name": name})
+}
+
+// RemoveCompare says "移出对比 · {name}"
+// in the language of msgs.
+func (msgs Messages) RemoveCompare(name string) string {
+	return Catalog.Format(msgs.locale, "removeCompare", map[string]any{"name": name})
+}
+
+// ClearCompare says "清除对比"
+// in the language the app shows.
+func ClearCompare() string {
+	return Catalog.Say("clearCompare", nil)
+}
+
+// ClearCompare says "清除对比"
+// in the language of msgs.
+func (msgs Messages) ClearCompare() string {
+	return Catalog.Format(msgs.locale, "clearCompare", nil)
+}
+
+// SystemRefresh says "系统刷新间隔"
+// in the language the app shows.
+func SystemRefresh() string {
+	return Catalog.Say("systemRefresh", nil)
+}
+
+// SystemRefresh says "系统刷新间隔"
+// in the language of msgs.
+func (msgs Messages) SystemRefresh() string {
+	return Catalog.Format(msgs.locale, "systemRefresh", nil)
+}
+
+// RefreshChoice says "系统刷新 · {period}"
+// in the language the app shows.
+func RefreshChoice(period string) string {
+	return Catalog.Say("refreshChoice", map[string]any{"period": period})
+}
+
+// RefreshChoice says "系统刷新 · {period}"
+// in the language of msgs.
+func (msgs Messages) RefreshChoice(period string) string {
+	return Catalog.Format(msgs.locale, "refreshChoice", map[string]any{"period": period})
+}
+
+// IntervalSeconds says "{n} 秒"
+// in the language the app shows.
+func IntervalSeconds(n string) string {
+	return Catalog.Say("intervalSeconds", map[string]any{"n": n})
+}
+
+// IntervalSeconds says "{n} 秒"
+// in the language of msgs.
+func (msgs Messages) IntervalSeconds(n string) string {
+	return Catalog.Format(msgs.locale, "intervalSeconds", map[string]any{"n": n})
 }
 
 // FilterRanking says "筛选应用排行"
@@ -3044,6 +3128,234 @@ func DatabaseSize(data string, journal string) string {
 // in the language of msgs.
 func (msgs Messages) DatabaseSize(data string, journal string) string {
 	return Catalog.Format(msgs.locale, "databaseSize", map[string]any{"data": data, "journal": journal})
+}
+
+// StorageApps says "应用时长"
+// in the language the app shows.
+func StorageApps() string {
+	return Catalog.Say("storageApps", nil)
+}
+
+// StorageApps says "应用时长"
+// in the language of msgs.
+func (msgs Messages) StorageApps() string {
+	return Catalog.Format(msgs.locale, "storageApps", nil)
+}
+
+// StorageSystem says "整机性能"
+// in the language the app shows.
+func StorageSystem() string {
+	return Catalog.Say("storageSystem", nil)
+}
+
+// StorageSystem says "整机性能"
+// in the language of msgs.
+func (msgs Messages) StorageSystem() string {
+	return Catalog.Format(msgs.locale, "storageSystem", nil)
+}
+
+// StorageAppSystem says "各应用资源"
+// in the language the app shows.
+func StorageAppSystem() string {
+	return Catalog.Say("storageAppSystem", nil)
+}
+
+// StorageAppSystem says "各应用资源"
+// in the language of msgs.
+func (msgs Messages) StorageAppSystem() string {
+	return Catalog.Format(msgs.locale, "storageAppSystem", nil)
+}
+
+// StorageOther says "数据库结构"
+// in the language the app shows.
+func StorageOther() string {
+	return Catalog.Say("storageOther", nil)
+}
+
+// StorageOther says "数据库结构"
+// in the language of msgs.
+func (msgs Messages) StorageOther() string {
+	return Catalog.Format(msgs.locale, "storageOther", nil)
+}
+
+// StorageFree says "可复用空间"
+// in the language the app shows.
+func StorageFree() string {
+	return Catalog.Say("storageFree", nil)
+}
+
+// StorageFree says "可复用空间"
+// in the language of msgs.
+func (msgs Messages) StorageFree() string {
+	return Catalog.Format(msgs.locale, "storageFree", nil)
+}
+
+// StorageAccounts says "账户与账单"
+// in the language the app shows.
+func StorageAccounts() string {
+	return Catalog.Say("storageAccounts", nil)
+}
+
+// StorageAccounts says "账户与账单"
+// in the language of msgs.
+func (msgs Messages) StorageAccounts() string {
+	return Catalog.Format(msgs.locale, "storageAccounts", nil)
+}
+
+// StorageBreakdown says "主库占用（含索引）"
+// in the language the app shows.
+func StorageBreakdown() string {
+	return Catalog.Say("storageBreakdown", nil)
+}
+
+// StorageBreakdown says "主库占用（含索引）"
+// in the language of msgs.
+func (msgs Messages) StorageBreakdown() string {
+	return Catalog.Format(msgs.locale, "storageBreakdown", nil)
+}
+
+// StorageRefresh says "刷新占用"
+// in the language the app shows.
+func StorageRefresh() string {
+	return Catalog.Say("storageRefresh", nil)
+}
+
+// StorageRefresh says "刷新占用"
+// in the language of msgs.
+func (msgs Messages) StorageRefresh() string {
+	return Catalog.Format(msgs.locale, "storageRefresh", nil)
+}
+
+// StorageFailed says "读取存储占用失败，请重试。"
+// in the language the app shows.
+func StorageFailed() string {
+	return Catalog.Say("storageFailed", nil)
+}
+
+// StorageFailed says "读取存储占用失败，请重试。"
+// in the language of msgs.
+func (msgs Messages) StorageFailed() string {
+	return Catalog.Format(msgs.locale, "storageFailed", nil)
+}
+
+// AutoRollup says "自动汇总系统历史"
+// in the language the app shows.
+func AutoRollup() string {
+	return Catalog.Say("autoRollup", nil)
+}
+
+// AutoRollup says "自动汇总系统历史"
+// in the language of msgs.
+func (msgs Messages) AutoRollup() string {
+	return Catalog.Format(msgs.locale, "autoRollup", nil)
+}
+
+// RollupRecent says "最近 7 天保留原始精度。"
+// in the language the app shows.
+func RollupRecent() string {
+	return Catalog.Say("rollupRecent", nil)
+}
+
+// RollupRecent says "最近 7 天保留原始精度。"
+// in the language of msgs.
+func (msgs Messages) RollupRecent() string {
+	return Catalog.Format(msgs.locale, "rollupRecent", nil)
+}
+
+// RollupMedium says "第 8 至 30 天，整机每 5 分钟、各应用每小时汇总。"
+// in the language the app shows.
+func RollupMedium() string {
+	return Catalog.Say("rollupMedium", nil)
+}
+
+// RollupMedium says "第 8 至 30 天，整机每 5 分钟、各应用每小时汇总。"
+// in the language of msgs.
+func (msgs Messages) RollupMedium() string {
+	return Catalog.Format(msgs.locale, "rollupMedium", nil)
+}
+
+// RollupOld says "超过 30 天，整机按小时、各应用按天汇总。"
+// in the language the app shows.
+func RollupOld() string {
+	return Catalog.Say("rollupOld", nil)
+}
+
+// RollupOld says "超过 30 天，整机按小时、各应用按天汇总。"
+// in the language of msgs.
+func (msgs Messages) RollupOld() string {
+	return Catalog.Format(msgs.locale, "rollupOld", nil)
+}
+
+// RollupConfirm says "开启自动汇总？"
+// in the language the app shows.
+func RollupConfirm() string {
+	return Catalog.Say("rollupConfirm", nil)
+}
+
+// RollupConfirm says "开启自动汇总？"
+// in the language of msgs.
+func (msgs Messages) RollupConfirm() string {
+	return Catalog.Format(msgs.locale, "rollupConfirm", nil)
+}
+
+// RollupWarning says "…"
+// in the language the app shows.
+func RollupWarning() string {
+	return Catalog.Say("rollupWarning", nil)
+}
+
+// RollupWarning says "…"
+// in the language of msgs.
+func (msgs Messages) RollupWarning() string {
+	return Catalog.Format(msgs.locale, "rollupWarning", nil)
+}
+
+// RollupEnable says "开启汇总"
+// in the language the app shows.
+func RollupEnable() string {
+	return Catalog.Say("rollupEnable", nil)
+}
+
+// RollupEnable says "开启汇总"
+// in the language of msgs.
+func (msgs Messages) RollupEnable() string {
+	return Catalog.Format(msgs.locale, "rollupEnable", nil)
+}
+
+// RollupWorking says "正在按天汇总系统历史…"
+// in the language the app shows.
+func RollupWorking() string {
+	return Catalog.Say("rollupWorking", nil)
+}
+
+// RollupWorking says "正在按天汇总系统历史…"
+// in the language of msgs.
+func (msgs Messages) RollupWorking() string {
+	return Catalog.Format(msgs.locale, "rollupWorking", nil)
+}
+
+// RollupFailed says "系统历史汇总失败，稍后重试。"
+// in the language the app shows.
+func RollupFailed() string {
+	return Catalog.Say("rollupFailed", nil)
+}
+
+// RollupFailed says "系统历史汇总失败，稍后重试。"
+// in the language of msgs.
+func (msgs Messages) RollupFailed() string {
+	return Catalog.Format(msgs.locale, "rollupFailed", nil)
+}
+
+// RollupPartial says "部分系统记录跨越所选时段的边界，已从统计中排除。选择完整日期可查看当天汇总。"
+// in the language the app shows.
+func RollupPartial() string {
+	return Catalog.Say("rollupPartial", nil)
+}
+
+// RollupPartial says "部分系统记录跨越所选时段的边界，已从统计中排除。选择完整日期可查看当天汇总。"
+// in the language of msgs.
+func (msgs Messages) RollupPartial() string {
+	return Catalog.Format(msgs.locale, "rollupPartial", nil)
 }
 
 // Storage says "数据与存储"
@@ -4750,13 +5062,13 @@ func (msgs Messages) SystemAverageHint() string {
 	return Catalog.Format(msgs.locale, "systemAverageHint", nil)
 }
 
-// SystemPeakHint says "所选时段的最高采样值。通常每 2 秒采样一次，旧版每分钟只保留最后一次采样。"
+// SystemPeakHint says "所选时段的最高采样值。采样频率可在设置中调整。"
 // in the language the app shows.
 func SystemPeakHint() string {
 	return Catalog.Say("systemPeakHint", nil)
 }
 
-// SystemPeakHint says "所选时段的最高采样值。通常每 2 秒采样一次，旧版每分钟只保留最后一次采样。"
+// SystemPeakHint says "所选时段的最高采样值。采样频率可在设置中调整。"
 // in the language of msgs.
 func (msgs Messages) SystemPeakHint() string {
 	return Catalog.Format(msgs.locale, "systemPeakHint", nil)

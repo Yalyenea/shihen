@@ -129,10 +129,10 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 	st.shoot = bindScreenshot(host.Screenshot)
 
 	if st.host.NavSignal != nil {
-		ui.Watch(st.host.NavSignal.Get, func(target, _ string) {
-			if target != "" {
-				st.navigate(target)
-				st.host.NavSignal.Set("")
+		ui.Watch(st.host.NavSignal.Get, func(target, _ Destination) {
+			if target.Page != "" {
+				st.openDestination(target)
+				st.host.NavSignal.Set(Destination{})
 			}
 		})
 	}
@@ -297,7 +297,8 @@ func renderMainCanvas(st *appState) {
 	size := ui.Current().Size()
 	ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
 		ui.DynamicOn(st.page.Get, func(p string) {
-			scroll := ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill))
+			scroll := ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.Height(s.Fill))
+			st.scroll = scroll
 			if st.shoot != nil {
 				st.shoot.page = shotPage{scroll: scroll}
 			}

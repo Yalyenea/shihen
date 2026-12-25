@@ -50,6 +50,10 @@ func appPercent(v float64) string {
 
 func appRate(v float64) string { return fmtRateBPS(&v) }
 
+func (m resourceMetric) compare(x, y domain.AppResource) int {
+	return cmp.Or(cmp.Compare(m.value(y), m.value(x)), cmp.Compare(x.Name, y.Name), cmp.Compare(x.AppID, y.AppID))
+}
+
 func (m resourceMetric) top(apps []domain.AppResource, limit int) []domain.AppResource {
 	// Keep only the small visible prefix. Snapshots are shared with the main window.
 	top := make([]domain.AppResource, 0, limit+1)
@@ -57,9 +61,7 @@ func (m resourceMetric) top(apps []domain.AppResource, limit int) []domain.AppRe
 		if a.Omitted&m.kind != 0 || !(m.value(a) > 0) {
 			continue
 		}
-		i, _ := slices.BinarySearchFunc(top, a, func(x, y domain.AppResource) int {
-			return cmp.Or(cmp.Compare(m.value(y), m.value(x)), cmp.Compare(x.Name, y.Name), cmp.Compare(x.AppID, y.AppID))
-		})
+		i, _ := slices.BinarySearchFunc(top, a, m.compare)
 		if i < limit {
 			top = slices.Insert(top, i, a)
 			if len(top) > limit {

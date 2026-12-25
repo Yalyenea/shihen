@@ -70,7 +70,7 @@ func servicePicker(current *ui.Signal[string], choose func(accountProvider)) {
 	ui.SearchField(query).Placeholder(locales.AcctSearch()).Label(locales.AcctSearch()).Style(s.Width(s.Fill), s.Height(26), s.MinHeight(26), s.FontSize(12), s.Padding(4, 24, 4, 28), s.Radius(8), s.BorderWidth(0), s.Background(colHover), s.Focused(s.Background(colActiveBg)))
 	ui.Dynamic(func() {
 		q := searchText(query.Get())
-		ui.ScrollView().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Height(max(210, min(440, size.Get().Height-275))) })).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Height(max(210, min(440, size.Get().Height-275))) })).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 6, 0, 0), s.Gap(2)).Children(func() {
 				var group, prev string
 				for _, p := range accountProviders() {

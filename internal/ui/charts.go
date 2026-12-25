@@ -101,7 +101,7 @@ func (plot livePlot) draw(snap *ui.Signal[*domain.Snapshot], label string, serie
 					// Use wall time so different resources stay aligned through
 					// a short gap in sampling or after resuming from sleep.
 					x = 1 - float32(cur.AsOfMS-pt.AtMS)/float32(domain.RecentSpan.Milliseconds())
-					if i > 0 && pt.AtMS-pts[i-1].AtMS > 6000 {
+					if i > 0 && pt.AtMS-pts[i-1].AtMS > pt.Refresh.MaxGap().Milliseconds() {
 						xs, ys = append(xs, gap), append(ys, gap)
 					}
 				} else if len(pts) > 1 {

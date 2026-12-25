@@ -28,7 +28,7 @@ func TestPlatformBindings(t *testing.T) {
 }
 
 func TestDisabledAppSampler(t *testing.T) {
-	s := newAppSampler(t.Context(), domain.ActivityMonitor).(*darwinAppSampler)
+	s := newAppSampler(t.Context(), domain.HistorySettings{MonitorOff: domain.ActivityMonitor}).(*darwinAppSampler)
 	var pt domain.SystemPoint
 	if s.nettop != nil || s.sample(time.Now(), &pt) != nil || s.pids != nil {
 		t.Fatal("per-process sampling should be off")

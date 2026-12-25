@@ -14,6 +14,7 @@ import (
 	"shihen/internal/domain"
 	"shihen/internal/locales"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -117,11 +118,14 @@ type HostActions struct {
 	OpenPermission       func(kind string)
 	ShowDBInFolder       func()
 	ExportData           func(format string, win domain.Window) (string, error)
-	NavSignal            *ui.Signal[string]
+	NavSignal            *ui.Signal[Destination]
 }
 
 // appState owns reactive UI signals for a mounted window.
 type appState struct {
+	scroll          ui.Element
+	ranking         ui.Element
+	rankingExpanded *ui.Signal[bool]
 	shoot           *screenshots
 	revealAccounts  bool
 	revealAgents    bool
@@ -149,6 +153,9 @@ type windowState struct {
 	page         *ui.Signal[string]
 	sysTab       *ui.Signal[string]
 	sysMode      *ui.Signal[string]
+	appFilter    appFilter
+	computeSort  *ui.Signal[string]
+	computeDesc  *ui.Signal[bool]
 	aiAgent      *ui.Signal[string]
 	showAccounts *ui.Signal[bool]
 	aiChartMode  *ui.Signal[string]
@@ -168,6 +175,7 @@ type windowState struct {
 	idleMinutes    *ui.Signal[int]
 	retentionDays  *ui.Signal[int]
 	dbStats        *ui.Signal[*domain.DBStats]
+	statsFailed    *ui.Signal[bool]
 	settingsNotice *ui.Signal[string]
 }
 
@@ -212,6 +220,9 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		page:           ui.NewSignal(PageOverview),
 		sysTab:         ui.NewSignal(SysTabOverview),
 		sysMode:        ui.NewSignal(SysModeLive),
+		appFilter:      newAppFilter(),
+		computeSort:    ui.NewSignal("cpu"),
+		computeDesc:    ui.NewSignal(true),
 		aiAgent:        ui.NewSignal("all"),
 		showAccounts:   ui.NewSignal(false),
 		aiChartMode:    ui.NewSignal("total"),
@@ -234,6 +245,7 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		idleMinutes:    ui.NewSignal(idle),
 		retentionDays:  ui.NewSignal(retention),
 		dbStats:        ui.NewSignalFunc[*domain.DBStats](nil, nil),
+		statsFailed:    ui.NewSignal(false),
 		settingsNotice: ui.NewSignal(""),
 	}
 	state.setSeparateRanges(host.SeparateRanges)
@@ -333,6 +345,59 @@ func (st *appState) setSidebarOpen(on bool) {
 	}
 }
 
+// Destination carries the clicked metric even when CPU and GPU share a tab.
+type Destination struct {
+	Page       string
+	Metric     domain.ResourceMask
+	App, AppID string
+	AllApps    bool
+}
+
+func (st *appState) openDestination(target Destination) {
+	st.scroll.ScrollTo(0, 0)
+	if target.Page == PageAI {
+		st.showAccounts.Set(false)
+		st.aiAgent.Set("all")
+	}
+	if target.Page != PageSystem || target.Metric == 0 {
+		st.navigate(target.Page)
+		return
+	}
+	tab := SysTabCompute
+	switch target.Metric {
+	case domain.Memory:
+		tab = SysTabMem
+	case domain.Network:
+		tab = SysTabNet
+	case domain.Disk:
+		tab = SysTabDisk
+	case domain.CPU, domain.GPU:
+		col := "cpu"
+		if target.Metric == domain.GPU {
+			col = "gpu"
+		}
+		st.computeSort.Set(col)
+		st.computeDesc.Set(true)
+	}
+	if target.AllApps {
+		st.appFilter.query.Set("")
+		st.appFilter.pinned.Set(nil)
+	} else if target.App != "" {
+		st.appFilter.query.Set("")
+		st.appFilter.pinned.Set([]comparedApp{{target.AppID, target.App}})
+	}
+	st.openLiveSystem(tab)
+	if target.App != "" || target.AllApps {
+		st.post(func() {
+			if st.page.Peek() != PageSystem || st.sysTab.Peek() != tab || !st.ranking.Valid() {
+				return
+			}
+			st.rankingExpanded.Set(target.AllApps)
+			st.ranking.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
+		})
+	}
+}
+
 func (st *appState) openLiveSystem(tab string) {
 	st.sysMode.Set(SysModeLive)
 	st.sysTab.Set(tab)
@@ -428,12 +493,14 @@ func (st *appState) refreshDBStats() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		stats, err := st.dash.Stats(ctx)
-		if err != nil {
-			return
-		}
-		cp := stats
 		st.post(func() {
-			st.dbStats.Set(&cp)
+			if err != nil {
+				st.dbStats.Set(nil)
+				st.statsFailed.Set(true)
+				return
+			}
+			st.statsFailed.Set(false)
+			st.dbStats.Set(&stats)
 		})
 	}()
 }
@@ -538,6 +605,9 @@ func (st *appState) startBridge(c *ui.Context, onSnapshot func(*domain.Snapshot)
 						}
 						if want == domain.Custom && (cur.CustomFromMS != st.customFromMS.Peek() || cur.CustomToMS != st.customToMS.Peek()) {
 							return
+						}
+						if prev := st.snap.Peek(); prev != nil && prev.RollingUp && !cur.RollingUp && st.page.Peek() == PageSettings {
+							st.refreshDBStats()
 						}
 						st.snap.Set(cur)
 						if st.host.SetKeyboard == nil {

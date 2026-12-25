@@ -214,13 +214,14 @@ func (s *darwinAppSampler) otherUserProcs(now time.Time) map[int32]psEntry {
 	return s.rootProcs
 }
 
-func newAppSampler(ctx context.Context, off domain.ResourceMask) appSampler {
+func newAppSampler(ctx context.Context, cfg domain.HistorySettings) appSampler {
+	off := cfg.MonitorOff
 	if off&domain.ActivityMonitor != 0 {
 		return &darwinAppSampler{off: off}
 	}
 	var net *nettopStream
 	if off&domain.Network == 0 {
-		net = startNettop(ctx)
+		net = startNettop(ctx, cfg.Refresh.Seconds())
 	}
 	return &darwinAppSampler{
 		nettop: net,
@@ -244,7 +245,7 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 
 	seconds := now.Sub(s.prevAt).Seconds()
 	intervalMS := now.UnixMilli() - s.prevAt.UnixMilli()
-	validDelta := !s.prevAt.IsZero() && seconds > 0 && seconds <= 6 && intervalMS > 0 && intervalMS <= 6000
+	validDelta := !s.prevAt.IsZero() && seconds > 0 && seconds <= p.Refresh.MaxGap().Seconds() && intervalMS > 0 && intervalMS <= p.Refresh.MaxGap().Milliseconds()
 
 	pids := s.listPIDs()
 	var netMap map[int32]netCounter

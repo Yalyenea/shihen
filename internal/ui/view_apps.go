@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"strings"
 
 	"shihen/internal/domain"
 	"shihen/internal/locales"
@@ -16,7 +15,7 @@ import (
 const defaultTableLimit = 15
 
 func viewApps(st *appState) {
-	query := ui.NewSignal("")
+	query := st.appFilter.query
 	sortCol := ui.NewSignal("active")
 	sortDesc := ui.NewSignal(true)
 	expanded := ui.NewSignal(false)
@@ -101,9 +100,10 @@ func viewApps(st *appState) {
 			sectionHeader(locales.Ranking(), func() {
 				compactSearchField(query, locales.FilterApps(), locales.FilterRanking())
 			})
+			st.comparison()
 			ui.Dynamic(func() {
 				snap := st.historyFrame.Get()
-				q := strings.ToLower(strings.TrimSpace(query.Get()))
+				q := st.appFilter.current()
 				activeCol := sortCol.Get()
 				desc := sortDesc.Get()
 				isExp := expanded.Get()
@@ -115,7 +115,7 @@ func viewApps(st *appState) {
 
 				filtered := make([]domain.AppTotal, 0, len(snap.History.Apps))
 				for _, a := range snap.History.Apps {
-					if q == "" || strings.Contains(strings.ToLower(a.Name), q) || strings.Contains(strings.ToLower(a.AppID), q) {
+					if q.matches(a.Name, a.AppID) {
 						filtered = append(filtered, a)
 					}
 				}
@@ -185,7 +185,7 @@ func viewApps(st *appState) {
 							s.Radius(10),
 							s.Hover(s.Background(colHover)),
 						).Children(func() {
-							ui.Text(a.Name).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true)).Tooltip(a.Name)
+							st.appFilter.name(a.Name, a.Name, a.Name, a.AppID)
 							ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 								ui.Box().Style(s.Grow(1)).Children(func() {
 									slimBar(pct, barCol, 5)
@@ -207,11 +207,14 @@ func viewApps(st *appState) {
 
 // compactSearchField renders a borderless search box sized for section headers.
 func compactSearchField(query *ui.Signal[string], placeholder, label string) {
-	ui.SearchField(query).
+	searchField(query, placeholder, label).Style(s.Width(168))
+}
+
+func searchField(query *ui.Signal[string], placeholder, label string) ui.Element {
+	return ui.SearchField(query).
 		Placeholder(placeholder).
 		Label(label).
 		Style(
-			s.Width(168),
 			s.Height(26),
 			s.MinHeight(26),
 			s.Padding(4, 24, 4, 28),

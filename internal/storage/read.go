@@ -32,7 +32,7 @@ func (s *store) Read(ctx context.Context, w domain.Window) (domain.History, erro
 		cached++
 	}
 	copy(h.Hours, s.hours[:cached])
-	if err := s.readHours(ctx, h.Hours[cached:]); err != nil {
+	if err := s.readHours(ctx, h.Hours[cached:], w.FromMS); err != nil {
 		return domain.History{}, err
 	}
 	if len(h.Hours) > 1 {
@@ -194,7 +194,7 @@ func addSession(a *domain.Activity, x domain.Session, from, to int64) {
 
 // Pass local hour boundaries into SQLite so it returns at most one summary
 // per hour instead of buffering every minute of a 30-day window in Go.
-func (s *store) readHours(ctx context.Context, hours []domain.Bucket) error {
+func (s *store) readHours(ctx context.Context, hours []domain.Bucket, fromMS int64) error {
 	for slots := range slices.Chunk(hours, 256) {
 		sql := `WITH slots(i,lo,hi) AS (VALUES ` + strings.TrimSuffix(strings.Repeat("(?,?,?),", len(slots)), ",") + ") "
 		args := make([]any, 0, len(slots)*3)
@@ -224,7 +224,7 @@ func (s *store) readHours(ctx context.Context, hours []domain.Bucket) error {
 		for _, r := range rows.Values {
 			slots[r[0].(int64)].Keys.Chords[r[1].(int64)-1] = r[2].(int64)
 		}
-		rows, err = s.db.Query(ctx, sql+readSystemSQL, args...)
+		rows, err = s.db.Query(ctx, sql+readSystemSQL, append(args, fromMS)...)
 		if err != nil {
 			return err
 		}
@@ -382,17 +382,17 @@ func (s *store) readAI(ctx context.Context, h *domain.History) error {
 // If the last snapshot predates the start by over an hour, compare the actual
 // samples inside the range instead of charging earlier usage to this period.
 func (s *store) readQuotas(ctx context.Context, h *domain.History) error {
-	rows, err := s.db.Query(ctx, `WITH bounds AS (
- SELECT source,provider,account,scope,max(at_ms) live,
-  max(at_ms) FILTER(WHERE at_ms<?2) last,
-  coalesce(max(at_ms) FILTER(WHERE at_ms BETWEEN ?1-3600000 AND ?1 AND at_ms<?2),
-           min(at_ms) FILTER(WHERE at_ms>=?1 AND at_ms<?2)) baseline
- FROM ai_quota GROUP BY 1,2,3,4)
+	rows, err := s.db.Query(ctx, `WITH bounds AS MATERIALIZED (
+ SELECT s.*,
+  (SELECT max(at_ms) FROM ai_quota WHERE series=s.id) live,
+  (SELECT max(at_ms) FROM ai_quota WHERE series=s.id AND at_ms<?2) last,
+  coalesce((SELECT max(at_ms) FROM ai_quota WHERE series=s.id AND at_ms BETWEEN ?1-3600000 AND ?1 AND at_ms<?2),
+           (SELECT min(at_ms) FROM ai_quota WHERE series=s.id AND at_ms>=?1 AND at_ms<?2)) baseline
+ FROM ai_quota_series s)
  SELECT x.source,x.provider,x.account,x.scope,q.at_ms,q.balance_micros,q.currency,
   q.remaining,q.capacity,q.unit,q.used_pct,q.reset_ms,live,last,b.remaining,b.reset_ms,baseline,q.credit_limit,q.credits_left
- FROM bounds x JOIN ai_quota q USING(source,provider,account,scope)
- LEFT JOIN ai_quota b ON (b.source,b.provider,b.account,b.scope,b.at_ms)=(x.source,x.provider,x.account,x.scope,baseline)
- WHERE q.at_ms IN (live,last)
+ FROM bounds x JOIN ai_quota q ON q.series=x.id AND q.at_ms IN (live,last)
+ LEFT JOIN ai_quota b ON b.series=x.id AND b.at_ms=baseline
  ORDER BY x.source!='ai:codex',x.source='ai:agy',1,2,3,4`, h.Window.FromMS, h.Window.ToMS)
 	if err != nil {
 		return err
@@ -424,12 +424,25 @@ func (s *store) readQuotas(ctx context.Context, h *domain.History) error {
 }
 
 func (s *store) readSysApps(ctx context.Context, h *domain.History) error {
+	// Never attribute an entire historical bucket to a partial rolling window.
+	for _, edge := range []int64{h.Window.FromMS, h.Window.ToMS} {
+		rows, err := s.db.Query(ctx, `SELECT EXISTS(
+ SELECT 1 FROM sys_metrics WHERE minute_ms>?1-60000 AND minute_ms<?1+3600000 AND rollup_start_ms<?1 AND at_ms>=?1
+ UNION ALL SELECT 1 FROM app_sys_metrics WHERE minute_ms=(SELECT max(minute_ms) FROM app_sys_metrics WHERE minute_ms<?1) AND rollup_end_ms>?1)`, edge)
+		if err != nil {
+			return err
+		}
+		if rows.Values[0][0] == int64(1) {
+			h.PartialSystem = true
+			break
+		}
+	}
 	rows, err := s.db.Query(ctx, `SELECT app_id, max(app_name), coalesce(sum(samples) FILTER(WHERE mem_bytes_sum IS NOT NULL),0), sum(observed_ms),
   sum(cpu_ms), sum(gpu_ms), sum(mem_bytes_sum), max(mem_bytes_max),
   sum(disk_read_bytes), sum(disk_write_bytes), sum(net_rx_bytes), sum(net_tx_bytes),
   coalesce(sum(observed_ms) FILTER(WHERE cpu_ms IS NOT NULL),0),
   coalesce(sum(observed_ms) FILTER(WHERE gpu_ms IS NOT NULL),0)
-  FROM app_sys_metrics JOIN resource_apps ON app_key=resource_apps.id WHERE minute_ms>=? AND minute_ms<? GROUP BY app_id`, h.Window.FromMS, h.Window.ToMS)
+  FROM app_sys_metrics JOIN resource_apps ON app_key=resource_apps.id WHERE minute_ms>=?1 AND minute_ms<?2 AND (rollup_end_ms IS NULL OR rollup_end_ms<=?2) GROUP BY app_id`, h.Window.FromMS, h.Window.ToMS)
 	if err != nil {
 		return err
 	}

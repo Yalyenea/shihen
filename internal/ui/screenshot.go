@@ -42,8 +42,7 @@ func screenshotButton(shoot *screenshots) {
 		return
 	}
 	open := ui.NewSignal(false)
-	trigger := ui.Box().Style(stIconBtn, s.Width(28), s.Height(26)).Label(locales.ShotTitle() + "…").Tooltip(locales.ShotTitle()).OnClick(func() { open.Set(!open.Peek()) })
-	trigger.Children(func() { ui.Icon(icoShot).Style(s.Width(17), s.Height(17)) })
+	trigger := toolbarIconButton(icoShot).Label(locales.ShotTitle() + "…").Tooltip(locales.ShotTitle()).OnClick(func() { open.Set(!open.Peek()) })
 	ui.Popover(trigger, open, func(panel ui.Element) {
 		panel.Style(s.Width(240), s.Padding(6), s.Background(colCanvas))
 		for i, label := range []string{locales.ShotWindow(), locales.ShotArea()} {

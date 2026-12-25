@@ -18,8 +18,15 @@ import (
 )
 
 func (s *store) Stats(ctx context.Context) (domain.DBStats, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	st := domain.DBStats{Path: s.path}
 	if s.file {
+		space, err := s.space(ctx)
+		if err != nil {
+			return st, fmt.Errorf("storage breakdown: %w", err)
+		}
+		st.Space = space
 		for _, suffix := range []string{"", "-wal", "-shm"} {
 			if info, err := os.Stat(s.path + suffix); err == nil {
 				st.SizeBytes += info.Size()
@@ -34,13 +41,14 @@ func (s *store) Stats(ctx context.Context) (domain.DBStats, error) {
   (SELECT count(*) FROM key_stats),
   (SELECT count(*) FROM sys_metrics),
   (SELECT count(*) FROM app_sys_metrics),
-  (SELECT count(*) FROM ai_usage)+(SELECT count(*) FROM api_samples)+(SELECT count(*) FROM api_days),
+  (SELECT count(*) FROM ai_usage)+(SELECT count(*) FROM ai_quota)+(SELECT count(*) FROM api_samples)+(SELECT count(*) FROM api_days),
   (SELECT min(ts) FROM (
     SELECT min(start_ms) AS ts FROM app_usage
     UNION ALL SELECT min(minute_ms) FROM key_stats
     UNION ALL SELECT min(minute_ms) FROM sys_metrics
     UNION ALL SELECT min(minute_ms) FROM app_sys_metrics
     UNION ALL SELECT min(at_ms) FROM ai_usage
+    UNION ALL SELECT min(at_ms) FROM ai_quota
     UNION ALL SELECT min(at_ms) FROM api_samples
     UNION ALL SELECT min(start_ms) FROM api_days
   ) WHERE ts IS NOT NULL),
@@ -50,6 +58,7 @@ func (s *store) Stats(ctx context.Context) (domain.DBStats, error) {
     UNION ALL SELECT max(minute_ms) FROM sys_metrics
     UNION ALL SELECT max(minute_ms) FROM app_sys_metrics
     UNION ALL SELECT max(at_ms) FROM ai_usage
+    UNION ALL SELECT max(at_ms) FROM ai_quota
     UNION ALL SELECT max(at_ms) FROM api_samples
     UNION ALL SELECT max(start_ms) FROM api_days
   ) WHERE ts IS NOT NULL)`)
@@ -89,7 +98,7 @@ func (s *store) Clear(ctx context.Context, scope string) error {
 	case "system":
 		queries = []string{"DELETE FROM sys_metrics", "DELETE FROM app_sys_metrics", "DELETE FROM resource_apps"}
 	case "ai":
-		queries = []string{"DELETE FROM ai_usage", "DELETE FROM ai_series", "DELETE FROM ai_quota", "DELETE FROM ai_cursor"}
+		queries = []string{"DELETE FROM ai_usage", "DELETE FROM ai_series", "DELETE FROM ai_quota", "DELETE FROM ai_quota_series", "DELETE FROM ai_cursor"}
 	case "all":
 		queries = []string{
 			"DELETE FROM app_usage",
@@ -97,11 +106,14 @@ func (s *store) Clear(ctx context.Context, scope string) error {
 			"DELETE FROM sys_metrics",
 			"DELETE FROM app_sys_metrics", "DELETE FROM resource_apps",
 			"DELETE FROM ai_usage", "DELETE FROM ai_series",
-			"DELETE FROM ai_quota",
+			"DELETE FROM ai_quota", "DELETE FROM ai_quota_series",
 			"DELETE FROM ai_cursor",
 		}
 	default:
 		return fmt.Errorf("unsupported clear scope %q", scope)
+	}
+	if scope == "system" || scope == "all" {
+		queries = append(queries, "UPDATE system_rollup SET hourly_before=0,daily_before=0")
 	}
 	stmts := make([]sqlite.Statement, len(queries))
 	for i, q := range queries {

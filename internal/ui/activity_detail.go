@@ -118,7 +118,7 @@ func activityAppPicker(st *appState) {
 		}).Style(s.SingleLine(true))
 	})
 	sel.Popup(func(panel ui.Element) {
-		panel.Style(s.Background(colCanvas), s.Padding(6), s.Radius(12), s.MinWidth(160), s.MaxWidth(320), s.MaxHeight(320), s.Overflow(s.Scroll),
+		panel.Scrollbars(false).Style(s.Background(colCanvas), s.Padding(6), s.Radius(12), s.MinWidth(160), s.MaxWidth(320), s.MaxHeight(320), s.Overflow(s.Scroll),
 			s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, .14)}))
 		apps := names.Peek()
 		ids := slices.SortedFunc(maps.Keys(apps), func(a, b string) int {

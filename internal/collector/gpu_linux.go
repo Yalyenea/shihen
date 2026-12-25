@@ -23,6 +23,7 @@ func createGPU(ctx context.Context) func(*domain.SystemPoint, bool) map[int32]fl
 		if !apps {
 			return nil
 		}
+		drm.refresh = p.Refresh
 		return drm.sample(ctx, time.Now())
 	}
 }
@@ -42,6 +43,7 @@ type drmTime struct {
 }
 
 type drmSampler struct {
+	refresh              domain.RefreshSeconds
 	lastScan, lastSample time.Time
 	fds                  []drmDescriptor
 	prev                 map[drmEngine]drmTime
@@ -110,7 +112,7 @@ func (s *drmSampler) sample(ctx context.Context, now time.Time) map[int32]float6
 	interval := now.Sub(s.lastSample)
 	prev := s.prev
 	s.prev, s.lastSample = current, now
-	if interval <= 0 || interval > 6*time.Second {
+	if interval <= 0 || interval > s.refresh.MaxGap() {
 		return nil
 	}
 	busy := make(map[int32]float64)

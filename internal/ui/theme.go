@@ -185,8 +185,16 @@ var (
 	icoKeys     = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="3.5" width="13" height="9" rx="1.8"/><path d="M4.2 6.5h1M7.5 6.5h1M10.8 6.5h1.2M4.5 9.5h7"/></svg>`))
 	icoSystem   = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8.5h3l1.7-4.5 2.6 8 1.7-3.5h4"/></svg>`))
 	icoAI       = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8l1.5 4.2 4.2 1.5-4.2 1.5L8 13.2 6.5 9 2.3 7.5 6.5 6z"/></svg>`))
-	icoSettings = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.3" fill="currentColor"/><circle cx="10.5" cy="8" r="1.3" fill="currentColor"/><circle cx="6.5" cy="11.5" r="1.3" fill="currentColor"/></svg>`))
+	icoSettings = ui.MustParseSVG([]byte(`<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+	<path d="M8.6 2h2.8l.5 1.9 1.1.46 1.7-1 1.94 1.94-1 1.7.46 1.1 1.9.5v2.8l-1.9.5-.46 1.1 1 1.7-1.94 1.94-1.7-1-1.1.46-.5 1.9H8.6l-.5-1.9-1.1-.46-1.7 1-1.94-1.94 1-1.7-.46-1.1-1.9-.5V8.6l1.9-.5.46-1.1-1-1.7L5.3 3.36l1.7 1 1.1-.46Z"/>
+	<circle cx="10" cy="10" r="3.1"/></svg>`))
 )
+
+func toolbarIconButton(icon *ui.SVG) ui.Element {
+	return ui.Box().Style(stIconBtn, s.Width(28), s.Height(26)).Children(func() {
+		ui.Icon(icon).Style(s.Width(17), s.Height(17))
+	})
+}
 
 // DesktopPalette is a snapshot of the desktop's hex colors.
 type DesktopPalette struct {

@@ -309,6 +309,7 @@ type runner struct {
 	restarts                   map[string]int
 	retryAt                    map[string]time.Time
 	dayStartMS                 int64
+	nextRollup                 time.Time
 	dirty                      bool
 	activityDirty              bool
 	retry                      time.Time
@@ -325,7 +326,7 @@ func (r *runner) initialize(ctx context.Context) error {
 	r.mu.Unlock()
 
 	now := time.Now()
-	r.dayStartMS = dayStart(now).UnixMilli()
+	r.dayStartMS = domain.DayStart(now, 0).UnixMilli()
 	r.cutoff = domain.RetentionCutoff(now, r.RetentionDays)
 	if r.cutoff > 0 {
 		if err := r.store.Prune(ctx, r.cutoff); err != nil {
@@ -457,6 +458,11 @@ func (r *runner) controls(ctx context.Context) {
 	if history.MonitorOff&domain.SystemMetrics == domain.SystemMetrics {
 		r.Recent = nil
 		r.LiveApps = nil
+	}
+	if history.AutoRollup != r.recording.AutoRollup {
+		r.nextRollup = time.Time{}
+		r.RollingUp = false
+		r.clearRollupError()
 	}
 	r.recording = history
 	r.accountControls(ctx)
@@ -684,9 +690,10 @@ func (r *runner) run(ctx context.Context) error {
 					r.launch(ctx, c)
 				}
 			}
-			todayMS := dayStart(now).UnixMilli()
+			todayMS := domain.DayStart(now, 0).UnixMilli()
 			if todayMS != r.dayStartMS {
 				r.dayStartMS = todayMS
+				r.nextRollup = time.Time{}
 				r.activityDirty = true
 				if r.RetentionDays > 0 {
 					cutoff := domain.RetentionCutoff(now, r.RetentionDays)
@@ -696,6 +703,9 @@ func (r *runner) run(ctx context.Context) error {
 				}
 				r.dirty = true
 				periodic = true
+			}
+			if r.recording.AutoRollup && r.retry.IsZero() && !now.Before(r.nextRollup) {
+				r.rollup(ctx, now)
 			}
 			if !now.Before(next) || (r.LastCommitMS == 0 && r.pending()) {
 				periodic = true
@@ -730,6 +740,26 @@ func (r *runner) run(ctx context.Context) error {
 		}
 	}
 	return r.drain()
+}
+
+func (r *runner) clearRollupError() {
+	r.Status = slices.DeleteFunc(r.Status, func(s domain.Status) bool { return s.Source == "storage" && s.Capability == "rollup" })
+}
+
+func (r *runner) rollup(ctx context.Context, now time.Time) {
+	more, err := r.store.RollupSystem(ctx, now)
+	r.RollingUp = more
+	if err != nil {
+		r.report(domain.Status{Source: "storage", Capability: "rollup", State: domain.Error, Detail: "rollup_failed"})
+		r.nextRollup = now.Add(5 * time.Minute)
+		return
+	}
+	r.clearRollupError()
+	if more {
+		r.dirty = true
+	} else {
+		r.nextRollup = domain.DayStart(now, 1)
+	}
 }
 
 func (r *runner) resetRetry() {

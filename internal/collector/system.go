@@ -15,13 +15,14 @@ import (
 
 type counters map[string][2]uint64
 type baseline struct {
+	refresh   domain.RefreshSeconds
 	at        time.Time
 	cpu       *cpu.TimesStat
 	disk, net counters
 }
 
-func rates(prev, next counters, seconds float64) (*float64, *float64) {
-	if seconds <= 0 || seconds > 6 {
+func rates(prev, next counters, seconds, maxSeconds float64) (*float64, *float64) {
+	if seconds <= 0 || seconds > maxSeconds {
 		return nil, nil
 	}
 	var a, b float64
@@ -63,16 +64,17 @@ func cpuBreakdown(p, n *cpu.TimesStat) (totalPct, userPct, sysPct *float64) {
 
 func (prev *baseline) sample(off domain.ResourceMask) domain.SystemPoint {
 	now := time.Now()
-	p := domain.SystemPoint{AtMS: now.UnixMilli()}
-	next := baseline{at: now}
+	p := domain.SystemPoint{AtMS: now.UnixMilli(), Refresh: prev.refresh}
+	next := baseline{at: now, refresh: prev.refresh}
+	gap := prev.refresh.MaxGap()
 	seconds := now.Sub(prev.at).Seconds()
-	if now.UnixMilli()-prev.at.UnixMilli() > 6000 {
+	if now.UnixMilli()-prev.at.UnixMilli() > gap.Milliseconds() {
 		seconds = 0
 	}
 	if off&domain.CPU == 0 {
 		p.CPUCores = runtime.NumCPU()
 		next.cpu = cpuTimes()
-		if seconds > 0 && seconds <= 6 {
+		if seconds > 0 && seconds <= gap.Seconds() {
 			p.CPUPct, p.CPUUserPct, p.CPUSysPct = cpuBreakdown(prev.cpu, next.cpu)
 		}
 		if a, err := load.Avg(); err == nil {
@@ -95,11 +97,11 @@ func (prev *baseline) sample(off domain.ResourceMask) domain.SystemPoint {
 				}
 			}
 		}
-		p.ReadBPS, p.WriteBPS = rates(prev.disk, next.disk, seconds)
+		p.ReadBPS, p.WriteBPS = rates(prev.disk, next.disk, seconds, gap.Seconds())
 	}
 	if off&domain.Network == 0 {
 		next.net = network()
-		p.RxBPS, p.TxBPS = rates(prev.net, next.net, seconds)
+		p.RxBPS, p.TxBPS = rates(prev.net, next.net, seconds, gap.Seconds())
 	}
 	if (domain.Thermal|domain.Power)&^off != 0 {
 		power(&p, off)
@@ -119,15 +121,16 @@ type appSampler interface {
 	sample(now time.Time, p *domain.SystemPoint) *domain.AppResourceFrame
 }
 
-func startAppSampler(ctx context.Context, off domain.ResourceMask) (appSampler, context.CancelFunc) {
+func startAppSampler(ctx context.Context, cfg domain.HistorySettings) (appSampler, context.CancelFunc) {
 	child, stop := context.WithCancel(ctx)
-	return newAppSampler(child, off), stop
+	return newAppSampler(child, cfg), stop
 }
 
 func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
 	h := health{}
 	var prev baseline
-	tick := time.NewTicker(2 * time.Second)
+	cfg := d.config.Load()
+	tick := time.NewTicker(cfg.Refresh.Duration())
 	defer tick.Stop()
 	var apps appSampler
 	var stop context.CancelFunc
@@ -138,17 +141,19 @@ func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(do
 	}()
 	var last domain.ResourceMask
 	for ctx.Err() == nil {
-		off := d.disabled()
+		off := cfg.MonitorOff
+		refreshChanged := prev.refresh.Seconds() != cfg.Refresh.Seconds()
 		// The sampler owns nettop. Cancel it even when all metrics are off.
-		if stop != nil && (last^off)&(domain.AppMetrics|domain.ActivityMonitor) != 0 {
+		if stop != nil && ((last^off)&(domain.AppMetrics|domain.ActivityMonitor) != 0 || refreshChanged) {
 			stop()
 			apps, stop = nil, nil
 		}
 		if stop == nil && off&domain.AppMetrics != domain.AppMetrics {
-			apps, stop = startAppSampler(ctx, off)
+			apps, stop = startAppSampler(ctx, *cfg)
 		}
 		last = off
 		if off&domain.SystemMetrics != domain.SystemMetrics {
+			prev.refresh = cfg.Refresh
 			p := prev.sample(off)
 			var frame *domain.AppResourceFrame
 			if apps != nil {
@@ -177,7 +182,8 @@ func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(do
 		case <-ctx.Done():
 			return nil
 		case <-d.changed:
-			tick.Reset(2 * time.Second)
+			cfg = d.config.Load()
+			tick.Reset(cfg.Refresh.Duration())
 		case <-tick.C:
 		}
 	}

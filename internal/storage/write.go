@@ -190,8 +190,12 @@ func (s *store) writeAI(tx *sqlite.Tx, page domain.AIPage) error {
 		if cleared > 0 && q.AtMS <= cleared {
 			continue
 		}
-		_, err := tx.Execute(`INSERT OR REPLACE INTO ai_quota(source,provider,account,scope,at_ms,balance_micros,currency,
-  remaining,capacity,unit,used_pct,reset_ms,credit_limit,credits_left) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, q.Source, q.Provider, q.Account, q.Scope, q.AtMS, value(q.BalanceMicros),
+		if _, err := tx.Execute(`INSERT INTO ai_quota_series(source,provider,account,scope) VALUES(?,?,?,?) ON CONFLICT DO NOTHING`, q.Source, q.Provider, q.Account, q.Scope); err != nil {
+			return err
+		}
+		_, err := tx.Execute(`INSERT OR REPLACE INTO ai_quota(series,at_ms,balance_micros,currency,
+  remaining,capacity,unit,used_pct,reset_ms,credit_limit,credits_left)
+  VALUES((SELECT id FROM ai_quota_series WHERE source=? AND provider=? AND account=? AND scope=?),?,?,?,?,?,?,?,?,?,?)`, q.Source, q.Provider, q.Account, q.Scope, q.AtMS, value(q.BalanceMicros),
 			value(q.Currency), value(q.Remaining), value(q.Capacity), value(q.Unit), value(q.UsedPct), value(q.ResetMS), value(q.CreditLimit), value(q.CreditsLeft))
 		if err != nil {
 			return err

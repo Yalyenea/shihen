@@ -23,19 +23,20 @@ func (s source) Run(ctx context.Context, resume []domain.Cursor, emit func(domai
 
 type desktop struct {
 	paused  atomic.Uint32
-	off     atomic.Uint32
+	config  atomic.Pointer[domain.HistorySettings]
 	changed chan struct{}
 }
 
-func New(off domain.ResourceMask) *desktop {
+func New(cfg domain.HistorySettings) *desktop {
 	d := &desktop{changed: make(chan struct{}, 1)}
-	d.off.Store(uint32(off))
+	d.config.Store(&cfg)
 	return d
 }
 
-func (d *desktop) SetDisabled(off domain.ResourceMask) {
-	changed := domain.ResourceMask(d.off.Swap(uint32(off))) ^ off
-	if changed&(domain.SystemMetrics|domain.ActivityMonitor) != 0 {
+func (d *desktop) SetMonitoring(cfg domain.HistorySettings) {
+	prev := d.config.Swap(&cfg)
+	changed := prev.MonitorOff ^ cfg.MonitorOff
+	if changed&(domain.SystemMetrics|domain.ActivityMonitor) != 0 || prev.Refresh.Seconds() != cfg.Refresh.Seconds() {
 		select {
 		case d.changed <- struct{}{}:
 		default:
@@ -43,7 +44,7 @@ func (d *desktop) SetDisabled(off domain.ResourceMask) {
 	}
 }
 
-func (d *desktop) disabled() domain.ResourceMask { return domain.ResourceMask(d.off.Load()) }
+func (d *desktop) disabled() domain.ResourceMask { return d.config.Load().MonitorOff }
 
 func (d *desktop) Sources() []domain.Collector {
 	return []domain.Collector{

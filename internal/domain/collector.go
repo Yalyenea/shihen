@@ -71,6 +71,7 @@ type Store interface {
 	ReadActivity(ctx context.Context, now time.Time) ([]ActivityDay, error)
 	Read(ctx context.Context, window Window) (History, error)
 	Prune(ctx context.Context, beforeMS int64) error
+	RollupSystem(ctx context.Context, now time.Time) (more bool, err error)
 	CountBefore(ctx context.Context, beforeMS int64) (int64, error)
 	Stats(ctx context.Context) (DBStats, error)
 	Clear(ctx context.Context, scope string) error

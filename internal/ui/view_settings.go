@@ -388,7 +388,7 @@ func aiCollectionSettings(st *appState) {
 }
 
 func storageSize(n int64) string {
-	if n >= 1<<20 {
+	if n >= 1<<20 && n < 1<<30 {
 		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
 	}
 	return fmtBytes(n)
@@ -432,6 +432,15 @@ func monitorSettings(st *appState) {
 		})
 	}
 	settingsGroup(locales.MonitorItems(), func() {
+		if st.host.SetHistory != nil {
+			var choices []choice[int]
+			for _, n := range []int{1, 2, 3, 5, 10} {
+				choices = append(choices, choice[int]{n, locales.IntervalSeconds(strconv.Itoa(n))})
+			}
+			settingOptions(locales.SystemRefresh(), func() int { return st.recording.Get().Refresh.Seconds() }, func(n int) {
+				st.updateRecording(func(cfg *domain.HistorySettings) { cfg.Refresh = domain.RefreshSeconds(n) })
+			}, locales.RefreshChoice, choices...)
+		}
 		ui.Text(locales.MonitorHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
 		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(2, s.Fr(1))), s.GapX(24)).Children(func() {
 			if st.host.SetHistory != nil {
@@ -589,6 +598,9 @@ func storageSettings(st *appState, category *ui.Signal[string], choices []choice
 				ui.Text(func() string {
 					stats := st.dbStats.Get()
 					if stats == nil {
+						if st.statsFailed.Get() {
+							return locales.StorageFailed()
+						}
 						return locales.Loading()
 					}
 					return storageSize(stats.SizeBytes) + " · " + locales.Records(fmtCount(stats.AppRows+stats.KeyRows+stats.SystemRows+stats.AppSysRows+stats.AIRows))
@@ -612,7 +624,12 @@ func storageSettings(st *appState, category *ui.Signal[string], choices []choice
 				ui.Text(locales.Reveal()).Style(stInlineLink, s.TextColor(colAccent)).OnClick(st.showDBInFolder)
 			}
 		})
+		storageBreakdown(st)
 		settingsDivider()
+		if st.host.SetHistory != nil {
+			rollupSettings(st)
+			settingsDivider()
+		}
 		retentionOptions(st)
 		if st.host.ExportData != nil {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true)).Children(func() {
@@ -645,6 +662,8 @@ func statusDetail(cs domain.Status) string {
 	switch cs.Detail {
 	case "commit_failed":
 		return locales.WriteRetry()
+	case "rollup_failed":
+		return locales.RollupFailed()
 	case "prune_failed":
 		return locales.RetentionFailed()
 	case "quota_refresh":

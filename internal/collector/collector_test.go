@@ -18,7 +18,7 @@ import (
 )
 
 func TestCollectors(t *testing.T) {
-	got := New(0).Sources()
+	got := New(domain.HistorySettings{}).Sources()
 	want := []string{"app_usage", "key_stats", "sys_metrics", "ai:codex", "ai:claude", "ai:opencode", "ai:qoder", "ai:qoder-cn", "ai:pi", "ai:agy", "ai:devin",
 		"ai:kimi", "ai:qwen", "ai:omp", "ai:hermes", "ai:copilot", "ai:cline", "ai:kilo", "ai:amp"}
 	if len(got) != len(want) {
@@ -95,16 +95,16 @@ func TestKeyFlushOnMinuteBoundary(t *testing.T) {
 func TestRates(t *testing.T) {
 	a := counters{"keep": {10, 20}, "removed": {10, 20}, "reset": {100, 200}}
 	b := counters{"keep": {40, 60}, "new": {200, 100}, "reset": {1, 2}}
-	x, y := rates(a, b, 2)
+	x, y := rates(a, b, 2, 6)
 	if *x != 15 || *y != 20 {
 		t.Fatal("bad rates")
 	}
 	for _, v := range []float64{0, -1, 7} {
-		if x, y := rates(a, b, v); x != nil || y != nil {
+		if x, y := rates(a, b, v, 6); x != nil || y != nil {
 			t.Fatal("bad interval")
 		}
 	}
-	if x, y := rates(nil, b, 1); x != nil || y != nil {
+	if x, y := rates(nil, b, 1, 6); x != nil || y != nil {
 		t.Fatal("no baseline")
 	}
 	if pct := cpuPercent(&cpu.TimesStat{}, &cpu.TimesStat{User: 1, System: 1, Idle: 5, Iowait: 3, Guest: 1}); pct == nil || *pct != 20 {

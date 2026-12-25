@@ -447,7 +447,7 @@ func TestSettingsAndHostActions(t *testing.T) {
 		gotExportFmt   string
 	)
 	var requests []string
-	navSig := ui.NewSignalFunc[string]("", nil)
+	navSig := ui.NewSignal(Destination{})
 
 	host := HostActions{
 		Theme:              ThemeModeSystem,
@@ -592,7 +592,7 @@ func TestSettingsAndHostActions(t *testing.T) {
 	}
 
 	// NavSignal deep-link from flyout jumps directly to target page.
-	navSig.Set(PageApps)
+	navSig.Set(Destination{Page: PageApps})
 	tt.Frame()
 	if !tt.HasText("时段分布") {
 		t.Fatalf("expected NavSignal to jump to Apps page, got texts: %v", tt.Texts())
@@ -627,8 +627,8 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 
 	sig := ui.NewSignalFunc[*domain.Snapshot](snap, nil)
 	opened, quit := false, false
-	var navigated []string
-	tt := ui.NewTester(Flyout(sig, 0, func() { opened = true }, func(p string) { navigated = append(navigated, p) }, func() { quit = true }, nil), 348, 580)
+	var navigated []Destination
+	tt := ui.NewTester(Flyout(sig, 0, func() { opened = true }, func(p Destination) { navigated = append(navigated, p) }, func() { quit = true }, nil), 348, 580)
 	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
@@ -664,28 +664,42 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		label string
-		want  string
+		want  Destination
 	}{
-		{"速览:CPU", PageSystem},
-		{"速览:电量", PageSystem},
-		{"速览:应用", PageApps},
-		{"速览:AI", PageAI},
-		{"速览:设置", PageSettings},
+		{"速览:CPU", Destination{Page: PageSystem, Metric: domain.CPU}},
+		{"速览:内存", Destination{Page: PageSystem, Metric: domain.Memory}},
+		{"速览:GPU", Destination{Page: PageSystem, Metric: domain.GPU}},
+		{"速览:磁盘", Destination{Page: PageSystem, Metric: domain.Disk}},
+		{"速览:网络", Destination{Page: PageSystem, Metric: domain.Network}},
+		{"速览:电量", Destination{Page: PageSystem, Metric: domain.Power}},
+		{"速览:应用", Destination{Page: PageApps}},
+		{"速览:AI", Destination{Page: PageAI}},
+		{"速览:设置", Destination{Page: PageSettings}},
 	} {
+		navigated = nil
 		if err := tt.Click(tc.label); err != nil {
-			t.Fatalf("click %s: %v", tc.label, err)
+			t.Fatal(tc.label, err)
+		}
+		if len(navigated) != 1 || navigated[0] != tc.want {
+			t.Fatalf("%s: %+v", tc.label, navigated)
 		}
 	}
-	wantNav := []string{PageSystem, PageSystem, PageApps, PageAI, PageSettings}
-	if len(navigated) != len(wantNav) {
-		t.Fatalf("unexpected flyout navigation sequence: got %v want %v", navigated, wantNav)
+	if err := tt.Click("排序:GPU"); err != nil {
+		t.Fatal(err)
 	}
-	for i := range wantNav {
-		if navigated[i] != wantNav[i] {
-			t.Fatalf("nav[%d]: got %q want %q", i, navigated[i], wantNav[i])
-		}
+	if err := tt.Click("速览:占用"); err != nil {
+		t.Fatal(err)
 	}
-
+	if err := tt.Click("查看全部"); err != nil || navigated[len(navigated)-1] != (Destination{Page: PageSystem, Metric: domain.GPU, AllApps: true}) {
+		t.Fatal(err, navigated)
+	}
+	if err := tt.Click("速览:Google Chrome"); err != nil {
+		t.Fatal(err)
+	}
+	last := navigated[len(navigated)-1]
+	if last.Metric != domain.GPU || last.AppID != snap.LiveApps[0].AppID {
+		t.Fatal(last)
+	}
 	// Verify 1-line AI summary fallback when quotas are absent.
 	noQuota := sampleSnapshot(nowMS)
 	noQuota.History.Quotas = nil
@@ -926,6 +940,20 @@ func TestHistoryControls(t *testing.T) {
 		}
 	}
 	click("设置")
+	click("系统刷新 · 10 秒")
+	if config.Refresh.Seconds() != 10 {
+		t.Fatal(config)
+	}
+	click("自动汇总系统历史")
+	click("取消")
+	if config.AutoRollup {
+		t.Fatal("enabled before confirmation")
+	}
+	click("自动汇总系统历史")
+	click("开启汇总")
+	if !config.AutoRollup {
+		t.Fatal("not enabled")
+	}
 	click("应用使用时长与切换")
 	click("系统资源历史 · CPU")
 	click("各应用资源占用历史 · 磁盘")

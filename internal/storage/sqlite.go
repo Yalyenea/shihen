@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ type store struct {
 	db    *sqlite.DB
 	path  string
 	file  bool
+	pages *os.File
 }
 
 // Database shares a connection between telemetry and the account manager.
@@ -38,16 +40,32 @@ func Open(ctx context.Context, path string) (Database, error) {
 	if err := initialize(ctx, db, file); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	return &store{db: db, path: path, file: file}, nil
+	s := &store{db: db, path: path, file: file}
+	if file {
+		// Closing any descriptor on this inode can release SQLite's POSIX locks.
+		// Keep the read-only handle until after SQLite closes.
+		s.pages, err = os.Open(path)
+		if err != nil {
+			return nil, errors.Join(err, db.Close())
+		}
+	}
+	return s, nil
 }
 
 func (s *store) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.file {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		_, _ = s.db.Query(ctx, "PRAGMA wal_checkpoint(PASSIVE)")
 		cancel()
 	}
-	return s.db.Close()
+	err := s.db.Close()
+	if s.pages != nil {
+		err = errors.Join(err, s.pages.Close())
+		s.pages = nil
+	}
+	return err
 }
 
 var retainedTables = []string{
@@ -90,6 +108,7 @@ func (s *store) Prune(ctx context.Context, beforeMS int64) error {
 	batch = append(batch, sqlite.Statement{SQL: "UPDATE ai_history SET api_pruned_ms=max(api_pruned_ms,?) WHERE id=1", Args: []any{beforeMS}})
 	for _, q := range []string{
 		"DELETE FROM resource_apps WHERE id NOT IN (SELECT app_key FROM app_sys_metrics)",
+		"DELETE FROM ai_quota_series WHERE id NOT IN (SELECT series FROM ai_quota)",
 		"DELETE FROM ai_series WHERE id NOT IN (SELECT series FROM ai_usage)",
 	} {
 		batch = append(batch, sqlite.Statement{SQL: q})

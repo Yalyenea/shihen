@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math/bits"
+	"slices"
 
 	"shihen/internal/domain"
 	"shihen/internal/locales"
@@ -34,11 +35,19 @@ func hoverFrame(read func() *domain.Snapshot) (*ui.Memo[*domain.Snapshot], func(
 	}
 }
 
+const flyoutRowHeight = 28
+
+var stFlyoutRow = s.Of(
+	s.Width(s.Fill), s.Height(flyoutRowHeight), s.Align(s.Center),
+	s.Padding(0, 6), s.Radius(8), s.Cursor(s.CursorPointer),
+	s.Hover(s.Background(colHover)),
+)
+
 // Flyout returns the borderless native view for the menu bar popover panel.
-func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMain func(), onNavigate func(page string), onQuit func(), screenshots *ScreenshotHost) func() {
-	jump := func(page string) {
+func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMain func(), onNavigate func(Destination), onQuit func(), screenshots *ScreenshotHost) func() {
+	jump := func(target Destination) {
 		if onNavigate != nil {
-			onNavigate(page)
+			onNavigate(target)
 			return
 		}
 		if onOpenMain != nil {
@@ -59,16 +68,16 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 			return s.Background(colCanvas)
 		}))
 
-		ui.Column().Style(s.Width(s.Fill), s.Padding(12, 14, 10, 14), s.Gap(10)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12, 14, 10, 14), s.Gap(8)).Children(func() {
 			ui.Dynamic(func() {
 				if msg := writeWarning(snap.Get()); msg != "" {
-					ui.Text(msg).Style(stMuted, s.TextColor(colRose), s.Width(s.Fill)).OnClick(func() { jump(PageSettings) })
+					ui.Text(msg).Style(stMuted, s.TextColor(colRose), s.Width(s.Fill)).OnClick(func() { jump(Destination{Page: PageSettings}) })
 				}
 			})
 			if n := bits.OnesCount16(uint16((domain.CPU | domain.Memory | domain.GPU) &^ off)); n > 0 {
 				ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(n, s.Fr(1))), s.Gap(6)).Children(func() {
 					metric := func(kind domain.ResourceMask, label string, color s.Color, get func(*domain.SystemPoint) *float64) {
-						ui.Column().Style(s.Padding(5, 6), s.Gap(3), s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover))).Label(locales.QuickMetric(label)).OnClick(func() { jump(PageSystem) }).Children(func() {
+						ui.Column().Style(s.Padding(5, 6), s.Gap(3), s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover))).Label(locales.QuickMetric(label)).OnClick(func() { jump(Destination{Page: PageSystem, Metric: kind}) }).Children(func() {
 							ui.Text(label).Style(stMicroLabel)
 							ui.Text(func() string { return fmtPct(get(latestSystem(snap.Get()))) }).Style(stNum, s.FontSize(20), s.FontWeight(s.Semibold))
 							ui.Text(func() string {
@@ -89,13 +98,11 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 				})
 			}
 			if off&(domain.Network|domain.Disk) != domain.Network|domain.Disk {
-				label := locales.QuickNetwork()
-				if off&domain.Network != 0 {
-					label = locales.Disk()
-				}
-				ui.Column().Style(s.Width(s.Fill), s.Gap(5), s.Padding(6), s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover))).Label(label).OnClick(func() { jump(PageSystem) }).Children(func() {
-					rateRow := func(label, left, right string, get func(*domain.SystemPoint) (*float64, *float64)) {
-						ui.Box().Style(s.Width(s.Fill), s.Columns(s.Tracks(s.Fixed(64), s.Fr(1), s.Fr(1))), s.Align(s.Center)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill)).Children(func() {
+					rateRow := func(kind domain.ResourceMask, label, left, right string, get func(*domain.SystemPoint) (*float64, *float64)) {
+						ui.Box().Style(stFlyoutRow, s.Columns(s.Tracks(s.Fixed(64), s.Fr(1), s.Fr(1)))).Label(locales.QuickMetric(label)).OnClick(func() {
+							jump(Destination{Page: PageSystem, Metric: kind})
+						}).Children(func() {
 							ui.Text(label).Style(stMuted)
 							for i, prefix := range []string{left, right} {
 								ui.Text(func() string {
@@ -112,10 +119,10 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 						})
 					}
 					if off&domain.Network == 0 {
-						rateRow(locales.Network(), "↓", "↑", func(p *domain.SystemPoint) (*float64, *float64) { return p.RxBPS, p.TxBPS })
+						rateRow(domain.Network, locales.Network(), "↓", "↑", func(p *domain.SystemPoint) (*float64, *float64) { return p.RxBPS, p.TxBPS })
 					}
 					if off&domain.Disk == 0 {
-						rateRow(locales.Disk(), locales.ReadShort(), locales.WriteShort(), func(p *domain.SystemPoint) (*float64, *float64) { return p.ReadBPS, p.WriteBPS })
+						rateRow(domain.Disk, locales.Disk(), locales.ReadShort(), locales.WriteShort(), func(p *domain.SystemPoint) (*float64, *float64) { return p.ReadBPS, p.WriteBPS })
 					}
 				})
 			}
@@ -124,10 +131,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 					p := latestSystem(snap.Get())
 					return p != nil && p.BatteryPct != nil
 				}, func() {
-					ui.Row().Style(
-						s.Width(s.Fill), s.Align(s.Center), s.Padding(5, 6), s.Gap(10),
-						s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover)),
-					).Label(locales.QuickMetric(locales.Battery())).OnClick(func() { jump(PageSystem) }).Children(func() {
+					ui.Row().Style(stFlyoutRow, s.Gap(10)).Label(locales.QuickMetric(locales.Battery())).OnClick(func() { jump(Destination{Page: PageSystem, Metric: domain.Power}) }).Children(func() {
 						ui.Text(locales.Battery()).Style(stMuted)
 						ui.Spacer()
 						ui.Text(func() string {
@@ -139,7 +143,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 				})
 			}
 			if metrics := trayMetrics(off); len(metrics) > 0 {
-				flyoutApps(snap, metrics, func() { jump(PageSystem) })
+				flyoutApps(snap, metrics, jump)
 			}
 			if off&domain.ActivityMonitor == 0 {
 				ui.Dynamic(func() {
@@ -148,7 +152,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 						return
 					}
 					h := cur.History
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(5, 6), s.Gap(8), s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover))).Label(locales.QuickApps()).OnClick(func() { jump(PageApps) }).Children(func() {
+					ui.Row().Style(stFlyoutRow, s.Gap(8)).Label(locales.QuickApps()).OnClick(func() { jump(Destination{Page: PageApps}) }).Children(func() {
 						ui.Text(locales.ActiveRange(formatRangeLabel(cur.Selected, cur.CustomFromMS, cur.CustomToMS))).Style(stMuted, s.SingleLine(true))
 						ui.Spacer()
 						ui.Text(fmtDurationMS(h.ActiveMS + h.UnfilteredMS)).Style(stNum)
@@ -172,7 +176,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 							s.Cursor(s.CursorPointer),
 							s.Hover(s.Background(colHover)),
 						).OnHover(hover).Label(locales.QuickAI()).OnClick(func() {
-							jump(PageAI)
+							jump(Destination{Page: PageAI})
 						}).Children(func() {
 							compactQuotas(h.LiveQuotas, cur.AsOfMS)
 						})
@@ -191,7 +195,7 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 						s.Cursor(s.CursorPointer),
 						s.Hover(s.Background(colHover)),
 					).Label(locales.QuickAI()).OnClick(func() {
-						jump(PageAI)
+						jump(Destination{Page: PageAI})
 					}).Children(func() {
 						ui.Text("AI").Style(stMuted)
 						ui.Spacer()
@@ -221,19 +225,8 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 				})
 				ui.Spacer()
 				screenshotButton(shoot)
-				ui.Box().Style(
-					s.Width(26),
-					s.Height(26),
-					s.Radius(7),
-					s.Align(s.Center),
-					s.Justify(s.Center),
-					s.TextColor(colMuted),
-					s.Cursor(s.CursorPointer),
-					s.Hover(s.Background(colHover), s.TextColor(colInk)),
-				).Label(locales.QuickSettings()).Tooltip(locales.Settings()).OnClick(func() {
-					jump(PageSettings)
-				}).Children(func() {
-					ui.Icon(icoSettings).Style(s.Width(14), s.Height(14))
+				toolbarIconButton(icoSettings).Label(locales.QuickSettings()).Tooltip(locales.Settings()).OnClick(func() {
+					jump(Destination{Page: PageSettings})
 				})
 				ui.Text(locales.Quit()).Style(
 					s.FontSize(12),
@@ -253,10 +246,16 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, onOpenMa
 	}
 }
 
-func flyoutApps(snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, onSystem func()) {
+func flyoutApps(snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, jump func(Destination)) {
 	sortBy := ui.NewSignal(0)
+	expanded := ui.NewSignal(false)
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2)).Children(func() {
-		ui.Text(locales.TopApps()).Style(stNum, s.Padding(0, 6))
+		ui.Row().Style(stInlineLink, s.Padding(4, 5), s.Align(s.Center), s.Gap(3)).Label(locales.QuickUsage()).OnClick(func() {
+			expanded.Set(!expanded.Peek())
+		}).Children(func() {
+			ui.Text(locales.TopApps()).Style(stNum)
+			ui.Show(expanded, func() { ui.Icon(icoChevronUp).Style(stChevron) }, func() { ui.Icon(icoChevronDown).Style(stChevron) })
+		})
 		ui.Spacer()
 		for i, m := range metrics {
 			ui.Text(m.label).Style(
@@ -265,37 +264,92 @@ func flyoutApps(snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, onS
 			).Label(locales.SortBy(m.label)).Tooltip(m.hint).OnClick(func() { sortBy.Set(i) })
 		}
 	})
-	frame, hover := hoverFrame(snap.Get)
-	// Reserve all five rows so the compositor won't recenter a growing panel
-	// when the first process sample arrives or the ranking changes.
-	const rows, rowHeight, gap, pad = 5, 17, 9, 4
-	const listHeight = rows*rowHeight + (rows-1)*gap + 2*pad
-	ui.Column().Style(s.Width(s.Fill), s.MinHeight(listHeight)).Children(func() {
-		ui.Dynamic(func() {
-			cur := frame.Get()
-			m := metrics[sortBy.Get()]
-			if cur == nil || len(cur.LiveApps) == 0 {
-				ui.Text(locales.WaitingForApps()).Style(stMuted, s.Padding(6))
-				return
-			}
-			apps := m.top(cur.LiveApps, rows)
-			if len(apps) == 0 {
-				ui.Text(locales.NoUsage(m.label)).Style(stMuted, s.Padding(6))
-				return
-			}
-			ui.Column().Style(
-				s.Width(s.Fill), s.Gap(gap), s.Padding(pad, 6), s.Radius(8),
-				s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover)),
-			).Label(locales.QuickUsage()).OnClick(func() { onSystem() }).Children(func() {
-				for _, a := range apps {
-					v := m.value(a)
-					ui.Box().Style(s.Width(s.Fill), s.Columns(s.Tracks(s.Fr(1), s.Fixed(70), s.Fixed(82))), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Text(a.Name).Style(stBody, s.SingleLine(true)).OnHover(hover).Tooltip(a.Name)
-						slimBar(v*100/m.value(apps[0]), colAccent, 4)
-						ui.Text(m.format(v)).Style(stNum, s.TextAlign(s.End))
-					})
-				}
-			})
+	ui.DynamicOn(expanded.Get, func(open bool) {
+		filter := newAppFilter()
+		if open {
+			searchField(filter.query, locales.FilterApps(), locales.FilterApps()).Style(s.Width(s.Fill))
+		}
+		ui.DynamicOn(sortBy.Get, func(i int) {
+			flyoutRanking(snap, metrics[i], open, filter, jump)
 		})
 	})
+}
+
+func flyoutRanking(snap *ui.Signal[*domain.Snapshot], m resourceMetric, expanded bool, filter appFilter, jump func(Destination)) {
+	const compactRows, expandedRows = 5, 10
+	frame, hover := hoverFrame(snap.Get)
+	apps := ui.NewMemoFunc(func() []domain.AppResource {
+		cur := frame.Get()
+		if cur == nil {
+			return nil
+		}
+		if !expanded {
+			return m.top(cur.LiveApps, compactRows)
+		}
+		q := filter.current()
+		ranked := make([]domain.AppResource, 0, len(cur.LiveApps))
+		for _, app := range cur.LiveApps {
+			if app.Omitted&m.kind == 0 && (q.active() || m.value(app) > 0) && q.matches(app.Name, app.AppID) {
+				ranked = append(ranked, app)
+			}
+		}
+		slices.SortFunc(ranked, m.compare)
+		return ranked
+	}, slices.Equal)
+	// Reserve the full ranking during live updates so the popover stays
+	// anchored. Search results can take less space, and the screen bounds it.
+	height := func() float32 {
+		if !expanded {
+			return compactRows * flyoutRowHeight
+		}
+		if filter.current().active() {
+			return float32(max(2, min(expandedRows, len(apps.Get()))) * flyoutRowHeight)
+		}
+		return expandedRows * flyoutRowHeight
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Height(height), s.MinHeight(flyoutRowHeight)).OnHover(hover).Children(func() {
+		ui.Show(func() bool { return len(apps.Get()) > 0 }, func() {
+			peak := ui.NewMemo(func() float64 {
+				if items := apps.Get(); len(items) > 0 {
+					return m.value(items[0])
+				}
+				return 0
+			})
+			list := ui.List(apps, func(a domain.AppResource) comparedApp { return comparedApp{a.AppID, a.Name} }, func(a domain.AppResource, _ ui.ListRow) {
+				v := m.value(a)
+				ui.Box().Style(stFlyoutRow, s.Columns(s.Tracks(s.Fr(1), s.Fixed(70), s.Fixed(82))), s.Gap(8)).Label(locales.QuickMetric(a.Name)).OnClick(func() {
+					jump(Destination{Page: PageSystem, Metric: m.kind, App: a.Name, AppID: a.AppID})
+				}).Children(func() {
+					ui.Text(a.Name).Style(stBody, s.SingleLine(true)).Tooltip(a.Name)
+					ui.DynamicOn(peak.Get, func(high float64) {
+						var pct float64
+						if high > 0 {
+							pct = v * 100 / high
+						}
+						slimBar(pct, colAccent, 4)
+					})
+					ui.Text(m.format(v)).Style(stNum, s.TextAlign(s.End))
+				})
+			}).RowHeight(flyoutRowHeight).KeepOffset(true).Style(s.Width(s.Fill), s.Height(s.Fill))
+			list.Scrollbars(false)
+			ui.Watch(filter.query.Get, func(_, _ string) { list.ScrollTo(0, s.Start) })
+		}, func() {
+			ui.Text(func() string {
+				if cur := frame.Get(); cur == nil || len(cur.LiveApps) == 0 {
+					return locales.WaitingForApps()
+				}
+				if filter.current().active() {
+					return locales.NoMatches()
+				}
+				return locales.NoUsage(m.label)
+			}).Style(stMuted, s.Padding(6))
+		})
+	})
+	if expanded {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, 0, 0, 6)).Children(func() {
+			ui.Text(func() string { return locales.AppCount(len(apps.Get())) }).Style(stMuted)
+			ui.Spacer()
+			viewAllLink(locales.ViewAll(), func() { jump(Destination{Page: PageSystem, Metric: m.kind, AllApps: true}) })
+		})
+	}
 }

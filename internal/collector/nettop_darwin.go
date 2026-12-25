@@ -21,12 +21,13 @@ type netCounter struct {
 // nettopStream runs a single long-lived `/usr/bin/nettop` process to collect per-PID
 // external network byte counters without root privileges or private framework ABI coupling.
 type nettopStream struct {
-	mu     sync.Mutex
-	latest map[int32]netCounter
+	seconds int
+	mu      sync.Mutex
+	latest  map[int32]netCounter
 }
 
-func startNettop(ctx context.Context) *nettopStream {
-	ns := &nettopStream{}
+func startNettop(ctx context.Context, seconds int) *nettopStream {
+	ns := &nettopStream{seconds: seconds}
 	go ns.loop(ctx)
 	return ns
 }
@@ -50,7 +51,7 @@ func (ns *nettopStream) loop(ctx context.Context) {
 
 func (ns *nettopStream) runOnce(ctx context.Context) {
 	cmd := exec.CommandContext(ctx, "/usr/bin/nettop",
-		"-P", "-L", "0", "-s", "2", "-n", "-x", "-t", "external", "-J", "bytes_in,bytes_out",
+		"-P", "-L", "0", "-s", strconv.Itoa(ns.seconds), "-n", "-x", "-t", "external", "-J", "bytes_in,bytes_out",
 	)
 	// macOS stdio otherwise buffers several samples before flushing to the pipe.
 	cmd.Env = append(cmd.Environ(), "STDBUF1=L")

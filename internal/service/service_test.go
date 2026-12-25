@@ -14,6 +14,7 @@ import (
 type testStore struct {
 	writes  []domain.Batch
 	prunes  []int64
+	rollups atomic.Int32
 	clears  []string
 	exports []string
 	closed  int
@@ -27,6 +28,9 @@ func (s *testStore) CountBefore(context.Context, int64) (int64, error) { return 
 func (s *testStore) Prune(_ context.Context, beforeMS int64) error {
 	s.prunes = append(s.prunes, beforeMS)
 	return nil
+}
+func (s *testStore) RollupSystem(context.Context, time.Time) (bool, error) {
+	return s.rollups.Add(1) == 1, nil
 }
 func (s *testStore) Stats(_ context.Context) (domain.DBStats, error) {
 	return domain.DBStats{Path: "/tmp/test.db", SizeBytes: 4096, AppRows: int64(len(s.writes))}, nil
@@ -642,6 +646,32 @@ func TestKeyboardUnexpectedExitBackoff(t *testing.T) {
 		time.Sleep(restartBackoffs[0] + time.Second)
 		if err := e.Shutdown(t.Context()); err != nil || calls.Load() != 2 {
 			t.Fatal(err, calls.Load())
+		}
+	})
+}
+
+func TestRollupScheduleWithoutRetention(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := new(testStore)
+		e := New(db, nil)
+		e.SetRetentionDays(0)
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer e.Shutdown(t.Context())
+		time.Sleep(time.Second)
+		if latest(t, e).RollingUp || db.rollups.Load() != 0 {
+			t.Fatal("unexpected rollup")
+		}
+		e.SetHistory(domain.HistorySettings{AutoRollup: true})
+		synctest.Wait()
+		time.Sleep(time.Second)
+		if !latest(t, e).RollingUp || db.rollups.Load() != 1 {
+			t.Fatal("missing rollup")
+		}
+		time.Sleep(3 * time.Second)
+		if latest(t, e).RollingUp || db.rollups.Load() != 2 || len(db.prunes) > 0 {
+			t.Fatal(db.rollups.Load(), db.prunes)
 		}
 	})
 }

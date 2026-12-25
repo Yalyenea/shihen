@@ -129,6 +129,12 @@ func viewSystem(st *appState, off domain.ResourceMask) {
 			})
 		})
 
+		ui.Show(func() bool {
+			snap := st.systemHistory.Get()
+			return active() != SysTabOverview && st.sysMode.Get() == SysModeHistory && snap != nil && snap.History != nil && snap.History.PartialSystem
+		}, func() {
+			ui.Text(locales.RollupPartial()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
+		})
 		ui.DynamicOn(active, func(tab string) {
 			switch tab {
 			case SysTabOverview:
@@ -148,13 +154,8 @@ func viewSystem(st *appState, off domain.ResourceMask) {
 
 func sysViewCompute(st *appState, off domain.ResourceMask) {
 	cpu, gpu := off&domain.CPU == 0, off&domain.GPU == 0
-	primary := "cpu"
-	if !cpu {
-		primary = "gpu"
-	}
-	query := ui.NewSignal("")
-	sortCol := ui.NewSignal(primary)
-	sortDesc := ui.NewSignal(true)
+	query := st.appFilter.query
+	sortCol, sortDesc := st.computeSort, st.computeDesc
 	expanded := ui.NewSignal(false)
 
 	ui.Column().Style(s.Width(s.Fill), s.Gap(30)).Children(func() {
@@ -342,7 +343,8 @@ func sysViewCompute(st *appState, off domain.ResourceMask) {
 			if !cpu || !gpu {
 				title = locales.ByApp(computeLabel(off))
 			}
-			sectionHeader(title, func() {
+			st.rankingExpanded = expanded
+			st.ranking = sectionHeader(title, func() {
 				ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 					ui.Text(func() string {
 						if !cpu {
@@ -363,10 +365,16 @@ func sysViewCompute(st *appState, off domain.ResourceMask) {
 					compactSearchField(query, locales.FilterApps(), locales.FilterCompute())
 				})
 			})
+			st.comparison()
 			ui.Dynamic(func() {
 				mode := st.sysMode.Get()
-				q := strings.ToLower(strings.TrimSpace(query.Get()))
+				q := st.appFilter.current()
 				activeCol := sortCol.Get()
+				if !cpu {
+					activeCol = "gpu"
+				} else if !gpu {
+					activeCol = "cpu"
+				}
 				desc := sortDesc.Get()
 				isExp := expanded.Get()
 
@@ -386,16 +394,16 @@ func sysViewCompute(st *appState, off domain.ResourceMask) {
 					if a.Omitted&domain.GPU != 0 {
 						a.GPUMS, a.GPUPct = 0, 0
 					}
-					if mode == SysModeHistory && (!cpu || a.CPUMS == 0) && (!gpu || a.GPUMS == 0) {
+					if !q.active() && mode == SysModeHistory && (!cpu || a.CPUMS == 0) && (!gpu || a.GPUMS == 0) {
 						continue
 					}
-					if !matchSysApp(a, q) {
+					if !q.matches(a.Name, a.AppID) {
 						continue
 					}
 					filtered = append(filtered, a)
 				}
 				if len(filtered) == 0 {
-					if q != "" {
+					if q.active() {
 						ui.Text(locales.NoMatches()).Style(stSubtle)
 					} else {
 						ui.Text(locales.NoUsage(computeLabel(off))).Style(stSubtle)
@@ -483,7 +491,7 @@ func sysViewCompute(st *appState, off domain.ResourceMask) {
 							s.Width(s.Fill), cols, s.Gap(14), s.Align(s.Center),
 							s.Padding(8, 10), s.Radius(10), s.Hover(s.Background(colHover)),
 						).Children(func() {
-							systemAppName(a)
+							st.systemAppName(a)
 							if a.Omitted&kind != 0 {
 								ui.Text("—").Style(stNumMuted)
 							} else {
@@ -547,7 +555,7 @@ func computeBarValue(a domain.AppResource, mode, activeCol string) float64 {
 }
 
 func sysViewMem(st *appState, off domain.ResourceMask) {
-	query := ui.NewSignal("")
+	query := st.appFilter.query
 	sortCol := ui.NewSignal("mem")
 	sortDesc := ui.NewSignal(true)
 	expanded := ui.NewSignal(false)
@@ -742,7 +750,8 @@ func sysViewMem(st *appState, off domain.ResourceMask) {
 			return
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-			sectionHeader(locales.MemoryByApp(), func() {
+			st.rankingExpanded = expanded
+			st.ranking = sectionHeader(locales.MemoryByApp(), func() {
 				ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 					ui.Text(func() string {
 						apps := systemApps(st.systemFrame(st.sysMode.Get()), st.sysMode.Get())
@@ -760,6 +769,7 @@ func sysViewMem(st *appState, off domain.ResourceMask) {
 					compactSearchField(query, locales.FilterApps(), locales.FilterMemory())
 				})
 			})
+			st.comparison()
 			ui.Text(func() string {
 				if st.sysMode.Get() == SysModeHistory {
 					return locales.MemoryHistoryNote()
@@ -769,7 +779,7 @@ func sysViewMem(st *appState, off domain.ResourceMask) {
 			ui.Dynamic(func() {
 				mode := st.sysMode.Get()
 				snap := st.systemFrame(st.sysMode.Get())
-				q := strings.ToLower(strings.TrimSpace(query.Get()))
+				q := st.appFilter.current()
 				activeCol := sortCol.Get()
 				desc := sortDesc.Get()
 				isExp := expanded.Get()
@@ -777,16 +787,16 @@ func sysViewMem(st *appState, off domain.ResourceMask) {
 				apps := systemApps(snap, mode)
 				filtered := make([]domain.AppResource, 0, len(apps))
 				for _, a := range apps {
-					if a.Omitted&domain.Memory != 0 || a.MemBytes <= 0 {
+					if a.Omitted&domain.Memory != 0 || (!q.active() && a.MemBytes <= 0) {
 						continue
 					}
-					if !matchSysApp(a, q) {
+					if !q.matches(a.Name, a.AppID) {
 						continue
 					}
 					filtered = append(filtered, a)
 				}
 				if len(filtered) == 0 {
-					if q != "" {
+					if q.active() {
 						ui.Text(locales.NoMatches()).Style(stSubtle)
 					} else {
 						ui.Text(locales.NoMemory()).Style(stSubtle)
@@ -870,7 +880,7 @@ func sysViewMem(st *appState, off domain.ResourceMask) {
 							s.Width(s.Fill), cols, s.Gap(12), s.Align(s.Center),
 							s.Padding(8, 10), s.Radius(10), s.Hover(s.Background(colHover)),
 						).Children(func() {
-							systemAppName(a)
+							st.systemAppName(a)
 							slimBar(barPct, colTeal, 5)
 							mem := fmtBytes(a.MemBytes)
 							if a.IncludesRSS {
@@ -894,7 +904,7 @@ func sysViewMem(st *appState, off domain.ResourceMask) {
 }
 
 func sysViewDisk(st *appState, off domain.ResourceMask) {
-	query := ui.NewSignal("")
+	query := st.appFilter.query
 	sortCol := ui.NewSignal("total")
 	sortDesc := ui.NewSignal(true)
 	expanded := ui.NewSignal(false)
@@ -1012,13 +1022,15 @@ func sysViewDisk(st *appState, off domain.ResourceMask) {
 			return
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-			sectionHeader(locales.DiskByApp(), func() {
+			st.rankingExpanded = expanded
+			st.ranking = sectionHeader(locales.DiskByApp(), func() {
 				compactSearchField(query, locales.FilterApps(), locales.FilterDisk())
 			})
+			st.comparison()
 			ui.Text(func() string { return processTotalsHint(st.sysMode.Get()) }).Style(stSubtle, s.Width(s.Fill))
 			ui.Dynamic(func() {
 				mode := st.sysMode.Get()
-				q := strings.ToLower(strings.TrimSpace(query.Get()))
+				q := st.appFilter.current()
 				activeCol := sortCol.Get()
 				desc := sortDesc.Get()
 				isExp := expanded.Get()
@@ -1030,21 +1042,21 @@ func sysViewDisk(st *appState, off domain.ResourceMask) {
 						continue
 					}
 					if mode == SysModeHistory {
-						if a.DiskReadBytes+a.DiskWriteBytes <= 0 {
+						if !q.active() && a.DiskReadBytes+a.DiskWriteBytes <= 0 {
 							continue
 						}
 					} else {
-						if a.DiskReadBPS+a.DiskWriteBPS <= 0 && a.DiskReadTotal+a.DiskWriteTotal <= 0 {
+						if !q.active() && a.DiskReadBPS+a.DiskWriteBPS <= 0 && a.DiskReadTotal+a.DiskWriteTotal <= 0 {
 							continue
 						}
 					}
-					if !matchSysApp(a, q) {
+					if !q.matches(a.Name, a.AppID) {
 						continue
 					}
 					filtered = append(filtered, a)
 				}
 				if len(filtered) == 0 {
-					if q != "" {
+					if q.active() {
 						ui.Text(locales.NoMatches()).Style(stSubtle)
 					} else {
 						ui.Text(locales.NoDisk()).Style(stSubtle)
@@ -1139,7 +1151,7 @@ func sysViewDisk(st *appState, off domain.ResourceMask) {
 							s.Width(s.Fill), cols, s.Gap(12), s.Align(s.Center),
 							s.Padding(8, 10), s.Radius(10), s.Hover(s.Background(colHover)),
 						).Children(func() {
-							systemAppName(a)
+							st.systemAppName(a)
 							slimBar(pct, barCol, 5)
 							if mode == SysModeHistory {
 								ui.Text(fmtBytes(a.DiskReadBytes)).Style(stNum, s.TextAlign(s.End))
@@ -1208,7 +1220,7 @@ func connectedAppCount(apps []domain.AppResource, mode string) (int, bool) {
 }
 
 func sysViewNet(st *appState, off domain.ResourceMask) {
-	query := ui.NewSignal("")
+	query := st.appFilter.query
 	sortCol := ui.NewSignal("total")
 	sortDesc := ui.NewSignal(true)
 	expanded := ui.NewSignal(false)
@@ -1326,13 +1338,15 @@ func sysViewNet(st *appState, off domain.ResourceMask) {
 			return
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-			sectionHeader(locales.NetByApp(), func() {
+			st.rankingExpanded = expanded
+			st.ranking = sectionHeader(locales.NetByApp(), func() {
 				compactSearchField(query, locales.FilterApps(), locales.FilterNetwork())
 			})
+			st.comparison()
 			ui.Text(func() string { return processTotalsHint(st.sysMode.Get()) }).Style(stSubtle, s.Width(s.Fill))
 			ui.Dynamic(func() {
 				mode := st.sysMode.Get()
-				q := strings.ToLower(strings.TrimSpace(query.Get()))
+				q := st.appFilter.current()
 				activeCol := sortCol.Get()
 				desc := sortDesc.Get()
 				isExp := expanded.Get()
@@ -1340,7 +1354,7 @@ func sysViewNet(st *appState, off domain.ResourceMask) {
 				apps := systemApps(st.systemFrame(mode), mode)
 				filtered := make([]domain.AppResource, 0, len(apps))
 				for _, a := range apps {
-					if a.Omitted&domain.Network != 0 || !hasAppTraffic(a, mode) || !matchSysApp(a, q) {
+					if a.Omitted&domain.Network != 0 || (!q.active() && !hasAppTraffic(a, mode)) || !q.matches(a.Name, a.AppID) {
 						continue
 					}
 					filtered = append(filtered, a)
@@ -1348,7 +1362,7 @@ func sysViewNet(st *appState, off domain.ResourceMask) {
 				if len(filtered) == 0 {
 					if _, measured := connectedAppCount(apps, mode); !measured {
 						ui.Text(locales.NoUsage(locales.Network())).Style(stSubtle)
-					} else if q != "" {
+					} else if q.active() {
 						ui.Text(locales.NoMatches()).Style(stSubtle)
 					} else {
 						ui.Text(locales.NoTraffic()).Style(stSubtle)
@@ -1443,7 +1457,7 @@ func sysViewNet(st *appState, off domain.ResourceMask) {
 							s.Width(s.Fill), cols, s.Gap(12), s.Align(s.Center),
 							s.Padding(8, 10), s.Radius(10), s.Hover(s.Background(colHover)),
 						).Children(func() {
-							systemAppName(a)
+							st.systemAppName(a)
 							slimBar(pct, barCol, 5)
 							if mode == SysModeHistory {
 								ui.Text(fmtBytes(a.NetRxBytes)).Style(stNum, s.TextAlign(s.End))
@@ -1489,7 +1503,7 @@ func netBarValue(a domain.AppResource, mode, effCol string) float64 {
 	}
 }
 
-func systemAppName(a domain.AppResource) {
+func (st *appState) systemAppName(a domain.AppResource) {
 	name := a.Name
 	// macOS background helpers often expose a reverse-DNS identifier.
 	if prefix, rest, ok := strings.Cut(name, "."); ok && (prefix == "com" || prefix == "org" || prefix == "io" || prefix == "net") {
@@ -1501,14 +1515,7 @@ func systemAppName(a domain.AppResource) {
 	if a.AppID != "" && a.AppID != "proc:"+a.Name && a.AppID != a.Name {
 		detail += " · " + a.AppID
 	}
-	ui.Text(name).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true)).Tooltip(detail)
-}
-
-func matchSysApp(a domain.AppResource, q string) bool {
-	if q == "" {
-		return true
-	}
-	return strings.Contains(strings.ToLower(a.Name), q) || strings.Contains(strings.ToLower(a.AppID), q)
+	st.appFilter.name(name, detail, a.Name, a.AppID)
 }
 
 func swapKPI(label string, values func() (*int64, *int64)) {

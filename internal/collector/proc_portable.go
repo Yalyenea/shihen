@@ -20,6 +20,7 @@ type processReading struct {
 }
 
 type portableAppSampler struct {
+	refresh    domain.RefreshSeconds
 	ctx        context.Context
 	off        domain.ResourceMask
 	gpu        func(*domain.SystemPoint, bool) map[int32]float64
@@ -55,7 +56,7 @@ func (s *portableAppSampler) group(now time.Time, gpu map[int32]float64) *domain
 		return nil
 	}
 	intervalMS := now.UnixMilli() - s.prevAt.UnixMilli()
-	if s.prevAt.IsZero() || intervalMS <= 0 || intervalMS > 6000 {
+	if s.prevAt.IsZero() || intervalMS <= 0 || intervalMS > s.refresh.MaxGap().Milliseconds() {
 		intervalMS = 0
 	}
 	if s.index == nil {

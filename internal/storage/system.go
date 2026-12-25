@@ -16,12 +16,12 @@ var systemColumns = [...]string{
 	"rx_bps", "tx_bps", "battery_pct",
 }
 
-var writeSystemSQL, readSystemSQL = systemQueries()
+var writeSystemSQL, readSystemSQL, rollupSystemSQL = systemQueries()
 
-func systemQueries() (string, string) {
+func systemQueries() (string, string, string) {
 	cols := []string{"minute_ms", "at_ms"}
 	updates := []string{"at_ms=max(at_ms, excluded.at_ms)"}
-	fields := []string{"i", "max(m.at_ms)"}
+	fields := []string{"max(m.at_ms)"}
 	for _, name := range systemColumns {
 		for _, col := range []string{name + "_sum", name + "_n"} {
 			cols = append(cols, col)
@@ -37,14 +37,20 @@ func systemQueries() (string, string) {
 	for _, col := range []string{"charging", "on_ac", "thermal"} {
 		cols = append(cols, col)
 		updates = append(updates, col+"=CASE WHEN excluded.at_ms>=at_ms THEN coalesce(excluded."+col+","+col+") ELSE "+col+" END")
-		fields = append(fields, `(SELECT m2.`+col+` FROM sys_metrics m2 WHERE m2.minute_ms>lo-60000 AND m2.minute_ms<hi
+		fields = append(fields, `(SELECT m2.`+col+` FROM samples m2 WHERE m2.minute_ms>lo-60000 AND m2.minute_ms<hi
 		 AND m2.at_ms>=lo AND m2.at_ms<hi AND m2.`+col+` IS NOT NULL ORDER BY m2.minute_ms DESC LIMIT 1)`)
 	}
 	write := `INSERT INTO sys_metrics(` + strings.Join(cols, ",") + `) VALUES (?` + strings.Repeat(",?", len(cols)-1) + `)
 	 ON CONFLICT(minute_ms) DO UPDATE SET ` + strings.Join(updates, ",")
-	read := `SELECT ` + strings.Join(fields, ",") + ` FROM slots JOIN sys_metrics m ON m.minute_ms>lo-60000 AND m.minute_ms<hi
-	 AND m.at_ms>=lo AND m.at_ms<hi GROUP BY i`
-	return write, read
+	projection := strings.Join(fields, ",")
+	join := ` FROM slots JOIN samples m ON m.minute_ms>lo-60000 AND m.minute_ms<hi
+	 AND m.at_ms>=lo AND m.at_ms<hi`
+	read := `, samples AS NOT MATERIALIZED (
+	 SELECT * FROM sys_metrics WHERE rollup_start_ms IS NULL OR rollup_start_ms>=?
+	) SELECT i,` + projection + join + " GROUP BY i"
+	// Keep the last observed minute as the key to preserve the at_ms invariant.
+	rollup := ", samples AS NOT MATERIALIZED (SELECT * FROM sys_metrics) SELECT max(m.minute_ms)," + projection + ",lo" + join + " GROUP BY lo"
+	return write, read, rollup
 }
 
 func writeSystem(tx *sqlite.Tx, p domain.SystemPoint) error {

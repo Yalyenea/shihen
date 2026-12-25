@@ -16,12 +16,13 @@ func (s *store) ReadActivity(ctx context.Context, now time.Time) ([]domain.Activ
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	days := make([]domain.ActivityDay, 365)
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	start := domain.DayStart(now, 1-len(days)).UnixMilli()
 	cached := 0
 	for i := range days {
 		d := &days[i]
-		d.StartMS = today.AddDate(0, 0, i-364).UnixMilli()
-		d.EndMS = today.AddDate(0, 0, i-363).UnixMilli()
+		d.StartMS = start
+		d.EndMS = domain.DayStart(now, i+2-len(days)).UnixMilli()
+		start = d.EndMS
 		if i == cached && i < len(s.days) && d.StartMS == s.days[i].StartMS && d.EndMS == s.days[i].EndMS {
 			*d = s.days[i]
 			cached++

@@ -92,7 +92,7 @@ func TestHyprLockSkipsForeground(t *testing.T) {
 			io.WriteString(c, "true")
 		}
 	}()
-	f, err := New(0).probeWindow(t.Context(), path, false)
+	f, err := New(domain.HistorySettings{}).probeWindow(t.Context(), path, false)
 	if err != nil || f.AppID != "" || f.IdleMS != nil || f.ObservedAt.IsZero() {
 		t.Fatalf("locked sample: %+v err=%v", f, err)
 	}
@@ -102,7 +102,7 @@ func TestLinuxAppsDisabled(t *testing.T) {
 	t.Setenv("SWAYSOCK", "/unreachable")
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	err := New(domain.ActivityMonitor).runApp(ctx, nil, func(domain.Event) error {
+	err := New(domain.HistorySettings{MonitorOff: domain.ActivityMonitor}).runApp(ctx, nil, func(domain.Event) error {
 		t.Fatal("collector attempted to sample with application monitoring disabled")
 		return nil
 	})

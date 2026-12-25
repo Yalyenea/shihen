@@ -75,7 +75,7 @@ func main() {
 
 	dashSig := ui.NewSignalFunc[domain.Dashboard](nil, nil)
 
-	navSig := ui.NewSignalFunc[string]("", nil)
+	navSig := ui.NewSignal(shihenui.Destination{})
 	errSig := ui.NewSignal("")
 
 	// UI changes and background snapshots share the same atomic preferences file.
@@ -112,14 +112,14 @@ func main() {
 		mygo.App.Focus()
 	}
 
-	navigateMain := func(page string) {
+	navigateMain := func(target shihenui.Destination) {
 		showMain()
 		mu.Lock()
 		w := win
 		mu.Unlock()
-		if page != "" && w != nil {
+		if w != nil {
 			w.Update(func() {
-				navSig.Set(page)
+				navSig.Set(target)
 			})
 		}
 	}
@@ -175,7 +175,6 @@ func main() {
 			MinWidth:   panelWidth,
 			MaxWidth:   panelWidth,
 			MinHeight:  140,
-			MaxHeight:  580,
 			Focusable:  true,
 			Shadow:     true,
 			Popover:    true,
@@ -291,8 +290,8 @@ func main() {
 					{Label: locales.OpenWindow(), Click: func(*mygo.MenuItem, *mygo.Window) { showMain() }},
 					{Label: quick, Click: func(*mygo.MenuItem, *mygo.Window) { toggleFlyout() }},
 					mygo.Separator(),
-					{Label: locales.SystemMonitor(), Hidden: hideSystem, Click: func(*mygo.MenuItem, *mygo.Window) { navigateMain(shihenui.PageSystem) }},
-					{Label: locales.MenuSettings(), Click: func(*mygo.MenuItem, *mygo.Window) { navigateMain(shihenui.PageSettings) }},
+					{Label: locales.SystemMonitor(), Hidden: hideSystem, Click: func(*mygo.MenuItem, *mygo.Window) { navigateMain(shihenui.Destination{Page: shihenui.PageSystem}) }},
+					{Label: locales.MenuSettings(), Click: func(*mygo.MenuItem, *mygo.Window) { navigateMain(shihenui.Destination{Page: shihenui.PageSettings}) }},
 					mygo.Separator(),
 					{Label: locales.QuitApp(appName), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 				})
@@ -465,7 +464,7 @@ func main() {
 			}
 			applyTray(snap, cfg)
 		}
-		desktop := collector.New(prefs.HistorySettings.MonitorOff)
+		desktop := collector.New(prefs.HistorySettings)
 		sources := desktop.Sources()
 		var agents []string
 		for _, src := range sources {
@@ -513,7 +512,7 @@ func main() {
 			SetHistory: func(settings domain.HistorySettings) {
 				updatePrefs(func(p *appPrefs) {
 					p.HistorySettings = settings
-					desktop.SetDisabled(settings.MonitorOff)
+					desktop.SetMonitoring(settings)
 					if eng != nil {
 						eng.SetHistory(settings)
 					}

@@ -9,8 +9,9 @@ import (
 	"shihen/internal/domain"
 )
 
-func newAppSampler(ctx context.Context, off domain.ResourceMask) appSampler {
-	s := &portableAppSampler{ctx: ctx, off: off}
+func newAppSampler(ctx context.Context, cfg domain.HistorySettings) appSampler {
+	off := cfg.MonitorOff
+	s := &portableAppSampler{ctx: ctx, off: off, refresh: cfg.Refresh}
 	if off&domain.GPU == 0 {
 		s.gpu = createGPU(ctx)
 	}

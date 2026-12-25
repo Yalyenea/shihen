@@ -69,8 +69,7 @@ func rangePresets() []rangePreset {
 }
 
 func localDayStart(t time.Time) time.Time {
-	lt := t.Local()
-	return time.Date(lt.Year(), lt.Month(), lt.Day(), 0, 0, 0, 0, time.Local)
+	return domain.DayStart(t.Local(), 0)
 }
 
 func daySpanCount(start, end time.Time) int {
@@ -88,13 +87,13 @@ func presetForDays(days int) (domain.Range, bool) {
 
 func yesterdayBounds(now time.Time) (int64, int64) {
 	today := localDayStart(now)
-	return today.AddDate(0, 0, -1).UnixMilli(), today.UnixMilli()
+	return domain.DayStart(today, -1).UnixMilli(), today.UnixMilli()
 }
 
 func thisMonthBounds(now time.Time) (int64, int64) {
 	today := localDayStart(now)
-	monthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.Local)
-	return monthStart.UnixMilli(), today.AddDate(0, 0, 1).UnixMilli()
+	monthStart := domain.DayStart(today, 1-today.Day())
+	return monthStart.UnixMilli(), domain.DayStart(today, 1).UnixMilli()
 }
 
 func isCustomBounds(st *rangeState, fromMS, toMS int64) bool {
@@ -111,7 +110,7 @@ func canStepForward(st *rangeState) bool {
 	if to <= 0 {
 		return false
 	}
-	tomorrow := localDayStart(time.Now()).AddDate(0, 0, 1).UnixMilli()
+	tomorrow := domain.DayStart(time.Now(), 1).UnixMilli()
 	return to < tomorrow
 }
 
@@ -122,7 +121,7 @@ func isHourlyPeriod(from, to int64) bool {
 func stepRange(st *rangeState, dir int) {
 	now := time.Now()
 	today := localDayStart(now)
-	tomorrow := today.AddDate(0, 0, 1)
+	tomorrow := domain.DayStart(today, 1)
 
 	if st.selectedRange.Peek() == domain.Last24Hours {
 		if dir < 0 {
@@ -146,7 +145,7 @@ func stepRange(st *rangeState, dir int) {
 		}
 		if fromMS > 0 && toMS > fromMS {
 			start = localDayStart(time.UnixMilli(fromMS))
-			end = localDayStart(time.UnixMilli(toMS-1)).AddDate(0, 0, 1)
+			end = domain.DayStart(time.UnixMilli(toMS-1), 1)
 			days = daySpanCount(start, end)
 		}
 	}
@@ -157,12 +156,12 @@ func stepRange(st *rangeState, dir int) {
 		}
 		days = r
 		end = tomorrow
-		start = today.AddDate(0, 0, 1-days)
+		start = domain.DayStart(today, 1-days)
 	}
 
 	if dir < 0 {
 		newEnd := start
-		newStart := start.AddDate(0, 0, -days)
+		newStart := domain.DayStart(start, -days)
 		st.selectCustom(newStart.UnixMilli(), newEnd.UnixMilli())
 		return
 	}
@@ -171,14 +170,14 @@ func stepRange(st *rangeState, dir int) {
 		return
 	}
 	newStart := end
-	newEnd := end.AddDate(0, 0, days)
+	newEnd := domain.DayStart(end, days)
 	if !newEnd.Before(tomorrow) {
 		if preset, ok := presetForDays(days); ok {
 			st.selectPreset(preset)
 			return
 		}
 		newEnd = tomorrow
-		newStart = tomorrow.AddDate(0, 0, -days)
+		newStart = domain.DayStart(tomorrow, -days)
 	}
 	st.selectCustom(newStart.UnixMilli(), newEnd.UnixMilli())
 }
@@ -288,11 +287,10 @@ func rangePicker(st *rangeState) {
 					if dr.IsZero() {
 						return
 					}
-					loc := time.Local
-					start := time.Date(dr.Start.Year(), dr.Start.Month(), dr.Start.Day(), 0, 0, 0, 0, loc)
-					end := time.Date(dr.End.Year(), dr.End.Month(), dr.End.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1)
+					start := domain.DayStart(dr.Start, 0)
+					end := domain.DayStart(dr.End, 1)
 					today := localDayStart(time.Now())
-					if start.After(today) || end.After(today.AddDate(0, 0, 1)) {
+					if start.After(today) || end.After(domain.DayStart(today, 1)) {
 						invalid.Set(true)
 						calRange.Set(ui.DateRange{Start: today, End: today})
 						return
