@@ -57,8 +57,8 @@ func TestAppComparisonPanel(t *testing.T) {
 
 func TestComparisonIdentityAndColors(t *testing.T) {
 	f := newAppFilter()
-	a, b := comparedApp{"app:/one/Editor.app", "Editor"}, comparedApp{"app:/two/Editor.app", "Editor"}
-	if a.matches(b.name, b.id) || !a.matches("editor", "com.example.editor") {
+	a, b := comparedApp{id: "app:/one/Editor.app", name: "Editor"}, comparedApp{id: "app:/two/Editor.app", name: "Editor"}
+	if a.matches(b) || !a.matches(comparedApp{name: "editor", id: "com.example.editor"}) {
 		t.Fatal("incorrect executable identity")
 	}
 	h := &domain.History{SysApps: []domain.AppResource{{AppID: a.id, Name: a.name}, {AppID: b.id, Name: b.name}}}
@@ -69,5 +69,45 @@ func TestComparisonIdentityAndColors(t *testing.T) {
 	colors := f.trendColors(apps)
 	if colors[0] == colors[1] || f.trendColors(apps[1:])[0] != colors[1] {
 		t.Fatal(colors)
+	}
+}
+
+func TestDesktopComparisonIdentity(t *testing.T) {
+	for _, a := range []domain.AppTotal{
+		{AppID: "org.example.Editor", Name: "org.example.Editor", ResourceID: "exe:linux"},
+		{AppID: "win:c:\\one\\editor.exe", Name: "Editor"},
+	} {
+		id := a.ResourceID
+		if id == "" {
+			id = domain.ExecutableID("c:\\one\\editor.exe")
+		}
+		h := &domain.History{Apps: []domain.AppTotal{a}, SysApps: []domain.AppResource{
+			{AppID: id, Name: "Editor"}, {AppID: "exe:other", Name: "Editor"},
+		}}
+		q := appMatch{pinned: []comparedApp{foregroundApp(a)}}
+		got := comparisonApps(h, q, domain.CPU)
+		if len(got) != 1 || got[0].id != id {
+			t.Fatal(got)
+		}
+		back := comparisonApps(h, appMatch{pinned: got}, domain.ActivityMonitor)
+		if len(back) != 1 || back[0].id != a.AppID {
+			t.Fatal(back)
+		}
+	}
+}
+
+func TestKnownExecutableDoesNotMatchConcurrentProcess(t *testing.T) {
+	app := foregroundApp(domain.AppTotal{AppID: "Editor", Name: "Editor", ResourceID: "exe:one"})
+	concurrent := comparedApp{id: "proc:Editor", name: "Editor"}
+	if app.matches(concurrent) || concurrent.matches(app) {
+		t.Fatal("unresolved same-name process matched an identified executable")
+	}
+}
+
+func TestSharedWindowClassDoesNotMatchByName(t *testing.T) {
+	a := foregroundApp(domain.AppTotal{AppID: "Editor", Name: "Editor", ResourceAmbiguous: true})
+	exe := comparedApp{id: "exe:first", name: "Editor"}
+	if a.matches(exe) || exe.matches(a) || !a.matches(a) {
+		t.Fatal("shared window class must only match its exact activity ID")
 	}
 }

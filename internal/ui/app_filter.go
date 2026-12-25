@@ -12,18 +12,39 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type comparedApp struct{ id, name string }
+type comparedApp struct {
+	id, name, resource string
+	ambiguous          bool
+}
+
+func foregroundApp(a domain.AppTotal) comparedApp {
+	id := a.ResourceID
+	if path, ok := strings.CutPrefix(a.AppID, "win:"); ok {
+		id = domain.ExecutableID(strings.ToLower(path))
+	}
+	return comparedApp{id: a.AppID, name: a.Name, resource: id, ambiguous: a.ResourceAmbiguous}
+}
 
 // Foreground applications and process samplers can use different IDs.
-func (p comparedApp) matches(name, id string) bool {
-	if id != "" && id == p.id {
+func (p comparedApp) matches(other comparedApp) bool {
+	if other.id != "" && other.id == p.id {
 		return true
 	}
-	if !strings.EqualFold(name, p.name) {
+	// Only fall back to the display name when no executable link is known.
+	if p.ambiguous || other.ambiguous {
+		return false
+	}
+	if p.resource != "" && resourceID(other.id) {
+		return p.resource == other.id
+	}
+	if other.resource != "" && resourceID(p.id) {
+		return other.resource == p.id
+	}
+	if !strings.EqualFold(other.name, p.name) {
 		return false
 	}
 	// Keep distinct executables apart, even when their names coincide.
-	return id == "" || p.id == "" || resourceID(id) != resourceID(p.id)
+	return other.id == "" || p.id == "" || resourceID(other.id) != resourceID(p.id)
 }
 
 func resourceID(id string) bool {
@@ -58,18 +79,22 @@ func (f appFilter) current() appMatch {
 func (m appMatch) active() bool { return len(m.terms)+len(m.pinned) > 0 }
 
 func (m appMatch) matches(name, id string) bool {
+	return m.includes(comparedApp{id: id, name: name})
+}
+
+func (m appMatch) includes(app comparedApp) bool {
 	if !m.active() {
 		return true
 	}
 	for _, p := range m.pinned {
-		if p.matches(name, id) {
+		if p.matches(app) {
 			return true
 		}
 	}
 	if len(m.terms) == 0 {
 		return false
 	}
-	name, id = strings.ToLower(name), strings.ToLower(id)
+	name, id := strings.ToLower(app.name), strings.ToLower(app.id)
 	for _, q := range m.terms {
 		if strings.Contains(name, q) || strings.Contains(id, q) {
 			return true
@@ -80,7 +105,7 @@ func (m appMatch) matches(name, id string) bool {
 
 func (f appFilter) toggle(app comparedApp) {
 	pins := slices.Clone(f.pinned.Peek())
-	if i := slices.IndexFunc(pins, func(p comparedApp) bool { return p.matches(app.name, app.id) }); i >= 0 {
+	if i := slices.IndexFunc(pins, func(p comparedApp) bool { return p.matches(app) }); i >= 0 {
 		f.pinned.Set(slices.Delete(pins, i, i+1))
 	} else {
 		f.pinned.Set(append(pins, app))
@@ -88,8 +113,7 @@ func (f appFilter) toggle(app comparedApp) {
 	}
 }
 
-func (f appFilter) name(label, detail, name, id string) {
-	app := comparedApp{id, name}
+func (f appFilter) name(label, detail string, app comparedApp) {
 	ui.Text(label).Style(stBody, s.FontWeight(s.Medium), s.SingleLine(true), s.Cursor(s.CursorPointer),
 		s.Hover(s.TextColor(colAccent))).Tooltip(detail + "\n" + locales.CompareHint()).OnClick(func() { f.toggle(app) })
 }

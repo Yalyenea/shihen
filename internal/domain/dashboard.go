@@ -85,8 +85,10 @@ type Activity struct {
 
 // AppTotal aggregates Activity for a single application.
 type AppTotal struct {
-	AppID string
-	Name  string
+	AppID             string
+	Name              string
+	ResourceID        string `json:"-"`
+	ResourceAmbiguous bool   `json:"-"`
 	Activity
 }
 

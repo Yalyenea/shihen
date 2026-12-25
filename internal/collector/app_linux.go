@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -58,7 +59,10 @@ func (d *desktop) probeWindow(ctx context.Context, path string, sway bool) (doma
 	if d.disabled()&domain.ActivityMonitor != 0 {
 		return domain.Foreground{}, nil
 	}
-	return queryWindow(c, sway)
+	return queryWindow(c, sway, func(pid int) string {
+		_, id := linuxExecutable("/proc/" + strconv.Itoa(pid))
+		return id
+	})
 }
 
 func (d *desktop) runApp(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {

@@ -150,6 +150,21 @@ func (s *store) readSessions(ctx context.Context, h *domain.History) error {
 			break
 		}
 	}
+	// A window class can predate PID capture. Link older sessions too, but
+	// never pick an arbitrary executable when a class is shared.
+	links, err := s.db.Query(ctx, `SELECT app_id,min(resource_id),max(resource_id) FROM app_usage
+      WHERE resource_id IS NOT NULL AND app_id IS NOT NULL GROUP BY app_id`)
+	if err != nil {
+		return err
+	}
+	for _, r := range links.Values {
+		if app := apps[r[0].(string)]; app != nil {
+			app.ResourceAmbiguous = r[1] != r[2]
+			if !app.ResourceAmbiguous {
+				app.ResourceID = r[1].(string)
+			}
+		}
+	}
 	for _, a := range apps {
 		h.Apps = append(h.Apps, *a)
 	}
@@ -521,7 +536,7 @@ func (s *store) readSysApps(ctx context.Context, h *domain.History) error {
   sum(disk_read_bytes), sum(disk_write_bytes), sum(net_rx_bytes), sum(net_tx_bytes),
   coalesce(sum(observed_ms) FILTER(WHERE cpu_ms IS NOT NULL),0),
   coalesce(sum(observed_ms) FILTER(WHERE gpu_ms IS NOT NULL),0)
-  FROM app_sys_metrics JOIN resource_apps ON app_key=resource_apps.id WHERE minute_ms>=?1 AND minute_ms<?2 AND (rollup_end_ms IS NULL OR rollup_end_ms<=?2) GROUP BY app_id`, h.Window.FromMS, h.Window.ToMS)
+  FROM app_sys_metrics JOIN resource_identities ON app_key=resource_identities.id WHERE minute_ms>=?1 AND minute_ms<?2 AND (rollup_end_ms IS NULL OR rollup_end_ms<=?2) GROUP BY app_id`, h.Window.FromMS, h.Window.ToMS)
 	if err != nil {
 		return err
 	}

@@ -11,8 +11,8 @@ import (
 func TestProcessGroupSnapshots(t *testing.T) {
 	index := make(map[string]int)
 	g := newProcessGroups(index, 3)
-	id := executableID("/private/tools/demo")
-	other := executableID("/bin/demo")
+	id := domain.ExecutableID("/private/tools/demo")
+	other := domain.ExecutableID("/bin/demo")
 	if id == other || strings.Contains(id, "private") {
 		t.Fatal("executable identity")
 	}

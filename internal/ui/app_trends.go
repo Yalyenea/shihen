@@ -18,14 +18,14 @@ func comparisonApps(h *domain.History, q appMatch, metric domain.ResourceMask) [
 	var apps []comparedApp
 	if metric == domain.ActivityMonitor {
 		for _, a := range h.Apps {
-			if q.matches(a.Name, a.AppID) {
-				apps = append(apps, comparedApp{a.AppID, a.Name})
+			if app := foregroundApp(a); q.includes(app) {
+				apps = append(apps, app)
 			}
 		}
 	} else {
 		for _, a := range h.SysApps {
 			if q.matches(a.Name, a.AppID) {
-				apps = append(apps, comparedApp{a.AppID, a.Name})
+				apps = append(apps, comparedApp{id: a.AppID, name: a.Name})
 			}
 		}
 	}

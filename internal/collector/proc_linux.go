@@ -16,6 +16,15 @@ import (
 
 type processScanner struct{}
 
+func linuxExecutable(base string) (string, string) {
+	exe, err := os.Readlink(base + "/exe")
+	if err != nil {
+		return "", ""
+	}
+	exe = strings.TrimSuffix(exe, " (deleted)")
+	return filepath.Base(exe), domain.ExecutableID(exe)
+}
+
 func (*processScanner) scan(ctx context.Context, off domain.ResourceMask, dst, _ map[int32]processReading) {
 	proc, err := os.Open("/proc")
 	if err != nil {
@@ -44,10 +53,8 @@ func (*processScanner) scan(ctx context.Context, off domain.ResourceMask, dst, _
 			continue
 		}
 		// Group helper processes by the executable, rather than the truncated comm.
-		if exe, err := os.Readlink(base + "/exe"); err == nil {
-			exe = strings.TrimSuffix(exe, " (deleted)")
-			cur.name = filepath.Base(exe)
-			cur.id = executableID(exe)
+		if name, id := linuxExecutable(base); id != "" {
+			cur.name, cur.id = name, id
 		} else {
 			cur.id = "proc:" + cur.name
 		}

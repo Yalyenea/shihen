@@ -3,9 +3,11 @@ package ui
 import (
 	"context"
 	"errors"
+	"runtime"
+	"time"
+
 	"shihen/internal/domain"
 	"shihen/internal/locales"
-	"time"
 )
 
 func (st *appState) refreshAccount(id string) {
@@ -17,6 +19,17 @@ func (st *appState) refreshAccount(id string) {
 		defer cancel()
 		_ = st.host.Accounts.Refresh(ctx, id)
 	}()
+}
+
+func vaultHelp() string {
+	switch runtime.GOOS {
+	case "linux":
+		return locales.AcctLinuxVaultHelp()
+	case "windows":
+		return locales.AcctWindowsVaultHelp()
+	default:
+		return locales.AcctVaultHelp()
+	}
 }
 
 func accountErrorText(err error) string {
@@ -36,7 +49,14 @@ func accountErrorText(err error) string {
 	case errors.Is(err, domain.ErrAccountEnvironment):
 		return locales.AccountEnvError()
 	case errors.Is(err, domain.ErrAccountSecret):
-		return locales.AccountSecretError()
+		switch runtime.GOOS {
+		case "linux":
+			return locales.AccountLinuxSecretError()
+		case "windows":
+			return locales.AccountWindowsSecretError()
+		default:
+			return locales.AccountSecretError()
+		}
 	case errors.Is(err, domain.ErrAccountInvalid):
 		return locales.AccountInvalidError()
 	case errors.Is(err, domain.ErrAccountBusy):

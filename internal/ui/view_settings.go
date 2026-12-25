@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,7 +56,11 @@ func settingsWidth(st *appState) func() float32 {
 }
 
 func viewSettings(st *appState) {
-	tabs := []choice[string]{{settingsGeneral, locales.General()}, {settingsMonitor, locales.SettingsMonitors()}, {settingsMenu, locales.MenuBar()}}
+	trayLabel := locales.MenuBar()
+	if runtime.GOOS != "darwin" {
+		trayLabel = locales.SystemTray()
+	}
+	tabs := []choice[string]{{settingsGeneral, locales.General()}, {settingsMonitor, locales.SettingsMonitors()}, {settingsMenu, trayLabel}}
 	if st.host.SetAI != nil {
 		tabs = append(tabs, choice[string]{settingsTools, locales.SettingsTools()})
 	}
@@ -229,53 +234,61 @@ func settingOptions[T comparable](title string, current func() T, selectValue fu
 	})
 }
 
+func menuBarPreview(st *appState) {
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(42), s.Gap(10), s.Align(s.Center)).Children(func() {
+		ui.Text(locales.Preview()).Style(stBody, s.FontWeight(s.Medium))
+		ui.Spacer()
+		ui.Dynamic(func() {
+			cfg := st.trayCfg.Get().Visible(st.disabled())
+			snap := st.snap.Get()
+			if cfg.Style == TrayStyleStacked && snap != nil && cfg.HasMetrics() {
+				for _, col := range BuildTrayColumns(snap, cfg) {
+					ui.Column().Style(s.Gap(1), s.Align(s.End)).Children(func() {
+						line := func(r TrayRow) {
+							ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+								if r.Label != "" {
+									ui.Text(r.Label).Style(stMuted, s.FontSize(10))
+								}
+								ui.Text(r.Value).Style(stNum, s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(r.ink()))
+							})
+						}
+						line(col.Top)
+						if col.Bot.Value != "" {
+							line(col.Bot)
+						}
+					})
+				}
+			} else if cfg.Style == TrayStyleIconOnly || !cfg.HasMetrics() {
+				ui.Text("◉").Style(stNum, s.FontSize(18)).Tooltip(locales.IconOnly())
+			} else {
+				ui.RichText(func() {
+					if snap == nil {
+						ui.Text("—")
+						return
+					}
+					for i, col := range BuildTrayColumns(snap, cfg) {
+						r := col.Top
+						if i > 0 {
+							ui.Text("  ")
+						}
+						if r.Label != "" {
+							ui.Text(r.Label + " ")
+						}
+						ui.Text(r.Value).Style(s.TextColor(r.ink()))
+					}
+				}).Style(stBody, s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true))
+			}
+		})
+	})
+}
+
 func menuBarSettings(st *appState) {
 	settingsGroup(locales.SettingsDisplay(), func() {
-		ui.Row().Style(s.Width(s.Fill), s.MinHeight(42), s.Gap(10), s.Align(s.Center)).Children(func() {
-			ui.Text(locales.Preview()).Style(stBody, s.FontWeight(s.Medium))
-			ui.Spacer()
-			ui.Dynamic(func() {
-				cfg := st.trayCfg.Get().Visible(st.disabled())
-				snap := st.snap.Get()
-				if cfg.Style == TrayStyleStacked && snap != nil && cfg.HasMetrics() {
-					for _, col := range BuildTrayColumns(snap, cfg) {
-						ui.Column().Style(s.Gap(1), s.Align(s.End)).Children(func() {
-							line := func(r TrayRow) {
-								ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-									if r.Label != "" {
-										ui.Text(r.Label).Style(stMuted, s.FontSize(10))
-									}
-									ui.Text(r.Value).Style(stNum, s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(r.ink()))
-								})
-							}
-							line(col.Top)
-							if col.Bot.Value != "" {
-								line(col.Bot)
-							}
-						})
-					}
-				} else if cfg.Style == TrayStyleIconOnly || !cfg.HasMetrics() {
-					ui.Text("◉").Style(stNum, s.FontSize(18)).Tooltip(locales.IconOnly())
-				} else {
-					ui.RichText(func() {
-						if snap == nil {
-							ui.Text("—")
-							return
-						}
-						for i, col := range BuildTrayColumns(snap, cfg) {
-							r := col.Top
-							if i > 0 {
-								ui.Text("  ")
-							}
-							if r.Label != "" {
-								ui.Text(r.Label + " ")
-							}
-							ui.Text(r.Value).Style(s.TextColor(r.ink()))
-						}
-					}).Style(stBody, s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true))
-				}
-			})
-		})
+		if runtime.GOOS == "darwin" {
+			menuBarPreview(st)
+		} else {
+			desktopTrayPreview(st)
+		}
 		settingOptions(locales.DisplayStyle(), func() string { return st.trayCfg.Get().Style }, func(style string) {
 			st.updateTray(func(c *TrayConfig) { c.Style = style })
 		}, locales.StyleLabel,

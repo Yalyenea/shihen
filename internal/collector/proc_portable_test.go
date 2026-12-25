@@ -4,6 +4,8 @@ package collector
 
 import (
 	"os"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +51,16 @@ func TestPortableProcessSnapshot(t *testing.T) {
 	self := s.prev[int32(os.Getpid())]
 	if f == nil || f.IntervalMS != 0 || self.id == "" || self.rss <= 0 {
 		t.Fatalf("missing current process: %+v", self)
+	}
+	path, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		path = strings.ToLower(path)
+	}
+	if self.id != domain.ExecutableID(path) {
+		t.Fatal("process sample does not match its executable")
 	}
 	t.Logf("sampled %d processes (%d apps) in %v", len(s.prev), len(f.Apps), time.Since(now))
 	s.off = domain.Disk | domain.Memory | domain.GPU

@@ -40,7 +40,7 @@ func (s *store) ReadAppTrends(ctx context.Context, h *domain.History, metric dom
 	out.Daily = w.ToMS-w.FromMS > (36 * time.Hour).Milliseconds()
 	if !out.Daily && metric != domain.ActivityMonitor {
 		// A daily aggregate must never appear as a spike at midnight.
-		r, err := s.db.Query(ctx, `SELECT EXISTS(SELECT 1 FROM resource_apps a JOIN app_sys_metrics m ON m.app_key=a.id
+		r, err := s.db.Query(ctx, `SELECT EXISTS(SELECT 1 FROM resource_identities a CROSS JOIN app_sys_metrics m ON m.app_key=a.id
  WHERE a.app_id IN `+in+` AND m.minute_ms>=? AND m.minute_ms<? AND m.rollup_end_ms>m.minute_ms+3600000)`, append(params, w.FromMS, w.ToMS)...)
 		if err != nil {
 			return out, err
@@ -58,11 +58,13 @@ func (s *store) ReadAppTrends(ctx context.Context, h *domain.History, metric dom
 	if metric == domain.ActivityMonitor {
 		return out, s.appDurationTrends(ctx, w, slots, in, params, out.Values)
 	}
+	// Resolve legacy IDs once per chunk, then seek only the selected apps in each slot.
 	offset := 0
 	for chunk := range slices.Chunk(slots, 256) {
-		sql := `WITH slots(i,lo,hi) AS (VALUES ` + strings.TrimSuffix(strings.Repeat("(?,?,?),", len(chunk)), ",") + `)
- SELECT i,a.app_id,` + expr + ` FROM slots CROSS JOIN resource_apps a JOIN app_sys_metrics m ON m.app_key=a.id
- WHERE a.app_id IN ` + in + ` AND m.minute_ms>=lo AND m.minute_ms<hi
+		sql := `WITH slots(i,lo,hi) AS (VALUES ` + strings.TrimSuffix(strings.Repeat("(?,?,?),", len(chunk)), ",") + `),
+ selected AS MATERIALIZED (SELECT id,app_id FROM resource_identities WHERE app_id IN ` + in + `)
+ SELECT i,a.app_id,` + expr + ` FROM selected a CROSS JOIN slots CROSS JOIN app_sys_metrics m
+ WHERE m.app_key=a.id AND m.minute_ms>=lo AND m.minute_ms<hi
  AND (m.rollup_end_ms IS NULL OR m.rollup_end_ms<=hi) GROUP BY i,a.app_id`
 		args := make([]any, 0, 3*len(chunk)+len(params))
 		for i, b := range chunk {

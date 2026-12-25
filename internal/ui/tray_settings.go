@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"runtime"
 	"strconv"
 
 	"shihen/internal/domain"
@@ -9,6 +10,28 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func desktopTrayPreview(st *appState) {
+	ui.Dynamic(func() {
+		cfg := st.trayCfg.Get().Visible(st.disabled())
+		title, tip := DesktopTrayText("Shihen", st.snap.Get(), cfg)
+		line := func(label, text string) {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Padding(6, 0)).Children(func() {
+				ui.Text(label).Style(stBody, s.FontWeight(s.Medium))
+				ui.Text(text).Style(stNum, s.MinWidth(0), s.Grow(1), s.TextAlign(s.End))
+			})
+		}
+		if runtime.GOOS == "linux" && title != "" {
+			line(locales.TrayPanel(), title)
+		}
+		line(locales.TrayTooltip(), tip)
+	})
+	help := locales.TrayWindowsHelp()
+	if runtime.GOOS == "linux" {
+		help = locales.TrayLinuxHelp()
+	}
+	ui.Text(help).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
+}
 
 func trayLabels() map[domain.ResourceMask]string {
 	labels := map[domain.ResourceMask]string{domain.AIMonitor: locales.AiQuota()}

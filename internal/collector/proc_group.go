@@ -1,18 +1,6 @@
 package collector
 
-import (
-	"crypto/sha256"
-	"encoding/hex"
-
-	"shihen/internal/domain"
-)
-
-// Executable paths may contain private folder names. Persist only an opaque
-// identity, never the path or the PID of a transient process.
-func executableID(path string) string {
-	digest := sha256.Sum256([]byte(path))
-	return "exe:" + hex.EncodeToString(digest[:16])
-}
+import "shihen/internal/domain"
 
 type processGroups struct {
 	index   map[string]int

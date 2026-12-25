@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"runtime"
 	"testing"
 	"time"
 
@@ -90,7 +91,10 @@ func TestAPIAccountSettings(t *testing.T) {
 	click("OpenAI")
 	click("项目 ID（可选）")
 	tt.Type("proj_1")
-	click("系统钥匙串")
+	click("系统凭据库")
+	if runtime.GOOS == "linux" && (!tt.HasText("libsecret") || !tt.HasText("Secret Service")) || runtime.GOOS == "windows" && !tt.HasText("Windows 凭据管理器") {
+		t.Fatal(tt.Texts())
+	}
 	click("API Key")
 	tt.Type("test-only-secret")
 	if tt.HasText("test-only-secret") {
@@ -114,7 +118,7 @@ func TestAPIAccountSettings(t *testing.T) {
 	click("OpenAI")
 	click("项目 ID（可选）")
 	tt.Type("proj_2")
-	click("系统钥匙串")
+	click("系统凭据库")
 	click("API Key")
 	tt.Type("fixture")
 	click("保存账户")
@@ -192,7 +196,7 @@ func TestAccountPickerAndLinks(t *testing.T) {
 	click("搜索服务商")
 	tt.Type("kimi")
 	click("Kimi Code")
-	click("系统钥匙串")
+	click("系统凭据库")
 	click("API Key")
 	tt.Type("test-credential")
 	click("国际站")
