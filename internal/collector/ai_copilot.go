@@ -25,6 +25,12 @@ func scanCopilot(ctx context.Context, l *localLedger) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		failed = err
 	}
+	now := time.Now()
+	full := now.Sub(l.discovered) >= time.Minute
+	if full {
+		clear(l.hot)
+		l.discovered = now
+	}
 	for _, e := range entries {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -33,6 +39,12 @@ func scanCopilot(ctx context.Context, l *localLedger) error {
 			continue
 		}
 		path := filepath.Join(root, e.Name(), "events.jsonl")
+		if !full && !l.hot[path] {
+			if _, known := l.scanned[path]; known {
+				l.found = true
+				continue
+			}
+		}
 		info, err := os.Lstat(path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -45,6 +57,7 @@ func scanCopilot(ctx context.Context, l *localLedger) error {
 			continue
 		}
 		l.found = true
+		l.hot[path] = now.Sub(info.ModTime()) < 10*time.Minute
 		if sameStamp(l.scanned[path], info) {
 			continue
 		}

@@ -530,6 +530,39 @@ func (s *store) readQuotas(ctx context.Context, h *domain.History) error {
 	return nil
 }
 
+// ReadLiveQuotas fetches only the latest unexpired quota sample per series
+// so background menu bar updates never trigger a full multi-day history scan.
+func (s *store) ReadLiveQuotas(ctx context.Context) ([]domain.Quota, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(ctx, `WITH bounds AS MATERIALIZED (
+ SELECT s.*, (SELECT max(at_ms) FROM ai_quota WHERE series=s.id) live
+ FROM ai_quota_series s)
+ SELECT x.source,x.provider,x.account,x.scope,point.at_ms,q.balance_micros,q.currency,
+  q.remaining,q.capacity,q.unit,q.used_pct,q.reset_ms,q.credit_limit,q.credits_left
+ FROM bounds x JOIN ai_quota point ON point.series=x.id AND point.at_ms=x.live
+ JOIN ai_quota_state q ON q.id=point.state
+ ORDER BY x.source!='ai:codex',x.source='ai:agy',1,2,3,4`)
+	if err != nil {
+		return nil, err
+	}
+	nowMS := time.Now().UnixMilli()
+	var out []domain.Quota
+	for _, r := range rows.Values {
+		q := domain.Quota{Source: r[0].(string), Provider: r[1].(string), Account: r[2].(string), Scope: r[3].(string),
+			AtMS: r[4].(int64), BalanceMicros: optional[int64](r[5]), Currency: optional[string](r[6]), Remaining: optional[float64](r[7]),
+			Capacity: optional[float64](r[8]), Unit: optional[string](r[9]), UsedPct: optional[float64](r[10]), ResetMS: optional[int64](r[11]),
+			CreditLimit: optionalFloat(r[12]), CreditsLeft: optionalFloat(r[13])}
+		if q.UsedPct == nil && q.Remaining != nil && q.Capacity != nil && *q.Capacity > 0 {
+			q.UsedPct = new(100 * (1 - *q.Remaining / *q.Capacity))
+		}
+		if q.ResetMS == nil || *q.ResetMS > nowMS {
+			out = append(out, q)
+		}
+	}
+	return out, nil
+}
+
 func (s *store) readSysApps(ctx context.Context, h *domain.History) error {
 	// Never attribute an entire historical bucket to a partial rolling window.
 	for _, edge := range []int64{h.Window.FromMS, h.Window.ToMS} {

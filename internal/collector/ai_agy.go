@@ -27,6 +27,8 @@ func newAgy() source {
 		s := newScanner("agy", home, resume)
 		dir := filepath.Join(home, ".gemini", "antigravity-cli", "conversations")
 		seen := map[string]dbStamp{}
+		hot := map[string]bool{}
+		var fullAt time.Time
 		h := health{}
 		return s.pollUsage(ctx, home, 10*time.Second, emit, func() error {
 			st := status(agySource, "usage", domain.Unsupported)
@@ -35,23 +37,50 @@ func newAgy() source {
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				return h.report(emit, agyError(err))
 			}
+			now := time.Now()
+			full := now.Sub(fullAt) >= time.Minute
+			if full {
+				clear(hot)
+				fullAt = now
+			}
+			// Index present -wal files from ReadDir to avoid Lstat on absent WALs.
+			wals := make(map[string]os.DirEntry)
+			for _, entry := range entries {
+				if name := entry.Name(); strings.HasSuffix(name, ".db-wal") && entry.Type().IsRegular() {
+					wals[name] = entry
+				}
+			}
 			from := usageStart
 			for _, entry := range entries {
 				if ctx.Err() != nil {
 					return nil
 				}
-				if !entry.Type().IsRegular() || filepath.Ext(entry.Name()) != ".db" {
+				name := entry.Name()
+				if !entry.Type().IsRegular() || filepath.Ext(name) != ".db" {
 					continue
 				}
-				path := filepath.Join(dir, entry.Name())
+				path := filepath.Join(dir, name)
+				walEntry, hasWal := wals[name+"-wal"]
+				if !full && !hot[path] && !hasWal {
+					if _, known := seen[path]; known {
+						if st.State == domain.Unsupported {
+							st = status(agySource, "usage", domain.Active)
+						}
+						continue
+					}
+				}
 				info, err := entry.Info()
 				if err != nil {
 					continue
 				}
 				mod := info.ModTime()
-				wal, walErr := os.Lstat(path + "-wal")
-				if walErr == nil && wal.ModTime().After(mod) {
-					mod = wal.ModTime()
+				var wal os.FileInfo
+				var walErr error
+				if hasWal {
+					wal, walErr = walEntry.Info()
+					if walErr == nil && wal.ModTime().After(mod) {
+						mod = wal.ModTime()
+					}
 				}
 				if mod.Before(from) {
 					continue
@@ -59,8 +88,9 @@ func newAgy() source {
 				if st.State == domain.Unsupported {
 					st = status(agySource, "usage", domain.Active)
 				}
+				hot[path] = now.Sub(mod) < 10*time.Minute
 				stamp := dbStamp{info, wal, from.UnixMilli()}
-				cacheable := walErr == nil || errors.Is(walErr, os.ErrNotExist)
+				cacheable := !hasWal || walErr == nil || errors.Is(walErr, os.ErrNotExist)
 				if cacheable && seen[path].matches(stamp) {
 					continue
 				}

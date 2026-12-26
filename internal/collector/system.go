@@ -121,9 +121,17 @@ type appSampler interface {
 	sample(now time.Time, p *domain.SystemPoint) *domain.AppResourceFrame
 }
 
-func startAppSampler(ctx context.Context, cfg domain.HistorySettings) (appSampler, context.CancelFunc) {
+type configurableAppSampler interface {
+	configure(ctx context.Context, cfg domain.HistorySettings, visible bool)
+}
+
+func startAppSampler(ctx context.Context, cfg domain.HistorySettings, visible bool) (appSampler, context.Context, context.CancelFunc) {
 	child, stop := context.WithCancel(ctx)
-	return newAppSampler(child, cfg), stop
+	s := newAppSampler(child, cfg)
+	if c, ok := s.(configurableAppSampler); ok {
+		c.configure(child, cfg, visible)
+	}
+	return s, child, stop
 }
 
 func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
@@ -133,6 +141,7 @@ func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(do
 	tick := time.NewTicker(cfg.Refresh.Duration())
 	defer tick.Stop()
 	var apps appSampler
+	var appCtx context.Context
 	var stop context.CancelFunc
 	defer func() {
 		if stop != nil {
@@ -146,10 +155,12 @@ func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(do
 		// The sampler owns nettop. Cancel it even when all metrics are off.
 		if stop != nil && ((last^off)&(domain.AppMetrics|domain.ActivityMonitor) != 0 || refreshChanged) {
 			stop()
-			apps, stop = nil, nil
+			apps, appCtx, stop = nil, nil, nil
 		}
 		if stop == nil && off&domain.AppMetrics != domain.AppMetrics {
-			apps, stop = startAppSampler(ctx, *cfg)
+			apps, appCtx, stop = startAppSampler(ctx, *cfg, d.visible.Load())
+		} else if c, ok := apps.(configurableAppSampler); ok {
+			c.configure(appCtx, *cfg, d.visible.Load())
 		}
 		last = off
 		if off&domain.SystemMetrics != domain.SystemMetrics {
@@ -178,13 +189,22 @@ func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(do
 			prev = baseline{}
 			tick.Stop()
 		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-d.changed:
-			cfg = d.config.Load()
-			tick.Reset(cfg.Refresh.Duration())
-		case <-tick.C:
+	wait:
+		for {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-d.visChanged:
+				if c, ok := apps.(configurableAppSampler); ok {
+					c.configure(appCtx, *cfg, d.visible.Load())
+				}
+			case <-d.changed:
+				cfg = d.config.Load()
+				tick.Reset(cfg.Refresh.Duration())
+				break wait
+			case <-tick.C:
+				break wait
+			}
 		}
 	}
 	return nil

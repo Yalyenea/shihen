@@ -40,6 +40,7 @@ type Engine struct {
 	customFromMS    int64
 	customToMS      int64
 	keyboard        bool
+	hidden          bool
 	aiSettings      domain.AISettings
 	historySettings domain.HistorySettings
 	idleMinutes     int
@@ -66,6 +67,20 @@ func (e *Engine) notify() {
 	case e.changed <- struct{}{}:
 	default:
 	}
+}
+
+// SetVisible reports whether any UI surface (main window or flyout) is open.
+// When hidden, expensive history and heatmap refreshes are deferred until a surface opens.
+func (e *Engine) SetVisible(visible bool) {
+	e.mu.Lock()
+	hidden := !visible
+	if e.hidden == hidden {
+		e.mu.Unlock()
+		return
+	}
+	e.hidden = hidden
+	e.mu.Unlock()
+	e.notify()
 }
 
 func (e *Engine) Select(r domain.Range) {
@@ -315,6 +330,8 @@ type runner struct {
 	retryBackup                time.Time
 	dirty                      bool
 	activityDirty              bool
+	quotasDirty                bool
+	uiHidden                   bool
 	retry                      time.Time
 	failures                   int
 	discardKeys                bool
@@ -326,6 +343,7 @@ func (r *runner) initialize(ctx context.Context) error {
 	r.KeyboardEnabled = r.keyboard
 	r.IdleMinutes = r.idleMinutes
 	r.RetentionDays = r.retentionDays
+	r.uiHidden = r.hidden
 	r.mu.Unlock()
 
 	now := time.Now()
@@ -445,12 +463,36 @@ func (r *runner) controls(ctx context.Context) {
 	r.mu.Lock()
 	selected, cFrom, cTo, keys := r.selected, r.customFromMS, r.customToMS, r.keyboard
 	idleMin, retDays := r.idleMinutes, r.retentionDays
+	hidden := r.hidden
 	r.ai = r.aiSettings
 	history := r.historySettings
 	history.ActivityOff = history.ActivityOff || history.MonitorOff&domain.ActivityMonitor != 0
 	history.AppsOmit |= history.MonitorOff & domain.AppMetrics
 	history.SystemOmit |= history.MonitorOff & domain.SystemMetrics
 	r.mu.Unlock()
+	wasHidden := r.uiHidden
+	r.uiHidden = hidden
+	if wasHidden && !hidden {
+		r.refreshActivity(ctx)
+		if r.dirty || r.Selected == domain.Last24Hours {
+			r.refresh(ctx)
+		}
+		r.quotasDirty = false
+	} else if !wasHidden && hidden {
+		// Drop large multi-day history buffers while keeping lightweight flyout & menu bar summaries.
+		if r.History != nil && r.Selected != domain.Today {
+			r.History = &domain.History{
+				Window:     r.History.Window,
+				Activity:   r.History.Activity,
+				AI:         r.History.AI,
+				LiveQuotas: r.History.LiveQuotas,
+			}
+			r.dirty = true
+		}
+		if s, ok := r.store.(interface{ ShrinkMemory(context.Context) }); ok {
+			s.ShrinkMemory(ctx)
+		}
+	}
 	if history.ActivityOff && !r.recording.ActivityOff {
 		r.extend(time.Now())
 		r.session = domain.Session{}
@@ -641,9 +683,11 @@ func (r *runner) run(ctx context.Context) error {
 	defer tick.Stop()
 	next := time.Now().Add(flushInterval)
 	r.activityDirty = true
-	r.refreshActivity(ctx)
-	if r.ActivityDays != nil {
-		r.publish()
+	if !r.uiHidden {
+		r.refreshActivity(ctx)
+		if r.ActivityDays != nil {
+			r.publish()
+		}
 	}
 	// A producer can report cancellation before the select sees shutdown.
 	// Drain its final events without restarting it on the queued control wakeup.
@@ -666,9 +710,14 @@ func (r *runner) run(ctx context.Context) error {
 			push = true
 		case m := <-events:
 			r.accept(m)
+			if r.uiHidden && !m.exited && (m.event.System != nil || m.event.Status != nil) {
+				push = true
+			}
 		case now := <-tick.C:
 			r.syncAccounts(now)
-			push = true
+			if !r.uiHidden {
+				push = true
+			}
 			if r.retry.IsZero() && r.LastCommitMS == 0 && now.After(r.last) {
 				// Include the first still-open session before the next app poll.
 				r.extend(now)
@@ -743,11 +792,34 @@ func (r *runner) run(ctx context.Context) error {
 			}
 			if periodic || first {
 				next = time.Now().Add(flushInterval)
-				r.refreshActivity(ctx)
-				if r.dirty || r.Selected == domain.Last24Hours {
-					r.refresh(ctx)
+				if !r.uiHidden {
+					r.refreshActivity(ctx)
+					if r.dirty || r.Selected == domain.Last24Hours {
+						r.refresh(ctx)
+					}
+					r.quotasDirty = false
+					push = true
+				} else if r.quotasDirty {
+					if qStore, ok := r.store.(interface {
+						ReadLiveQuotas(context.Context) ([]domain.Quota, error)
+					}); ok {
+						if live, err := qStore.ReadLiveQuotas(ctx); err == nil {
+							var base domain.History
+							if r.History != nil {
+								base = *r.History
+							}
+							base.LiveQuotas = live
+							r.History = &base
+							r.HistoryRevision++
+						}
+					} else if r.dirty || r.Selected == domain.Last24Hours {
+						r.refresh(ctx)
+					}
+					r.quotasDirty = false
+					push = true
+				} else if first {
+					push = true
 				}
-				push = true
 			}
 		}
 		if push {
@@ -858,6 +930,9 @@ func (r *runner) commit() error {
 	b := &r.batch
 	if len(b.Sessions)+len(b.Keys)+len(b.AI.Daily)+len(b.AI.Usage)+len(b.AI.ReplacedCodexIDs) > 0 {
 		r.activityDirty = true
+	}
+	if len(b.AI.Quotas) > 0 {
+		r.quotasDirty = true
 	}
 	r.batch = domain.Batch{}
 	r.LastCommitMS = now.UnixMilli()

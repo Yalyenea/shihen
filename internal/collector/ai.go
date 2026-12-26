@@ -184,10 +184,15 @@ func usageDenied(id string) domain.Status {
 func (s *scanner) discover() []string {
 	s.discoveryErr = nil
 	// Inspect only real directories along the allowlisted relative path.
+	// Cache verified prefixes within this pass to avoid repeating Lstat on parent dirs.
+	verified := make(map[string]bool)
 	entries := func(relative string) []os.DirEntry {
 		path := s.home
 		for _, part := range strings.Split("./"+filepath.ToSlash(relative), "/") {
 			path = filepath.Join(path, part)
+			if verified[path] {
+				continue
+			}
 			info, err := os.Lstat(path)
 			if err != nil {
 				if !errors.Is(err, os.ErrNotExist) {
@@ -198,6 +203,7 @@ func (s *scanner) discover() []string {
 			if !info.IsDir() {
 				return nil
 			}
+			verified[path] = true
 		}
 		result, err := os.ReadDir(path)
 		if err != nil {

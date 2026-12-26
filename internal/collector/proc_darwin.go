@@ -186,27 +186,109 @@ type pidState struct {
 	netTx     uint64
 }
 
-const rootProcsCacheTTL = 6 * time.Second
+const (
+	rootProcsCacheTTL   = 6 * time.Second
+	bgRootProcsCacheTTL = 30 * time.Second
+	nettopDowngradeWait = 15 * time.Second
+)
 
 type darwinAppSampler struct {
-	off           domain.ResourceMask
-	nettop        *nettopStream
-	myUID         int
-	prevAt        time.Time
-	pids          map[int32]pidState
-	sparePids     map[int32]pidState
-	appIndex      map[string]int
-	owners        map[string]processIdentity
-	bundles       map[string]string
-	readings      []domain.AppResource
-	pidBuf        []int32
-	rootProcs     map[int32]psEntry
-	rootProcsAt   time.Time
-	fetchRootProc func(int) map[int32]psEntry
+	ctx               context.Context
+	cfg               domain.HistorySettings
+	visible           bool
+	off               domain.ResourceMask
+	nettop            *nettopStream
+	nettopStop        context.CancelFunc
+	nettopSec         int
+	nettopDowngradeAt time.Time
+	myUID             int
+	prevAt            time.Time
+	pids              map[int32]pidState
+	sparePids         map[int32]pidState
+	appIndex          map[string]int
+	owners            map[string]processIdentity
+	bundles           map[string]string
+	readings          []domain.AppResource
+	pidBuf            []int32
+	rootProcs         map[int32]psEntry
+	rootProcsAt       time.Time
+	fetchRootProc     func(int) map[int32]psEntry
 }
 
-func (s *darwinAppSampler) otherUserProcs(now time.Time) map[int32]psEntry {
-	if !s.rootProcsAt.IsZero() && !now.Before(s.rootProcsAt) && now.Sub(s.rootProcsAt) < rootProcsCacheTTL {
+func desiredNettopSec(cfg domain.HistorySettings, visible bool) int {
+	if cfg.MonitorOff&(domain.ActivityMonitor|domain.Network) != 0 {
+		return 0
+	}
+	if visible {
+		return cfg.Refresh.Seconds()
+	}
+	if cfg.AppsOff || cfg.AppsOmit&domain.Network != 0 {
+		return 0
+	}
+	// Cumulative byte counters remain exact across longer steps while cutting
+	// background nettop CPU and wakeups by ~4-5x.
+	return max(10, cfg.Refresh.Seconds())
+}
+
+func (s *darwinAppSampler) applyNettop(seconds int) {
+	if s.nettopStop != nil {
+		s.nettopStop()
+		s.nettopStop = nil
+		s.nettop = nil
+	}
+	s.nettopSec = seconds
+	s.nettopDowngradeAt = time.Time{}
+	if seconds > 0 && s.ctx != nil && s.ctx.Err() == nil {
+		child, cancel := context.WithCancel(s.ctx)
+		s.nettopStop = cancel
+		s.nettop = startNettop(child, seconds)
+	}
+}
+
+func (s *darwinAppSampler) syncNettop(now time.Time) {
+	want := desiredNettopSec(s.cfg, s.visible)
+	if want == s.nettopSec {
+		s.nettopDowngradeAt = time.Time{}
+		return
+	}
+	// Upgrade immediately when a UI surface opens; debounce downgrades so quick
+	// flyout toggles do not respawn nettop.
+	if want > 0 && (s.nettopSec == 0 || want < s.nettopSec) {
+		s.applyNettop(want)
+		return
+	}
+	if s.nettopDowngradeAt.IsZero() {
+		s.nettopDowngradeAt = now.Add(nettopDowngradeWait)
+		return
+	}
+	if !now.Before(s.nettopDowngradeAt) {
+		s.applyNettop(want)
+	}
+}
+
+func (s *darwinAppSampler) configure(ctx context.Context, cfg domain.HistorySettings, visible bool) {
+	first := s.ctx == nil
+	s.ctx = ctx
+	s.cfg = cfg
+	s.off = cfg.MonitorOff
+	s.visible = visible
+	if first {
+		s.applyNettop(desiredNettopSec(cfg, visible))
+		return
+	}
+	s.syncNettop(time.Now())
+}
+
+func (s *darwinAppSampler) otherUserProcs(now time.Time, p *domain.SystemPoint) map[int32]psEntry {
+	ttl := rootProcsCacheTTL
+	if !s.visible {
+		highLoad := p != nil && p.CPUPct != nil && *p.CPUPct >= 80
+		if (s.cfg.AppsOff || s.cfg.AppsOmit&(domain.CPU|domain.Memory) == domain.CPU|domain.Memory) && !highLoad {
+			return nil
+		}
+		ttl = bgRootProcsCacheTTL
+	}
+	if !s.rootProcsAt.IsZero() && !now.Before(s.rootProcsAt) && now.Sub(s.rootProcsAt) < ttl {
 		return s.rootProcs
 	}
 	fetch := s.fetchRootProc
@@ -221,17 +303,14 @@ func (s *darwinAppSampler) otherUserProcs(now time.Time) map[int32]psEntry {
 func newAppSampler(ctx context.Context, cfg domain.HistorySettings) appSampler {
 	off := cfg.MonitorOff
 	if off&domain.ActivityMonitor != 0 {
-		return &darwinAppSampler{off: off}
-	}
-	var net *nettopStream
-	if off&domain.Network == 0 {
-		net = startNettop(ctx, cfg.Refresh.Seconds())
+		return &darwinAppSampler{off: off, cfg: cfg, visible: true}
 	}
 	return &darwinAppSampler{
-		nettop: net,
-		off:    off,
-		myUID:  os.Getuid(),
-		pids:   make(map[int32]pidState, 512),
+		cfg:     cfg,
+		visible: true,
+		off:     off,
+		myUID:   os.Getuid(),
+		pids:    make(map[int32]pidState, 512),
 	}
 }
 
@@ -251,6 +330,9 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 	intervalMS := now.UnixMilli() - s.prevAt.UnixMilli()
 	validDelta := !s.prevAt.IsZero() && seconds > 0 && seconds <= p.Refresh.MaxGap().Seconds() && intervalMS > 0 && intervalMS <= p.Refresh.MaxGap().Milliseconds()
 
+	if s.ctx != nil {
+		s.syncNettop(now)
+	}
 	pids := s.listPIDs()
 	var netMap map[int32]netCounter
 	if s.nettop != nil {
@@ -258,7 +340,7 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 	}
 	var rootProcs map[int32]psEntry
 	if s.off&(domain.CPU|domain.Memory) != domain.CPU|domain.Memory {
-		rootProcs = s.otherUserProcs(now)
+		rootProcs = s.otherUserProcs(now, p)
 	}
 	scaleNS := machToNS()
 

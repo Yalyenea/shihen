@@ -76,6 +76,15 @@ func (s *store) Close() error {
 	return err
 }
 
+// ShrinkMemory releases cached hourly buckets and trims SQLite's page cache
+// while no UI surface is open.
+func (s *store) ShrinkMemory(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hours = nil
+	_, _ = s.db.Query(ctx, "PRAGMA shrink_memory")
+}
+
 var retainedTables = []string{
 	"app_usage WHERE end_ms <= ?",
 	"key_stats WHERE minute_ms < ?",

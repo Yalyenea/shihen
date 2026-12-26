@@ -158,24 +158,50 @@ func TestDarwinThermalAndPower(t *testing.T) {
 func TestOtherUserProcsCache(t *testing.T) {
 	calls := 0
 	s := &darwinAppSampler{
-		myUID: 501,
+		visible: true,
+		myUID:   501,
 		fetchRootProc: func(int) map[int32]psEntry {
 			calls++
 			return map[int32]psEntry{1: {rss: int64(calls)}}
 		},
 	}
 	t0 := time.Unix(1000, 0)
-	if got := s.otherUserProcs(t0); calls != 1 || got[1].rss != 1 {
+	if got := s.otherUserProcs(t0, nil); calls != 1 || got[1].rss != 1 {
 		t.Fatalf("first fetch: calls=%d got=%+v", calls, got)
 	}
-	if got := s.otherUserProcs(t0.Add(2 * time.Second)); calls != 1 || got[1].rss != 1 {
+	if got := s.otherUserProcs(t0.Add(2*time.Second), nil); calls != 1 || got[1].rss != 1 {
 		t.Fatalf("2s cache hit: calls=%d got=%+v", calls, got)
 	}
-	if got := s.otherUserProcs(t0.Add(5 * time.Second)); calls != 1 || got[1].rss != 1 {
+	if got := s.otherUserProcs(t0.Add(5*time.Second), nil); calls != 1 || got[1].rss != 1 {
 		t.Fatalf("5s cache hit: calls=%d got=%+v", calls, got)
 	}
-	if got := s.otherUserProcs(t0.Add(6 * time.Second)); calls != 2 || got[1].rss != 2 {
+	if got := s.otherUserProcs(t0.Add(6*time.Second), nil); calls != 2 || got[1].rss != 2 {
 		t.Fatalf("6s refresh: calls=%d got=%+v", calls, got)
+	}
+	// Background mode relaxes /bin/ps cache to 30s, and skips it when per-app history is off.
+	s.visible = false
+	if got := s.otherUserProcs(t0.Add(20*time.Second), nil); calls != 2 || got[1].rss != 2 {
+		t.Fatalf("bg 14s cache hit: calls=%d got=%+v", calls, got)
+	}
+	if got := s.otherUserProcs(t0.Add(36*time.Second), nil); calls != 3 || got[1].rss != 3 {
+		t.Fatalf("bg 30s refresh: calls=%d got=%+v", calls, got)
+	}
+	s.cfg.AppsOff = true
+	if got := s.otherUserProcs(t0.Add(90*time.Second), nil); calls != 3 || got != nil {
+		t.Fatalf("bg AppsOff should skip /bin/ps: calls=%d got=%+v", calls, got)
+	}
+	// Verify desiredNettopSec pacing in foreground vs background.
+	if sec := desiredNettopSec(domain.HistorySettings{Refresh: 2}, true); sec != 2 {
+		t.Fatalf("visible nettop sec = %d, want 2", sec)
+	}
+	if sec := desiredNettopSec(domain.HistorySettings{Refresh: 2}, false); sec != 10 {
+		t.Fatalf("background nettop sec = %d, want 10", sec)
+	}
+	if sec := desiredNettopSec(domain.HistorySettings{Refresh: 2, AppsOff: true}, false); sec != 0 {
+		t.Fatalf("background AppsOff nettop sec = %d, want 0", sec)
+	}
+	if sec := desiredNettopSec(domain.HistorySettings{Refresh: 2, AppsOmit: domain.Network}, false); sec != 0 {
+		t.Fatalf("background AppsOmit network nettop sec = %d, want 0", sec)
 	}
 }
 

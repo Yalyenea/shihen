@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -60,6 +61,9 @@ func main() {
 		devices             *remote.Monitor
 		traySelection       *ui.Signal[shihenui.TrayConfig]
 		updateTrayCfg       func(func(*shihenui.TrayConfig))
+		syncVisible         func()
+		scheduleReclaim     func()
+		reclaimTimer        *time.Timer
 		eng                 *service.Engine
 		dbPath              string
 		lastTrayKey         string
@@ -189,7 +193,11 @@ func main() {
 		mu.Lock()
 		flyout = panel
 		flyoutSnap = panelSnap
+		sv := syncVisible
 		mu.Unlock()
+		if sv != nil {
+			sv()
+		}
 		if onResize != nil {
 			panel.OnResize(onResize)
 		}
@@ -210,7 +218,14 @@ func main() {
 				flyout = nil
 				flyoutSnap = nil
 			}
+			sv, sr := syncVisible, scheduleReclaim
 			mu.Unlock()
+			if sv != nil {
+				sv()
+			}
+			if sr != nil {
+				sr()
+			}
 		})
 	}
 
@@ -535,6 +550,36 @@ func main() {
 			applyTray(snap, cfg)
 		}
 		desktop := collector.New(prefs.HistorySettings)
+		syncVisible = func() {
+			mu.Lock()
+			visible := win != nil || flyout != nil
+			engine := eng
+			if visible && reclaimTimer != nil {
+				reclaimTimer.Stop()
+				reclaimTimer = nil
+			}
+			mu.Unlock()
+			desktop.SetVisible(visible)
+			if engine != nil {
+				engine.SetVisible(visible)
+			}
+		}
+		scheduleReclaim = func() {
+			mu.Lock()
+			if reclaimTimer != nil {
+				reclaimTimer.Stop()
+			}
+			reclaimTimer = time.AfterFunc(2*time.Second, func() {
+				mu.Lock()
+				hidden := win == nil && flyout == nil
+				mu.Unlock()
+				if hidden {
+					runtime.GC()
+					debug.FreeOSMemory()
+				}
+			})
+			mu.Unlock()
+		}
 		sources := desktop.Sources()
 		var agents []string
 		for _, src := range sources {
@@ -734,17 +779,23 @@ func main() {
 				Content:        ui.View(view),
 			})
 			w.OnClosed(func() {
+				mainSnap.Set(nil)
 				mu.Lock()
 				win = nil
 				mu.Unlock()
+				syncVisible()
+				scheduleReclaim()
 			})
 			mu.Lock()
 			win = w
 			mu.Unlock()
+			syncVisible()
 			return w
 		}
 		if !startHidden {
 			createMain()
+		} else {
+			syncVisible()
 		}
 
 		updateMain := func(fn func()) {
@@ -830,6 +881,11 @@ func main() {
 			engine.SetAI(p.AISettings)
 			engine.SetIdleMinutes(p.effectiveIdleMinutes())
 			engine.SetRetentionDays(p.effectiveRetentionDays())
+			mu.Lock()
+			visible := win != nil || flyout != nil
+			mu.Unlock()
+			desktop.SetVisible(visible)
+			engine.SetVisible(visible)
 			if err := engine.Start(bootCtx); err != nil {
 				_ = engine.Shutdown(context.Background())
 				if bootCtx.Err() != nil {
