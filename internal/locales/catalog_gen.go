@@ -34,6 +34,66 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// QuickLocalMetrics says "本机指标"
+// in the language the app shows.
+func QuickLocalMetrics() string {
+	return Catalog.Say("quickLocalMetrics", nil)
+}
+
+// QuickLocalMetrics says "本机指标"
+// in the language of msgs.
+func (msgs Messages) QuickLocalMetrics() string {
+	return Catalog.Format(msgs.locale, "quickLocalMetrics", nil)
+}
+
+// QuickExtras says "其他内容"
+// in the language the app shows.
+func QuickExtras() string {
+	return Catalog.Say("quickExtras", nil)
+}
+
+// QuickExtras says "其他内容"
+// in the language of msgs.
+func (msgs Messages) QuickExtras() string {
+	return Catalog.Format(msgs.locale, "quickExtras", nil)
+}
+
+// QuickDeviceMetrics says "多机指标"
+// in the language the app shows.
+func QuickDeviceMetrics() string {
+	return Catalog.Say("quickDeviceMetrics", nil)
+}
+
+// QuickDeviceMetrics says "多机指标"
+// in the language of msgs.
+func (msgs Messages) QuickDeviceMetrics() string {
+	return Catalog.Format(msgs.locale, "quickDeviceMetrics", nil)
+}
+
+// QuickDeviceRows says "显示设备"
+// in the language the app shows.
+func QuickDeviceRows() string {
+	return Catalog.Say("quickDeviceRows", nil)
+}
+
+// QuickDeviceRows says "显示设备"
+// in the language of msgs.
+func (msgs Messages) QuickDeviceRows() string {
+	return Catalog.Format(msgs.locale, "quickDeviceRows", nil)
+}
+
+// TrayShowDevices says "显示多机"
+// in the language the app shows.
+func TrayShowDevices() string {
+	return Catalog.Say("trayShowDevices", nil)
+}
+
+// TrayShowDevices says "显示多机"
+// in the language of msgs.
+func (msgs Messages) TrayShowDevices() string {
+	return Catalog.Format(msgs.locale, "trayShowDevices", nil)
+}
+
 // DeviceOverview says "设备总览"
 // in the language the app shows.
 func DeviceOverview() string {
@@ -44,66 +104,6 @@ func DeviceOverview() string {
 // in the language of msgs.
 func (msgs Messages) DeviceOverview() string {
 	return Catalog.Format(msgs.locale, "deviceOverview", nil)
-}
-
-// TrayDevice says "显示设备"
-// in the language the app shows.
-func TrayDevice() string {
-	return Catalog.Say("trayDevice", nil)
-}
-
-// TrayDevice says "显示设备"
-// in the language of msgs.
-func (msgs Messages) TrayDevice() string {
-	return Catalog.Format(msgs.locale, "trayDevice", nil)
-}
-
-// TrayPin says "显示在菜单栏"
-// in the language the app shows.
-func TrayPin() string {
-	return Catalog.Say("trayPin", nil)
-}
-
-// TrayPin says "显示在菜单栏"
-// in the language of msgs.
-func (msgs Messages) TrayPin() string {
-	return Catalog.Format(msgs.locale, "trayPin", nil)
-}
-
-// TrayPinDesktop says "显示在托盘"
-// in the language the app shows.
-func TrayPinDesktop() string {
-	return Catalog.Say("trayPinDesktop", nil)
-}
-
-// TrayPinDesktop says "显示在托盘"
-// in the language of msgs.
-func (msgs Messages) TrayPinDesktop() string {
-	return Catalog.Format(msgs.locale, "trayPinDesktop", nil)
-}
-
-// TrayPinned says "已在菜单栏显示"
-// in the language the app shows.
-func TrayPinned() string {
-	return Catalog.Say("trayPinned", nil)
-}
-
-// TrayPinned says "已在菜单栏显示"
-// in the language of msgs.
-func (msgs Messages) TrayPinned() string {
-	return Catalog.Format(msgs.locale, "trayPinned", nil)
-}
-
-// TrayPinnedDesktop says "已在托盘显示"
-// in the language the app shows.
-func TrayPinnedDesktop() string {
-	return Catalog.Say("trayPinnedDesktop", nil)
-}
-
-// TrayPinnedDesktop says "已在托盘显示"
-// in the language of msgs.
-func (msgs Messages) TrayPinnedDesktop() string {
-	return Catalog.Format(msgs.locale, "trayPinnedDesktop", nil)
 }
 
 // DeviceCompare says "对比"
@@ -128,30 +128,6 @@ func DeviceCompareTitle() string {
 // in the language of msgs.
 func (msgs Messages) DeviceCompareTitle() string {
 	return Catalog.Format(msgs.locale, "deviceCompareTitle", nil)
-}
-
-// TrayChoose says "菜单栏 · {name}"
-// in the language the app shows.
-func TrayChoose(name string) string {
-	return Catalog.Say("trayChoose", map[string]any{"name": name})
-}
-
-// TrayChoose says "菜单栏 · {name}"
-// in the language of msgs.
-func (msgs Messages) TrayChoose(name string) string {
-	return Catalog.Format(msgs.locale, "trayChoose", map[string]any{"name": name})
-}
-
-// TrayChooseDesktop says "托盘 · {name}"
-// in the language the app shows.
-func TrayChooseDesktop(name string) string {
-	return Catalog.Say("trayChooseDesktop", map[string]any{"name": name})
-}
-
-// TrayChooseDesktop says "托盘 · {name}"
-// in the language of msgs.
-func (msgs Messages) TrayChooseDesktop(name string) string {
-	return Catalog.Format(msgs.locale, "trayChooseDesktop", map[string]any{"name": name})
 }
 
 // Devices says "设备"

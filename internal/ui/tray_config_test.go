@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"shihen/internal/domain"
+	"shihen/internal/remote"
 )
 
 func TestDesktopTrayText(t *testing.T) {
@@ -25,6 +26,34 @@ func TestDesktopTrayText(t *testing.T) {
 		if title, tip := DesktopTrayText("Shihen", snap, c); title != "" || tip != "Shihen" {
 			t.Fatal(title, tip)
 		}
+	}
+}
+
+func TestTrayDemand(t *testing.T) {
+	cfg := DefaultTrayConfig()
+	cfg.HideDevices, cfg.HideRanking = true, true
+	cfg.QuickHidden = domain.AppMetrics | domain.ActivityMonitor | domain.AIMonitor
+	if live := cfg.LiveMetrics(false, nil); live != domain.CPU|domain.Memory {
+		t.Fatal("collapsed tray requested extra metrics", live)
+	}
+	cfg.HideDevices = false
+	if live := cfg.LiveMetrics(true, nil); live != domain.CPU|domain.Memory|domain.Power {
+		t.Fatal("battery must be sampled for the open panel", live)
+	}
+	peers := []remote.Device{{ID: "desk"}}
+	if live := cfg.LiveMetrics(true, peers); live&domain.GPU == 0 {
+		t.Fatal("combined GPU needs a local sample")
+	}
+	cfg.HiddenRows = []string{remote.TotalID}
+	if live := cfg.LiveMetrics(true, peers); live&domain.GPU != 0 {
+		t.Fatal("remote GPU alone does not require a local sample")
+	}
+	if q := cfg.TrayQuery(true, 0); q != (domain.TrayQuery{}) {
+		t.Fatal("hidden summaries still queried", q)
+	}
+	cfg.ShowAI = true
+	if !cfg.TrayQuery(false, 0).Quotas || cfg.TrayQuery(true, domain.AIMonitor).Quotas {
+		t.Fatal("collapsed quota ignored the monitor preference")
 	}
 }
 

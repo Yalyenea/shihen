@@ -20,6 +20,12 @@ type gpuSnapshot struct {
 }
 
 var iogpu struct {
+	creatorKey         uintptr
+	usageKey           uintptr
+	timeKey            uintptr
+	perfKey            uintptr
+	busyKey            uintptr
+	memKey             uintptr
 	serviceMatching    func(string) uintptr
 	getMatching        func(uint32, uintptr, *uint32) int32
 	iteratorNext       func(uint32) uint32
@@ -36,7 +42,7 @@ var iogpu struct {
 }
 
 var hasIOGPU = sync.OnceValue(func() bool {
-	return bind(coreFoundation(), map[string]any{
+	ok := bind(coreFoundation(), map[string]any{
 		"CFArrayGetCount":        &iogpu.cfArrayCount,
 		"CFArrayGetValueAtIndex": &iogpu.cfArrayAt,
 		"CFArrayGetTypeID":       &iogpu.cfArrayTypeID,
@@ -52,6 +58,16 @@ var hasIOGPU = sync.OnceValue(func() bool {
 		"IORegistryEntryGetChildIterator": &iogpu.getChildIterator,
 		"IOObjectRelease":                 &iogpu.objectRelease,
 	})
+	if ok {
+		// The immutable IOKit keys are reused across clients and sampling ticks.
+		iogpu.perfKey = cfString("PerformanceStatistics")
+		iogpu.busyKey = cfString("Device Utilization %")
+		iogpu.memKey = cfString("In use system memory")
+		iogpu.creatorKey = cfString("IOUserClientCreator")
+		iogpu.usageKey = cfString("AppUsage")
+		iogpu.timeKey = cfString("accumulatedGPUTime")
+	}
+	return ok
 })
 
 const (
@@ -70,25 +86,18 @@ func cfInt64(v uintptr) (int64, bool) {
 	return out, true
 }
 
-func cfDictLookup(dict uintptr, key string) uintptr {
-	if dict == 0 || cf.typeID(dict) != iogpu.cfDictTypeID() {
+func cfDictLookup(dict, key uintptr) uintptr {
+	if key == 0 || dict == 0 || cf.typeID(dict) != iogpu.cfDictTypeID() {
 		return 0
 	}
-	k := cfString(key)
-	if k == 0 {
-		return 0
-	}
-	defer cf.release(k)
-	return iogpu.cfDictValue(dict, k)
+	return iogpu.cfDictValue(dict, key)
 }
 
-func ioProperty(entry uint32, key string) uintptr {
-	k := cfString(key)
-	if k == 0 {
+func ioProperty(entry uint32, key uintptr) uintptr {
+	if key == 0 {
 		return 0
 	}
-	defer cf.release(k)
-	return iogpu.createCFProperty(entry, k, 0, 0)
+	return iogpu.createCFProperty(entry, key, 0, 0)
 }
 
 // parseCreator parses IOKit IOUserClientCreator strings formatted as "pid 926, Obsidian Helper".
@@ -139,15 +148,15 @@ func sampleGPU(includeApps bool) gpuSnapshot {
 		func(entry uint32) {
 			defer iogpu.objectRelease(entry)
 
-			if perf := ioProperty(entry, "PerformanceStatistics"); perf != 0 {
+			if perf := ioProperty(entry, iogpu.perfKey); perf != 0 {
 				defer cf.release(perf)
-				if v, ok := cfInt64(cfDictLookup(perf, "Device Utilization %")); ok && v >= 0 && v <= 100 {
+				if v, ok := cfInt64(cfDictLookup(perf, iogpu.busyKey)); ok && v >= 0 && v <= 100 {
 					if !hasPct || float64(v) > maxPct {
 						maxPct = float64(v)
 						hasPct = true
 					}
 				}
-				if v, ok := cfInt64(cfDictLookup(perf, "In use system memory")); ok && v >= 0 {
+				if v, ok := cfInt64(cfDictLookup(perf, iogpu.memKey)); ok && v >= 0 {
 					totalMem += v
 					hasMem = true
 				}
@@ -170,7 +179,7 @@ func sampleGPU(includeApps bool) gpuSnapshot {
 				}
 				func(client uint32) {
 					defer iogpu.objectRelease(client)
-					creatorVal := ioProperty(client, "IOUserClientCreator")
+					creatorVal := ioProperty(client, iogpu.creatorKey)
 					if creatorVal == 0 {
 						return
 					}
@@ -180,7 +189,7 @@ func sampleGPU(includeApps bool) gpuSnapshot {
 					if !ok {
 						return
 					}
-					usageVal := ioProperty(client, "AppUsage")
+					usageVal := ioProperty(client, iogpu.usageKey)
 					if usageVal == 0 {
 						return
 					}
@@ -191,7 +200,7 @@ func sampleGPU(includeApps bool) gpuSnapshot {
 					var sumNS uint64
 					for i, n := int64(0), iogpu.cfArrayCount(usageVal); i < n; i++ {
 						item := iogpu.cfArrayAt(usageVal, i)
-						if ns, ok := cfInt64(cfDictLookup(item, "accumulatedGPUTime")); ok && ns > 0 {
+						if ns, ok := cfInt64(cfDictLookup(item, iogpu.timeKey)); ok && ns > 0 {
 							sumNS += uint64(ns)
 						}
 					}

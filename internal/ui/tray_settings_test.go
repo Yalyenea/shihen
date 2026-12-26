@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -18,7 +19,7 @@ func TestTraySettingsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := LoadTrayConfig(path)
-	if cfg != DefaultTrayConfig() {
+	if !reflect.DeepEqual(cfg, DefaultTrayConfig()) {
 		t.Fatalf("old preferences: %+v", cfg)
 	}
 	st := &appState{windowState: newWindowState(nil, cfg, func(c TrayConfig) { cfg = c }, HostActions{})}
@@ -38,6 +39,10 @@ func TestTraySettingsRoundTrip(t *testing.T) {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(label, err, tt.Texts())
 		}
+	}
+	click("显示多机")
+	if !cfg.HideDevices {
+		t.Fatal("device visibility did not change")
 	}
 	click("调整顺序")
 	click("上移 · 内存")
@@ -59,7 +64,7 @@ func TestTraySettingsRoundTrip(t *testing.T) {
 	if err := SaveTrayConfig(path, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if got := LoadTrayConfig(path); got != cfg {
+	if got := LoadTrayConfig(path); !reflect.DeepEqual(got, cfg) {
 		t.Fatal(got, cfg)
 	}
 	click("恢复默认顺序")

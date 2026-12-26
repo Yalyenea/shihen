@@ -66,6 +66,7 @@ type Cursor struct {
 
 // Store is the single-writer SQLite persistence boundary.
 type Store interface {
+	ReadTray(context.Context, Window, TrayQuery) (History, error)
 	AppTrendReader
 	LoadCursors(ctx context.Context, source string) ([]Cursor, error)
 	Write(ctx context.Context, batch Batch) error

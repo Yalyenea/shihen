@@ -61,6 +61,10 @@ func TestQuotaSeriesRetainsSamplesAndUsesLastReading(t *testing.T) {
 		return h
 	}
 	write(sample(1, 90), sample(2, 90), sample(7200000, 85))
+	q, err := s.ReadTray(ctx, domain.Window{Location: time.UTC, ToMS: 2}, domain.TrayQuery{Quotas: true})
+	if err != nil || len(q.LiveQuotas) != 1 || *q.LiveQuotas[0].Remaining != 85 || len(q.Quotas) != 0 {
+		t.Fatal("tray needs the latest quota even when viewing past history", err, q.LiveQuotas)
+	}
 	if h := read(); len(h.Hours[0].QuotaPoints) != 1 || h.Hours[0].QuotaPoints[0].AtMS != 2 || len(h.Hours[1].QuotaPoints) != 0 {
 		t.Fatal(h.Hours)
 	}

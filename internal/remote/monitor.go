@@ -60,10 +60,9 @@ type Monitor struct {
 	link              string
 	watching          bool
 	paused            bool
-	previews          int
+	previews          map[*preview]bool
 	idle              *time.Timer
 	changes           chan struct{}
-	pinned            string
 	refresh           domain.RefreshSeconds
 	active            map[string]*connection
 	total             []domain.SystemPoint
@@ -400,11 +399,18 @@ func (m *Monitor) notifyLocked() {
 	}
 }
 
+type preview struct{ hidden []string }
+
 // Preview keeps connections shared while the quick view is open. Closing the
-// popover releases its interest without disturbing the main window or pins.
-func (m *Monitor) Preview() func() {
+// popover releases its interest without disturbing the main window.
+func (m *Monitor) Preview(refresh domain.RefreshSeconds, hidden []string) func() {
 	m.mu.Lock()
-	m.previews++
+	m.setRefreshLocked(refresh)
+	if m.previews == nil {
+		m.previews = make(map[*preview]bool)
+	}
+	request := &preview{hidden: hidden}
+	m.previews[request] = !slices.Contains(hidden, TotalID)
 	m.syncLocked()
 	m.mu.Unlock()
 	var once sync.Once
@@ -412,7 +418,7 @@ func (m *Monitor) Preview() func() {
 		once.Do(func() {
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			m.previews--
+			delete(m.previews, request)
 			m.releaseLocked()
 		})
 	}
@@ -421,9 +427,6 @@ func (m *Monitor) Preview() func() {
 func (m *Monitor) Watch(on bool, refresh domain.RefreshSeconds) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if on && m.refresh.Seconds() != refresh.Seconds() {
-		m.stopLocked()
-	}
 	if !on && m.watching {
 		m.watching = false
 		m.releaseLocked()
@@ -431,21 +434,16 @@ func (m *Monitor) Watch(on bool, refresh domain.RefreshSeconds) {
 	}
 	m.watching = on
 	if on {
-		m.refresh = refresh
+		m.setRefreshLocked(refresh)
 	}
 	m.syncLocked()
 }
 
-// Pin keeps just the requested menu bar source alive after the window closes.
-// The full device view and the menu bar share a single connection per host.
-func (m *Monitor) Pin(id string, refresh domain.RefreshSeconds) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *Monitor) setRefreshLocked(refresh domain.RefreshSeconds) {
 	if m.refresh.Seconds() != refresh.Seconds() {
 		m.stopLocked()
 	}
-	m.refresh, m.pinned = refresh, id
-	m.syncLocked()
+	m.refresh = refresh
 }
 
 // Pause only outbound monitoring. Other computers may still be observing
@@ -476,14 +474,18 @@ func (m *Monitor) stopLocked() {
 	m.total = nil
 }
 
-func (m *Monitor) allLocked() bool {
-	return m.watching || m.previews > 0 || m.pinned == TotalID || m.pinned == OverviewID
+func (m *Monitor) subscribedLocked() bool {
+	return m.watching || len(m.previews) > 0
 }
 
 // Briefly retain the same streams while moving between the popover, main
 // dashboard and settings. An explicit pause or removal always wins.
 func (m *Monitor) releaseLocked() {
-	if m.allLocked() || len(m.active) == 0 || m.ctx.Err() != nil {
+	if m.subscribedLocked() {
+		m.syncLocked()
+		return
+	}
+	if len(m.active) == 0 || m.ctx.Err() != nil {
 		return
 	}
 	if m.idle != nil {
@@ -503,21 +505,30 @@ func (m *Monitor) releaseLocked() {
 }
 
 func (m *Monitor) syncLocked() {
-	all := m.allLocked()
-	if all && m.idle != nil {
+	active := m.subscribedLocked()
+	if active && m.idle != nil {
 		m.idle.Stop()
 		m.idle = nil
 	}
-	if m.paused || m.ctx.Err() != nil {
+	if m.paused || m.ctx.Err() != nil || (!active && m.idle == nil) {
 		m.stopLocked()
 		return
 	}
-	all = all || m.idle != nil
-	if !all && m.pinned == "" {
-		m.stopLocked()
-		return
+	wanted := func(d Device) bool {
+		if d.Paused {
+			return false
+		}
+		if m.watching {
+			return true
+		}
+		for request, total := range m.previews {
+			if total || !slices.Contains(request.hidden, d.ID) {
+				return true
+			}
+		}
+		// The grace period only retains already open streams.
+		return m.idle != nil && m.active[d.ID] != nil
 	}
-	wanted := func(d Device) bool { return !d.Paused && (all || d.ID == m.pinned) }
 	for id := range m.active {
 		if !slices.ContainsFunc(m.cfg.Devices, func(d Device) bool { return d.ID == id && wanted(d) }) {
 			m.disconnectLocked(id)

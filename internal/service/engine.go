@@ -40,7 +40,7 @@ type Engine struct {
 	customFromMS    int64
 	customToMS      int64
 	keyboard        bool
-	hidden          bool
+	requested       viewState
 	aiSettings      domain.AISettings
 	historySettings domain.HistorySettings
 	idleMinutes     int
@@ -69,16 +69,24 @@ func (e *Engine) notify() {
 	}
 }
 
-// SetVisible reports whether any UI surface (main window or flyout) is open.
-// When hidden, expensive history and heatmap refreshes are deferred until a surface opens.
-func (e *Engine) SetVisible(visible bool) {
+type viewState struct {
+	trayOnly bool
+	panel    bool
+	query    domain.TrayQuery
+}
+
+// SetView distinguishes a menu bar or quick view from the full dashboard.
+func (e *Engine) SetView(dashboard, panel bool, query domain.TrayQuery) {
 	e.mu.Lock()
-	hidden := !visible
-	if e.hidden == hidden {
+	next := viewState{}
+	if !dashboard {
+		next = viewState{trayOnly: true, panel: panel, query: query}
+	}
+	if e.requested == next {
 		e.mu.Unlock()
 		return
 	}
-	e.hidden = hidden
+	e.requested = next
 	e.mu.Unlock()
 	e.notify()
 }
@@ -331,7 +339,7 @@ type runner struct {
 	dirty                      bool
 	activityDirty              bool
 	quotasDirty                bool
-	uiHidden                   bool
+	view                       viewState
 	retry                      time.Time
 	failures                   int
 	discardKeys                bool
@@ -343,7 +351,7 @@ func (r *runner) initialize(ctx context.Context) error {
 	r.KeyboardEnabled = r.keyboard
 	r.IdleMinutes = r.idleMinutes
 	r.RetentionDays = r.retentionDays
-	r.uiHidden = r.hidden
+	r.view = r.requested
 	r.mu.Unlock()
 
 	now := time.Now()
@@ -463,34 +471,26 @@ func (r *runner) controls(ctx context.Context) {
 	r.mu.Lock()
 	selected, cFrom, cTo, keys := r.selected, r.customFromMS, r.customToMS, r.keyboard
 	idleMin, retDays := r.idleMinutes, r.retentionDays
-	hidden := r.hidden
+	view := r.requested
 	r.ai = r.aiSettings
 	history := r.historySettings
 	history.ActivityOff = history.ActivityOff || history.MonitorOff&domain.ActivityMonitor != 0
 	history.AppsOmit |= history.MonitorOff & domain.AppMetrics
 	history.SystemOmit |= history.MonitorOff & domain.SystemMetrics
 	r.mu.Unlock()
-	wasHidden := r.uiHidden
-	r.uiHidden = hidden
-	if wasHidden && !hidden {
-		r.refreshActivity(ctx)
-		if r.dirty || r.Selected == domain.Last24Hours {
-			r.refresh(ctx)
+	if r.view != view {
+		r.view = view
+		if view.trayOnly {
+			r.ActivityDays = nil
+			r.activityDirty = true
+		} else {
+			r.refreshActivity(ctx)
 		}
-		r.quotasDirty = false
-	} else if !wasHidden && hidden {
-		// Drop large multi-day history buffers while keeping lightweight flyout & menu bar summaries.
-		if r.History != nil && r.Selected != domain.Today {
-			r.History = &domain.History{
-				Window:     r.History.Window,
-				Activity:   r.History.Activity,
-				AI:         r.History.AI,
-				LiveQuotas: r.History.LiveQuotas,
+		r.refresh(ctx)
+		if view.trayOnly {
+			if s, ok := r.store.(interface{ ShrinkMemory(context.Context) }); ok {
+				s.ShrinkMemory(ctx)
 			}
-			r.dirty = true
-		}
-		if s, ok := r.store.(interface{ ShrinkMemory(context.Context) }); ok {
-			s.ShrinkMemory(ctx)
 		}
 	}
 	if history.ActivityOff && !r.recording.ActivityOff {
@@ -683,7 +683,7 @@ func (r *runner) run(ctx context.Context) error {
 	defer tick.Stop()
 	next := time.Now().Add(flushInterval)
 	r.activityDirty = true
-	if !r.uiHidden {
+	if !r.view.trayOnly {
 		r.refreshActivity(ctx)
 		if r.ActivityDays != nil {
 			r.publish()
@@ -710,12 +710,12 @@ func (r *runner) run(ctx context.Context) error {
 			push = true
 		case m := <-events:
 			r.accept(m)
-			if r.uiHidden && !m.exited && (m.event.System != nil || m.event.Status != nil) {
+			if r.view.trayOnly && !r.view.panel && !m.exited && (m.event.System != nil || m.event.Status != nil) {
 				push = true
 			}
 		case now := <-tick.C:
 			r.syncAccounts(now)
-			if !r.uiHidden {
+			if !r.view.trayOnly || r.view.panel {
 				push = true
 			}
 			if r.retry.IsZero() && r.LastCommitMS == 0 && now.After(r.last) {
@@ -792,30 +792,14 @@ func (r *runner) run(ctx context.Context) error {
 			}
 			if periodic || first {
 				next = time.Now().Add(flushInterval)
-				if !r.uiHidden {
+				if !r.view.trayOnly {
 					r.refreshActivity(ctx)
+				}
+				q := r.view.query
+				if !r.view.trayOnly || q.Activity || q.AI || (q.Quotas && r.quotasDirty) {
 					if r.dirty || r.Selected == domain.Last24Hours {
 						r.refresh(ctx)
 					}
-					r.quotasDirty = false
-					push = true
-				} else if r.quotasDirty {
-					if qStore, ok := r.store.(interface {
-						ReadLiveQuotas(context.Context) ([]domain.Quota, error)
-					}); ok {
-						if live, err := qStore.ReadLiveQuotas(ctx); err == nil {
-							var base domain.History
-							if r.History != nil {
-								base = *r.History
-							}
-							base.LiveQuotas = live
-							r.History = &base
-							r.HistoryRevision++
-						}
-					} else if r.dirty || r.Selected == domain.Last24Hours {
-						r.refresh(ctx)
-					}
-					r.quotasDirty = false
 					push = true
 				} else if first {
 					push = true
@@ -882,7 +866,7 @@ func (r *runner) resetRetry() {
 }
 
 func (r *runner) refreshActivity(ctx context.Context) {
-	if !r.activityDirty {
+	if r.view.trayOnly || !r.activityDirty {
 		return
 	}
 	days, err := r.store.ReadActivity(ctx, time.Now())
@@ -941,13 +925,21 @@ func (r *runner) commit() error {
 }
 
 func (r *runner) read(ctx context.Context) error {
-	h, err := r.store.Read(ctx, domain.ResolveWindow(time.Now(), r.Selected, r.CustomFromMS, r.CustomToMS))
+	w := domain.ResolveWindow(time.Now(), r.Selected, r.CustomFromMS, r.CustomToMS)
+	var h domain.History
+	var err error
+	if r.view.trayOnly {
+		h, err = r.store.ReadTray(ctx, w, r.view.query)
+	} else {
+		h, err = r.store.Read(ctx, w)
+	}
 	if err != nil {
 		return fmt.Errorf("read dashboard: %w", err)
 	}
 	r.History = &h
 	r.HistoryRevision++
 	r.dirty = false
+	r.quotasDirty = false
 	return nil
 }
 
@@ -964,7 +956,13 @@ func (r *runner) refresh(ctx context.Context) {
 func (r *runner) publish() {
 	r.AsOfMS = time.Now().UnixMilli()
 	r.trimRecent(r.AsOfMS)
-	frame := cloneSnapshot(r.Snapshot)
+	snap := r.Snapshot
+	// The collapsed bar and incoming device shares only consume the last
+	// point. Keep the full series on the runner for the next visible frame.
+	if r.view.trayOnly && !r.view.panel && len(snap.Recent) > 1 {
+		snap.Recent = snap.Recent[len(snap.Recent)-1:]
+	}
+	frame := cloneSnapshot(snap)
 	select {
 	case <-r.updates:
 	default:

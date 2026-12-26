@@ -64,12 +64,6 @@ func TestDeviceTotals(t *testing.T) {
 	if v.Online != 2 || v.Rows[2].Err != ErrDuplicate || v.Rows[3].Latest() != nil || p.CPUCores != 8 || *p.CPUPct != 25 || *p.GPUPct != 40 || *p.MemUsed != 20 || *p.MemTotal != 40 || *p.RxBPS != 14 || *p.TxBPS != 3 || p.ReadBPS != nil || *first.RxBPS != 4 {
 		t.Fatalf("unexpected total: %+v", p)
 	}
-	m.pinned = "alias"
-	v = m.View(now, snap)
-	if v.Online != 2 || v.Rows[1].Err != ErrDuplicate || v.Rows[2].Latest() == nil || v.Total.Latest().CPUCores != 8 {
-		t.Fatal("viewing all devices displaced a live pin or counted it twice")
-	}
-	m.pinned = ""
 	m.active["one"].err = ErrOffline
 	v = m.View(now, snap)
 	if v.Online != 2 || v.Rows[1].Latest() != nil || v.Rows[2].Latest() == nil {
@@ -226,32 +220,20 @@ func TestTraySubscriptionSharesWorkers(t *testing.T) {
 	}
 	list := m.Devices()
 	id := list[0].ID
-	m.Pin(id, 3)
+	closePreview := m.Preview(3, nil)
 	initial := m.active[id]
-	if initial == nil || len(m.active) != 1 {
-		t.Fatal("expected only the pinned host")
+	if initial == nil || len(m.active) != 2 {
+		t.Fatal("preview should subscribe to all active devices")
 	}
 	m.Watch(true, 3)
-	if len(m.active) != 2 || m.active[id] != initial {
-		t.Fatal("duplicate connections while viewing all hosts")
+	closePreview()
+	if len(m.active) != 2 || m.active[id] != initial || m.idle != nil {
+		t.Fatal("closing preview interrupted the open dashboard")
 	}
+	closePreview = m.Preview(3, nil)
 	m.Watch(false, 0)
-	m.mu.Lock()
-	if len(m.active) != 2 || m.idle == nil || m.active[id] != initial || m.refresh != 3 {
-		m.mu.Unlock()
-		t.Fatal("closing the window interrupted warm streams")
-	}
-	m.idle.Stop()
-	m.idle = nil
-	m.syncLocked()
-	if len(m.active) != 1 || m.active[id] != initial {
-		m.mu.Unlock()
-		t.Fatal("did not release unpinned host")
-	}
-	m.mu.Unlock()
-	m.Pin(TotalID, 3)
-	if len(m.active) != 2 || m.active[id] != initial {
-		t.Fatal("total requires both hosts")
+	if len(m.active) != 2 || m.active[id] != initial || m.idle != nil {
+		t.Fatal("closing dashboard interrupted the open preview")
 	}
 	m.Pause(true)
 	if len(m.active) != 0 {
@@ -259,7 +241,7 @@ func TestTraySubscriptionSharesWorkers(t *testing.T) {
 	}
 	m.Pause(false)
 	if len(m.active) != 2 {
-		t.Fatal("did not restore the selected total")
+		t.Fatal("did not restore the open preview")
 	}
 	list[0].Paused = true
 	if err := m.Save(list[0], ""); err != nil {
@@ -268,9 +250,49 @@ func TestTraySubscriptionSharesWorkers(t *testing.T) {
 	if len(m.active) != 1 || m.active[id] != nil {
 		t.Fatal("paused host still connected")
 	}
-	m.Pin("", 3)
+	closePreview()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.active) != 1 || m.idle == nil {
+		t.Fatal("closing the last view should briefly retain warm streams")
+	}
+	m.idle.Stop()
+	m.idle = nil
+	m.syncLocked()
 	if len(m.active) != 0 {
 		t.Fatal("local tray left a connection running")
+	}
+}
+
+func TestPreviewLimitsConnections(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	m := New(t.Context(), filepath.Join(t.TempDir(), "devices.json"), nil, nil)
+	for _, host := range []string{"first", "second"} {
+		if err := m.Save(Device{Address: host}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hidden := m.Devices()[1].ID
+	closePreview := m.Preview(3, []string{TotalID, hidden})
+	defer closePreview()
+	if len(m.active) != 1 || m.active[hidden] != nil {
+		t.Fatal("connected to a hidden device")
+	}
+	closeTotal := m.Preview(3, []string{hidden})
+	if len(m.active) != 2 {
+		t.Fatal("total needs every active device")
+	}
+	closeTotal()
+	if len(m.active) != 1 || m.active[hidden] != nil {
+		t.Fatal("kept an unneeded connection")
+	}
+	m.Watch(true, 3)
+	if len(m.active) != 2 {
+		t.Fatal("tray filters changed dashboard subscriptions")
+	}
+	m.Watch(false, 0)
+	if len(m.active) != 1 || m.active[hidden] != nil {
+		t.Fatal("failed to restore filtered preview")
 	}
 }
 
@@ -301,16 +323,16 @@ func TestIdentityAcrossEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := m.Devices()[0]
-	m.Pin(d.ID, 3)
+	m.Watch(true, 3)
 	old := m.active[d.ID]
 	d.Address = "desk-new"
 	if err := m.Save(d, ""); err != nil {
 		t.Fatal(err)
 	}
 	if m.Devices()[0].ID != d.ID || m.active[d.ID] == nil || m.active[d.ID] == old {
-		t.Fatal("editing SSH address lost the menu bar pin or reused the old connection")
+		t.Fatal("editing SSH address lost the device identity or reused the old connection")
 	}
-	m.Pin("", 3)
+	m.Watch(false, 0)
 	d.Direct = true
 	for _, ip := range []string{"10.0.0.12", "10.0.0.14"} {
 		key, err := newIdentity(ip)

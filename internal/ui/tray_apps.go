@@ -130,30 +130,6 @@ func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask,
 	if msg := writeWarning(snap); msg != "" {
 		b.WriteString("\n" + msg + "\n")
 	}
-	if cfg.overview != nil {
-		metrics := quickDeviceMetrics(cfg)
-		for _, row := range cfg.overview.Rows {
-			if !cfg.includesDevice(row) {
-				continue
-			}
-			fmt.Fprintf(&b, "\n%s  ", deviceName(row))
-			if p := row.Latest(); p != nil {
-				for i, m := range metrics {
-					if i > 0 {
-						b.WriteString("   ")
-					}
-					if m.value == domain.Network || m.value == domain.Disk {
-						fmt.Fprintf(&b, "%s %s %s", m.label, quickDeviceRate(p, m.value, false), quickDeviceRate(p, m.value, true))
-					} else {
-						fmt.Fprintf(&b, "%s %s", m.label, fmtShortPct(comparisonValue(p, m.value)))
-					}
-				}
-			} else {
-				b.WriteString(deviceStatus(row))
-			}
-		}
-		return b.String()
-	}
 	pt := latestSystem(snap)
 	if pt != nil {
 		reading := func(kind domain.ResourceMask, label, pct string) {
@@ -162,8 +138,9 @@ func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask,
 				fmt.Fprintf(&b, "  ·  %s", detail)
 			}
 		}
+		live := cfg.LiveMetrics(false, nil)
 		for _, kind := range cfg.order() {
-			if off&kind != 0 {
+			if off&kind != 0 || live&kind == 0 {
 				continue
 			}
 			switch kind {
@@ -179,6 +156,9 @@ func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask,
 				fmt.Fprintf(&b, "\n%s %s   %s %s", locales.Read(), fmtRateBPS(pt.ReadBPS), locales.Write(), fmtRateBPS(pt.WriteBPS))
 			}
 		}
+	}
+	if cfg.HideRanking {
+		return b.String()
 	}
 	for _, m := range cfg.trayMetrics(off) {
 		if m.kind != domain.CPU && m.kind != domain.Memory {

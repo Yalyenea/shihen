@@ -90,6 +90,9 @@ func (s *store) Read(ctx context.Context, w domain.Window) (domain.History, erro
 	if err := s.readAI(ctx, &h); err != nil {
 		return domain.History{}, err
 	}
+	if err := s.readQuotas(ctx, &h); err != nil {
+		return domain.History{}, err
+	}
 	if err := s.readLoadEvents(ctx, &h); err != nil {
 		return domain.History{}, err
 	}
@@ -477,10 +480,7 @@ func (s *store) readAI(ctx context.Context, h *domain.History) error {
 	for _, r := range rows.Values {
 		h.AISessions[r[0].(string)] = r[1].(int64)
 	}
-	if err := s.readDailyAI(ctx, h); err != nil {
-		return err
-	}
-	return s.readQuotas(ctx, h)
+	return s.readDailyAI(ctx, h)
 }
 
 // Keep the menu bar live even when the dashboard is viewing an earlier period.
@@ -530,11 +530,41 @@ func (s *store) readQuotas(ctx context.Context, h *domain.History) error {
 	return nil
 }
 
-// ReadLiveQuotas fetches only the latest unexpired quota sample per series
-// so background menu bar updates never trigger a full multi-day history scan.
-func (s *store) ReadLiveQuotas(ctx context.Context) ([]domain.Quota, error) {
+// ReadTray skips time buckets, process history and per-app session attribution.
+func (s *store) ReadTray(ctx context.Context, w domain.Window, q domain.TrayQuery) (domain.History, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	h := domain.History{Window: w}
+	if q.Activity {
+		rows, err := s.db.Query(ctx, `SELECT kind, sum(min(end_ms,?2)-max(start_ms,?1))
+ FROM app_usage WHERE end_ms>?1 AND start_ms<?2 AND kind!='idle' GROUP BY kind`, w.FromMS, w.ToMS)
+		if err != nil {
+			return domain.History{}, err
+		}
+		for _, r := range rows.Values {
+			if r[0] == "active" {
+				h.ActiveMS = r[1].(int64)
+			} else {
+				h.UnfilteredMS += r[1].(int64)
+			}
+		}
+	}
+	if q.Quotas || q.AI {
+		live, err := s.readLiveQuotas(ctx)
+		if err != nil {
+			return domain.History{}, err
+		}
+		h.LiveQuotas = live
+	}
+	if q.AI && len(h.LiveQuotas) == 0 {
+		if err := s.readAI(ctx, &h); err != nil {
+			return domain.History{}, err
+		}
+	}
+	return h, nil
+}
+
+func (s *store) readLiveQuotas(ctx context.Context) ([]domain.Quota, error) {
 	rows, err := s.db.Query(ctx, `WITH bounds AS MATERIALIZED (
  SELECT s.*, (SELECT max(at_ms) FROM ai_quota WHERE series=s.id) live
  FROM ai_quota_series s)

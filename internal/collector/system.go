@@ -134,10 +134,33 @@ func startAppSampler(ctx context.Context, cfg domain.HistorySettings, visible bo
 	return s, child, stop
 }
 
+// Keep foreground-session tracking independent of process resource sampling.
+// GPU usage is read by the process sampler even when only system data is needed.
+func samplingConfig(cfg domain.HistorySettings, live domain.ResourceMask) domain.HistorySettings {
+	need := live & domain.SystemMetrics
+	if !cfg.SystemOff {
+		need |= domain.SystemMetrics &^ cfg.SystemOmit
+	}
+	var apps domain.ResourceMask
+	if cfg.MonitorOff&domain.ActivityMonitor == 0 {
+		if !cfg.AppsOff {
+			apps = domain.AppMetrics &^ cfg.AppsOmit
+		}
+		if live&domain.ActivityMonitor != 0 {
+			apps |= live & domain.AppMetrics
+		}
+	}
+	if apps&^cfg.MonitorOff == 0 {
+		cfg.MonitorOff |= domain.ActivityMonitor
+	}
+	cfg.MonitorOff |= domain.SystemMetrics &^ (need | apps)
+	return cfg
+}
+
 func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
 	h := health{}
 	var prev baseline
-	cfg := d.config.Load()
+	cfg := samplingConfig(*d.config.Load(), domain.ResourceMask(d.live.Load()))
 	tick := time.NewTicker(cfg.Refresh.Duration())
 	defer tick.Stop()
 	var apps appSampler
@@ -157,10 +180,10 @@ func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(do
 			stop()
 			apps, appCtx, stop = nil, nil, nil
 		}
-		if stop == nil && off&domain.AppMetrics != domain.AppMetrics {
-			apps, appCtx, stop = startAppSampler(ctx, *cfg, d.visible.Load())
+		if stop == nil && (off&domain.GPU == 0 || off&domain.ActivityMonitor == 0 && off&domain.AppMetrics != domain.AppMetrics) {
+			apps, appCtx, stop = startAppSampler(ctx, cfg, d.visible.Load())
 		} else if c, ok := apps.(configurableAppSampler); ok {
-			c.configure(appCtx, *cfg, d.visible.Load())
+			c.configure(appCtx, cfg, d.visible.Load())
 		}
 		last = off
 		if off&domain.SystemMetrics != domain.SystemMetrics {
@@ -196,10 +219,14 @@ func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(do
 				return nil
 			case <-d.visChanged:
 				if c, ok := apps.(configurableAppSampler); ok {
-					c.configure(appCtx, *cfg, d.visible.Load())
+					c.configure(appCtx, cfg, d.visible.Load())
 				}
 			case <-d.changed:
-				cfg = d.config.Load()
+				next := samplingConfig(*d.config.Load(), domain.ResourceMask(d.live.Load()))
+				if cfg == next {
+					continue
+				}
+				cfg = next
 				tick.Reset(cfg.Refresh.Duration())
 				break wait
 			case <-tick.C:

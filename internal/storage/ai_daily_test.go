@@ -39,6 +39,10 @@ func TestClaudeFullHistory(t *testing.T) {
 		}
 	}
 	check(0, 42000)
+	tray, err := s.ReadTray(ctx, domain.ResolveWindow(now, domain.AllTime, 0, 0), domain.TrayQuery{AI: true})
+	if err != nil || len(tray.Days) != 0 || len(tray.AI) != 1 || tray.AI[0].DailyTokens != 42000 {
+		t.Fatal("daily tokens in the tray", err, tray.AI)
+	}
 	// Shifted timezone boundaries for the same model replace the overlapping row instead of double-counting.
 	shifted := domain.AIPage{Daily: []domain.AIDaily{{StartMS: a.Add(3 * time.Hour).UnixMilli(), EndMS: b.Add(3 * time.Hour).UnixMilli(), Model: "sonnet", Tokens: 42000}}}
 	write(shifted)

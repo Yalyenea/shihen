@@ -24,6 +24,7 @@ func (s source) Run(ctx context.Context, resume []domain.Cursor, emit func(domai
 type desktop struct {
 	paused     atomic.Uint32
 	visible    atomic.Bool
+	live       atomic.Uint32
 	config     atomic.Pointer[domain.HistorySettings]
 	changed    chan struct{}
 	visChanged chan struct{}
@@ -32,13 +33,20 @@ type desktop struct {
 func New(cfg domain.HistorySettings) *desktop {
 	d := &desktop{changed: make(chan struct{}, 1), visChanged: make(chan struct{}, 1)}
 	d.visible.Store(true)
+	d.live.Store(uint32(domain.SystemMetrics | domain.ActivityMonitor))
 	d.config.Store(&cfg)
 	return d
 }
 
-// SetVisible reports whether any UI surface (main window or flyout) is open.
+// SetDemand reports live readings needed in addition to recorded history.
 // Background sampling can relax auxiliary probes like /bin/ps and nettop.
-func (d *desktop) SetVisible(visible bool) {
+func (d *desktop) SetDemand(live domain.ResourceMask, visible bool) {
+	if d.live.Swap(uint32(live)) != uint32(live) {
+		select {
+		case d.changed <- struct{}{}:
+		default:
+		}
+	}
 	if d.visible.Swap(visible) != visible {
 		select {
 		case d.visChanged <- struct{}{}:
@@ -52,6 +60,7 @@ func (d *desktop) SetMonitoring(cfg domain.HistorySettings) {
 	changed := prev.MonitorOff ^ cfg.MonitorOff
 	if changed&(domain.SystemMetrics|domain.ActivityMonitor) != 0 ||
 		prev.Refresh.Seconds() != cfg.Refresh.Seconds() ||
+		prev.SystemOff != cfg.SystemOff || prev.SystemOmit != cfg.SystemOmit ||
 		prev.AppsOff != cfg.AppsOff ||
 		(prev.AppsOmit^cfg.AppsOmit)&domain.AppMetrics != 0 {
 		select {

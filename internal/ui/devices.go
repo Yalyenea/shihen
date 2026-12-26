@@ -62,7 +62,7 @@ func (st *appState) bindDevices() {
 		page := st.page.Get()
 		onlyDevices := st.disabled()&domain.SystemMetrics == domain.SystemMetrics
 		active := page == PageOverview || page == PageSystem && (st.sysTab.Get() == sysTabDevices || onlyDevices) ||
-			page == PageSettings && (st.settingsTab.Get() == settingsDevices || st.settingsTab.Get() == settingsMenu)
+			page == PageSettings && st.settingsTab.Get() == settingsDevices
 		return subscription{active && !hidden.Get(), st.recording.Get().Refresh}
 	}, func(s, _ subscription) {
 		m.Watch(s.active, s.refresh)
@@ -100,18 +100,12 @@ func (st *appState) bindDevices() {
 		if id == remote.LocalID {
 			return st.disabled()&domain.SystemMetrics == domain.SystemMetrics
 		}
-		return id != "" && !ValidTrayDevice(id, st.deviceList.Get())
+		return id != "" && !slices.ContainsFunc(st.deviceList.Get(), func(d remote.Device) bool {
+			return !d.Paused && (id == remote.TotalID || id == d.ID)
+		})
 	}, func(clear, _ bool) {
 		if clear {
 			st.deviceID.Set("")
-		}
-	})
-	ui.Watch(func() bool {
-		id := st.trayCfg.Get().DeviceID
-		return id != "" && !ValidTrayDevice(id, st.deviceList.Get())
-	}, func(clear, _ bool) {
-		if clear {
-			st.updateTray(func(c *TrayConfig) { c.DeviceID = "" })
 		}
 	})
 }
@@ -424,7 +418,6 @@ func deviceDetail(st *appState, id string) {
 					st.refreshDevices()
 				})
 			})
-			st.pinDevice(id)
 		})
 		ui.DynamicOn(func() domain.ResourceMask {
 			p := selected().Latest()

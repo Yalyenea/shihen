@@ -226,97 +226,55 @@ func settingOptions[T comparable](title string, current func() T, selectValue fu
 }
 
 func menuBarPreview(st *appState) {
-	labels := trayLabels()
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(42), s.Gap(10), s.Align(s.Center)).Children(func() {
+		ui.Text(locales.Preview()).Style(stBody, s.FontWeight(s.Medium))
+		ui.Spacer()
 		ui.Dynamic(func() {
-			snap, cfg := st.trayReading()
-			cols := BuildTrayColumns(snap, cfg)
-			ui.Column().Style(s.NoShrink(true), s.Gap(3)).Children(func() {
-				ui.Text(locales.Preview()).Style(stBody, s.NoWrap(true), s.FontWeight(s.Medium))
-				if cfg.overview == nil || len(cols) < 2 {
-					return
-				}
-				var names []string
-				for _, col := range cols[1:] {
-					if col.field.top == 0 {
-						break
-					}
-					names = append(names, labels[col.field.top])
-					if col.field.bottom != 0 {
-						names = append(names, labels[col.field.bottom])
-					}
-				}
-				if len(names) > 0 && (cfg.HideLabels || len(names) < cfg.metricCount()) {
-					ui.Text(strings.Join(names, " / ")).Style(stSubtle)
-				}
-			})
-			ui.Spacer()
-			if len(cols) == 0 {
-				if cfg.Style == TrayStyleIconOnly || snap != nil {
-					ui.Text("◉").Style(stNum, s.FontSize(18)).Tooltip(locales.IconOnly())
-				} else {
-					ui.Text("—").Style(stMuted)
-				}
-				return
-			}
-			// Keep each device and its values on the same line when wrapping.
-			ui.Row().Style(s.MinWidth(0), s.Gap(9), s.Align(s.Center), s.Wrap(true), s.Justify(s.End)).Children(func() {
-				for len(cols) > 0 {
-					end := 1
-					if cfg.overview != nil {
-						for end < len(cols) && cols[end].field.top != 0 {
-							end++
+			cfg := st.trayCfg.Get().Visible(st.disabled())
+			snap := st.snap.Get()
+			if cfg.Style == TrayStyleStacked && snap != nil && cfg.HasMetrics() {
+				for _, col := range BuildTrayColumns(snap, cfg) {
+					ui.Column().Style(s.Gap(1), s.Align(s.End)).Children(func() {
+						line := func(r TrayRow) {
+							ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+								if r.Label != "" {
+									ui.Text(r.Label).Style(stMuted, s.FontSize(10))
+								}
+								ui.Text(r.Value).Style(stNum, s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(r.ink()))
+							})
 						}
-					} else if cfg.Style == TrayStyleCompact {
-						end = len(cols)
-					}
-					group := cols[:end]
-					cols = cols[end:]
-					if cfg.Style == TrayStyleCompact {
-						ui.RichText(func() {
-							for i, col := range group {
-								if i > 0 {
-									ui.Text("  ")
-								}
-								if col.Top.Label != "" {
-									ui.Text(col.Top.Label + " ")
-								}
-								ui.Text(col.Top.Value).Style(s.TextColor(col.Top.ink()))
-							}
-						}).Style(stBody, s.FontSize(12), s.FontWeight(s.Medium), s.MinWidth(0), s.SingleLine(cfg.overview != nil))
-						continue
-					}
-					ui.Row().Style(s.NoShrink(true), s.Gap(5), s.Align(s.Center)).Children(func() {
-						for _, col := range group {
-							trayPreviewColumn(col)
+						line(col.Top)
+						if col.Bot.Value != "" {
+							line(col.Bot)
 						}
 					})
 				}
-			})
+			} else if cfg.Style == TrayStyleIconOnly || !cfg.HasMetrics() {
+				ui.Text("◉").Style(stNum, s.FontSize(18)).Tooltip(locales.IconOnly())
+			} else {
+				ui.RichText(func() {
+					if snap == nil {
+						ui.Text("—")
+						return
+					}
+					for i, col := range BuildTrayColumns(snap, cfg) {
+						r := col.Top
+						if i > 0 {
+							ui.Text("  ")
+						}
+						if r.Label != "" {
+							ui.Text(r.Label + " ")
+						}
+						ui.Text(r.Value).Style(s.TextColor(r.ink()))
+					}
+				}).Style(stBody, s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true))
+			}
 		})
-	})
-}
-
-func trayPreviewColumn(col TrayColumn) {
-	ui.Column().Style(s.Gap(1), s.Align(s.End)).Children(func() {
-		line := func(r TrayRow) {
-			ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(func() {
-				if r.Label != "" {
-					ui.Text(r.Label).Style(stMuted, s.FontSize(10))
-				}
-				ui.Text(r.Value).Style(stNum, s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(r.ink()))
-			})
-		}
-		line(col.Top)
-		if col.Bot.Value != "" {
-			line(col.Bot)
-		}
 	})
 }
 
 func menuBarSettings(st *appState) {
 	st.settingsGroup(locales.SettingsDisplay(), func() {
-		st.trayDevices()
 		if runtime.GOOS == "darwin" {
 			menuBarPreview(st)
 		} else {
@@ -329,12 +287,10 @@ func menuBarSettings(st *appState) {
 			choice[string]{TrayStyleCompact, locales.Compact()},
 			choice[string]{TrayStyleIconOnly, locales.IconOnly()})
 		ui.Show(func() bool {
-			return st.trayCfg.Get().Style != TrayStyleIconOnly && (domain.AppMetrics|domain.AIMonitor)&^traySourceOff(st.trayCfg.Get(), st.disabled()) != 0
+			return st.trayCfg.Get().Style != TrayStyleIconOnly && (domain.AppMetrics|domain.AIMonitor)&^st.disabled() != 0
 		}, func() {
 			trayMetricChoices(st)
-			ui.Show(func() bool {
-				return st.trayCfg.Get().Visible(traySourceOff(st.trayCfg.Get(), st.disabled())).hasPercentages()
-			}, func() {
+			ui.Show(func() bool { return st.trayCfg.Get().Visible(st.disabled()).hasPercentages() }, func() {
 				settingRow(locales.ShowMetricNames(), func() {
 					show := ui.NewSignal(!st.trayCfg.Peek().HideLabels)
 					ui.Switch(show, "").Label(locales.ShowMetricNames()).OnChange(func() {
@@ -364,6 +320,14 @@ func menuBarSettings(st *appState) {
 			})
 			ui.Show(conflict, func() { ui.Text(locales.ShortcutUnavailable()).Style(stMuted, s.TextColor(colRose)) })
 		}
+		quickViewChoices(st)
+		settingRow(locales.TrayShowDevices(), func() {
+			show := ui.NewSignal(!st.trayCfg.Peek().HideDevices)
+			ui.Switch(show, "").Label(locales.TrayShowDevices()).OnChange(func() {
+				st.updateTray(func(c *TrayConfig) { c.HideDevices = !show.Peek() })
+			})
+		})
+		quickDeviceChoices(st)
 		trayPreferences(st)
 	})
 }

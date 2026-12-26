@@ -538,12 +538,7 @@ func quotaDial(left float64, size, stroke, font float32) {
 		text = ">99%"
 	}
 	ui.Box().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center)).Draw(func(p *ui.Painter, r ui.Rect) {
-		x, y := r.X+r.W/2, r.Y+r.H/2
-		path := new(ui.Path).Circle(x, y, (r.W-stroke)/2-0.5)
-		p.StrokePath(path, stroke, colTrack)
-		if left > 0 {
-			p.Transform(ui.Rotation(-90).Around(x, y), func() { p.StrokePath(path.Cap(ui.RoundCap).Trim(0, float32(left/100)), stroke, color) })
-		}
+		drawProgressRing(p, r, left, stroke, color)
 	}).Children(func() { ui.Text(text).Style(stNum, s.FontSize(font), s.FontWeight(s.Semibold)) })
 }
 

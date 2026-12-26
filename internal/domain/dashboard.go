@@ -148,6 +148,11 @@ type AITotal struct {
 	PartialRequests  bool
 }
 
+// TrayQuery limits the data loaded while the dashboard is closed.
+type TrayQuery struct {
+	Activity, AI, Quotas bool
+}
+
 // History is read-only and shared by all snapshots of one query revision.
 type History struct {
 	Anomalies []LoadEvent `json:",omitempty"`

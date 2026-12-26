@@ -9,9 +9,8 @@ import (
 )
 
 const (
-	LocalID    = "local"
-	TotalID    = "total"
-	OverviewID = "overview"
+	LocalID = "local"
+	TotalID = "total"
 )
 
 type sourceStamp struct {
@@ -80,7 +79,7 @@ func (m *Monitor) View(now time.Time, snap *domain.Snapshot) View {
 		}
 	}
 	v.Rows = append(v.Rows, local)
-	seen := map[string]int{}
+	seen := map[string]bool{}
 	for _, d := range m.cfg.Devices {
 		row := Row{Device: d}
 		if c := m.active[d.ID]; c != nil {
@@ -94,19 +93,13 @@ func (m *Monitor) View(now time.Time, snap *domain.Snapshot) View {
 				case age < -5000 || age > max(8000, last.Refresh.MaxGap().Milliseconds()):
 					row.Err = ErrTimeout
 				default:
-					row.Recent = slices.Clip(c.points)
-					// Opening a second surface must not displace a live pin
-					// when another address reaches the same machine.
-					if c.boot != "" {
-						prev, duplicate := seen[c.boot]
-						if duplicate && d.ID != m.pinned {
-							row.Err, row.Recent = ErrDuplicate, nil
-						} else {
-							if duplicate {
-								v.Rows[prev].Err, v.Rows[prev].Recent = ErrDuplicate, nil
-							}
-							seen[c.boot] = len(v.Rows)
+					if c.boot != "" && seen[c.boot] {
+						row.Err = ErrDuplicate
+					} else {
+						if c.boot != "" {
+							seen[c.boot] = true
 						}
+						row.Recent = slices.Clip(c.points)
 					}
 				}
 			}
@@ -139,7 +132,7 @@ func (m *Monitor) View(now time.Time, snap *domain.Snapshot) View {
 		m.members = m.members[:v.Online]
 		m.total = nil
 	}
-	if (m.allLocked() || m.idle != nil) && v.Online > 0 {
+	if (m.subscribedLocked() || m.idle != nil) && v.Online > 0 {
 		if changed || len(m.total) == 0 {
 			total := combine(v.Rows)
 			total.AtMS = now.UnixMilli()

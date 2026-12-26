@@ -37,6 +37,9 @@ func (s *store) readDailyAI(ctx context.Context, h *domain.History) error {
 		}
 		h.AI[i].DailyTokens += tokens
 		h.AI[i].PartialRequests = true
+		if len(h.Days) == 0 { // The tray requests totals without calendar buckets.
+			return
+		}
 		day := &h.Days[bucketIndex(h.Days, start)]
 		if day.AIByAgent == nil {
 			day.AIByAgent = make(map[string]domain.AIBucket)

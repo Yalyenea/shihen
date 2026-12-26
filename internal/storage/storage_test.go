@@ -86,6 +86,10 @@ func TestHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := domain.Activity{ActiveMS: 25 * minute, IdleMS: 3 * minute, Sessions: 1, Switches: 1, FocusMS: 25 * minute, FocusCount: 1}
+	quick, err := s.ReadTray(ctx, w, domain.TrayQuery{Activity: true})
+	if err != nil || quick.ActiveMS != want.ActiveMS || len(quick.Hours)+len(quick.Apps)+len(quick.SysApps) != 0 {
+		t.Fatalf("quick view activity: %v %+v", err, quick)
+	}
 	if h.Activity != want || len(h.Apps) != 1 || h.Apps[0].FocusCount != 1 || h.Apps[0].FocusMS != 25*minute {
 		t.Fatalf("sessions: %+v, %+v", h.Activity, h.Apps)
 	}

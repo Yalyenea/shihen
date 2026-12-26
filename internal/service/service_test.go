@@ -54,6 +54,9 @@ func (s *testStore) Close() error { s.closed++; return nil }
 func (s *testStore) ReadActivity(context.Context, time.Time) ([]domain.ActivityDay, error) {
 	return nil, nil
 }
+func (s *testStore) ReadTray(_ context.Context, w domain.Window, q domain.TrayQuery) (domain.History, error) {
+	return domain.History{Window: w}, nil
+}
 func (s *testStore) Read(_ context.Context, w domain.Window) (domain.History, error) {
 	return domain.History{Window: w, AI: []domain.AITotal{{Requests: new(int64(len(s.writes)))}}}, nil
 }
@@ -586,6 +589,33 @@ func (s *calendarStore) ReadActivity(context.Context, time.Time) ([]domain.Activ
 func (s *calendarStore) Clear(ctx context.Context, scope string) error {
 	s.testStore.Clear(ctx, scope)
 	return domain.ErrClearCompact
+}
+
+func TestTrayDefersDashboardReads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := new(calendarStore)
+		e := New(db, nil)
+		e.SetView(false, false, domain.TrayQuery{})
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer e.Shutdown(context.Background())
+		if s := latest(t, e); len(s.History.AI) != 0 || db.reads != 0 {
+			t.Fatal("background loaded dashboard")
+		}
+		e.SetView(false, true, domain.TrayQuery{Activity: true})
+		if s := latest(t, e); len(s.History.AI) != 0 || db.reads != 0 {
+			t.Fatal("flyout loaded dashboard")
+		}
+		e.SetView(true, false, domain.TrayQuery{})
+		if s := latest(t, e); len(s.History.AI) != 1 || db.reads != 1 || len(s.ActivityDays) != 1 {
+			t.Fatal("dashboard not restored")
+		}
+		e.SetView(false, false, domain.TrayQuery{})
+		if s := latest(t, e); len(s.History.AI) != 0 || len(s.ActivityDays) != 0 {
+			t.Fatal("dashboard retained")
+		}
+	})
 }
 
 func TestActivityRefreshAndClearDuringRetry(t *testing.T) {

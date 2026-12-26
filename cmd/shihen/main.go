@@ -71,7 +71,6 @@ func main() {
 		lastTrayCols        []shihenui.TrayColumn
 		lastTrayDark        bool
 		lastTrayTip         string
-		lastTrayDevice      string
 		lastSnap            *domain.Snapshot
 		trayCfg             = shihenui.DefaultTrayConfig()
 		trayCfgPath         string
@@ -161,6 +160,7 @@ func main() {
 		fl := flyout
 		tr := tray
 		snap, cfg := lastSnap, trayCfg
+		refresh := prefs.HistorySettings.Refresh
 		off := prefs.disabled()
 		mu.Unlock()
 		if fl != nil {
@@ -174,7 +174,7 @@ func main() {
 		panelSnap := ui.NewSignalFunc[*domain.Snapshot](snap, nil)
 		const panelWidth = 348
 		onResize := prepareTrayFlyout(panelWidth)
-		content := shihenui.DeviceFlyout(panelSnap, off, cfg, showMain, navigateMain, mygo.App.Quit, screenshot(&flyout), devices, updateTrayCfg)
+		content := shihenui.DeviceFlyout(panelSnap, off, cfg, showMain, navigateMain, mygo.App.Quit, screenshot(&flyout), devices, refresh, updateTrayCfg)
 		panel := mygo.NewFlyout(mygo.FlyoutOptions{
 			Tray:       tr,
 			Placement:  mygo.PlacementBottom,
@@ -299,11 +299,8 @@ func main() {
 			mygo.Power.OnUnlockScreen(powerChange(&locked, false))
 			mygo.Power.OnSuspend(powerChange(&asleep, true))
 			mygo.Power.OnResume(powerChange(&asleep, false))
-			if !shihenui.ValidTrayDevice(trayCfg.DeviceID, devices.Devices()) {
-				trayCfg.DeviceID = ""
-			}
 		}
-		traySelection = ui.NewSignal(trayCfg)
+		traySelection = ui.NewSignalFunc(trayCfg, nil)
 		appName := mygo.App.Name()
 
 		trayOpts := mygo.TrayOptions{ID: "main", MonospacedTitle: true, ToolTip: appName}
@@ -373,19 +370,10 @@ func main() {
 			mu.Lock()
 			off := prefs.disabled()
 			mu.Unlock()
-			var view *remote.View
-			if devices != nil && cfg.DeviceID != "" {
-				v := devices.View(time.Now(), snap)
-				view = &v
-			}
-			snap, cfg, off, source := shihenui.TrayReading(snap, cfg, off, view)
-			titleName := appName
-			if source != "" {
-				titleName += " · " + source
-			}
+			cfg = cfg.Visible(off)
 			if runtime.GOOS != "darwin" {
 				// Keep the icon: Windows has no tray title and some Linux panels ignore it.
-				title, tip := shihenui.DesktopTrayText(titleName, snap, cfg)
+				title, tip := shihenui.DesktopTrayText(appName, snap, cfg)
 				mu.Lock()
 				tipChanged, titleChanged := tip != lastTrayTip, title != lastTrayKey
 				lastTrayTip, lastTrayKey = tip, title
@@ -402,7 +390,7 @@ func main() {
 			// until the pointer leaves, without pausing the menu bar metrics.
 			b, p := tr.Bounds(), mygo.Screen.CursorScreenPoint()
 			hovered := p.X >= b.X && p.X < b.X+b.Width && p.Y >= b.Y && p.Y < b.Y+b.Height
-			tip := shihenui.TrayTooltip(titleName, snap, off, cfg)
+			tip := shihenui.TrayTooltip(appName, snap, off, cfg)
 			if snap == nil {
 				// Show the selected metrics with placeholders until the first sample.
 				snap = &domain.Snapshot{}
@@ -410,14 +398,13 @@ func main() {
 			dark := tr.Dark()
 			cols := shihenui.BuildTrayColumns(snap, cfg)
 			mu.Lock()
-			if hovered && lastTrayTip != "" && cfg.DeviceID == lastTrayDevice {
+			if hovered && lastTrayTip != "" {
 				tip = lastTrayTip
 			}
 			tipChanged := tip != lastTrayTip
 			iconChanged := cfg.Style != lastTrayStyle || dark != lastTrayDark || !slices.Equal(cols, lastTrayCols)
 			lastTrayStyle, lastTrayDark, lastTrayCols = cfg.Style, dark, cols
 			lastTrayTip = tip
-			lastTrayDevice = cfg.DeviceID
 			mu.Unlock()
 			if tipChanged {
 				tr.SetToolTip(tip)
@@ -455,16 +442,6 @@ func main() {
 				applyTray(snap, cfg)
 			})
 		}
-		pinTray := func(cfg shihenui.TrayConfig) {
-			if devices == nil || tr == nil {
-				return
-			}
-			mu.Lock()
-			refresh := prefs.HistorySettings.Refresh
-			mu.Unlock()
-			devices.Pin(cfg.DeviceID, refresh)
-		}
-		pinTray(trayCfg)
 		applyTray(nil, trayCfg)
 
 		// The fanout runs off the main thread. Render from the latest state
@@ -516,10 +493,10 @@ func main() {
 			snap := lastSnap
 			path := trayCfgPath
 			mu.Unlock()
-			pinTray(cfg)
 			if path != "" {
 				_ = shihenui.SaveTrayConfig(path, cfg)
 			}
+			syncVisible()
 			applyTray(snap, cfg)
 		}
 
@@ -540,10 +517,10 @@ func main() {
 			mu.Lock()
 			snap, cfg, fl := lastSnap, trayCfg, flyout
 			mu.Unlock()
-			pinTray(cfg)
 			if fl != nil {
 				fl.Close()
 			}
+			syncVisible()
 			if runtime.GOOS == "linux" && tr != nil {
 				tr.SetMenu(makeMenu())
 			}
@@ -552,16 +529,26 @@ func main() {
 		desktop := collector.New(prefs.HistorySettings)
 		syncVisible = func() {
 			mu.Lock()
-			visible := win != nil || flyout != nil
-			engine := eng
-			if visible && reclaimTimer != nil {
+			mainOpen, panelOpen := win != nil, flyout != nil
+			engine, cfg, off := eng, trayCfg, prefs.disabled()
+			if (mainOpen || panelOpen) && reclaimTimer != nil {
 				reclaimTimer.Stop()
 				reclaimTimer = nil
 			}
 			mu.Unlock()
-			desktop.SetVisible(visible)
+			var peers []remote.Device
+			if !mainOpen && panelOpen && !cfg.HideDevices && devices != nil {
+				peers = devices.Devices()
+			}
+			live := cfg.LiveMetrics(panelOpen, peers)
+			if mainOpen {
+				live = domain.SystemMetrics | domain.ActivityMonitor
+			} else if devices != nil && devices.Link() != "" {
+				live |= domain.SystemMetrics
+			}
+			desktop.SetDemand(live, mainOpen || panelOpen && !cfg.HideRanking)
 			if engine != nil {
-				engine.SetVisible(visible)
+				engine.SetView(mainOpen, panelOpen, cfg.TrayQuery(panelOpen, off))
 			}
 		}
 		scheduleReclaim = func() {
@@ -574,8 +561,8 @@ func main() {
 				hidden := win == nil && flyout == nil
 				mu.Unlock()
 				if hidden {
-					runtime.GC()
 					debug.FreeOSMemory()
+					releaseNativeMemory()
 				}
 			})
 			mu.Unlock()
@@ -823,11 +810,9 @@ func main() {
 								return
 							}
 							mu.Lock()
-							w, fl, panel, snap, cfg := win, flyout, flyoutSnap, lastSnap, trayCfg
+							w, fl, panel, snap := win, flyout, flyoutSnap, lastSnap
 							mu.Unlock()
-							if cfg.DeviceID != "" {
-								applyTray(snap, cfg)
-							}
+							syncVisible()
 							if w != nil {
 								w.Update(func() { host.DeviceRevision.Set(host.DeviceRevision.Peek() + 1) })
 							}
@@ -882,10 +867,8 @@ func main() {
 			engine.SetIdleMinutes(p.effectiveIdleMinutes())
 			engine.SetRetentionDays(p.effectiveRetentionDays())
 			mu.Lock()
-			visible := win != nil || flyout != nil
+			engine.SetView(win != nil, flyout != nil, trayCfg.TrayQuery(flyout != nil, prefs.disabled()))
 			mu.Unlock()
-			desktop.SetVisible(visible)
-			engine.SetVisible(visible)
 			if err := engine.Start(bootCtx); err != nil {
 				_ = engine.Shutdown(context.Background())
 				if bootCtx.Err() != nil {
@@ -902,7 +885,11 @@ func main() {
 			// Fan out snapshots independently of the main window so tray & flyout keep updating even when hidden.
 			fanout := newFanoutDashboard(engine, onSnapshot)
 			updateMain(func() {
+				syncVisible()
 				dashSig.Set(fanout)
+				if startHidden {
+					scheduleReclaim()
+				}
 			})
 		}()
 	})

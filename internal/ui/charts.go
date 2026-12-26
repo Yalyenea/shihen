@@ -13,6 +13,17 @@ import (
 	"github.com/egoist/mygo/ui/chart"
 )
 
+func drawProgressRing(p *ui.Painter, r ui.Rect, pct float64, stroke float32, color s.Color) {
+	x, y := r.X+r.W/2, r.Y+r.H/2
+	path := new(ui.Path).Circle(x, y, (min(r.W, r.H)-stroke)/2-0.5)
+	p.StrokePath(path, stroke, colTrack)
+	if pct > 0 {
+		p.Transform(ui.Rotation(-90).Around(x, y), func() {
+			p.StrokePath(path.Cap(ui.RoundCap).Trim(0, float32(min(pct, 100)/100)), stroke, color)
+		})
+	}
+}
+
 // slimBar renders a restrained 3.5px horizontal proportion bar (pct in 0..100).
 func slimBar(pct float64, fillColor s.Color, height float32) {
 	clamped := math.Max(0, math.Min(100, pct))

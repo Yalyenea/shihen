@@ -247,7 +247,7 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		aiAgent:        ui.NewSignal("all"),
 		showAccounts:   ui.NewSignal(false),
 		aiChartMode:    ui.NewSignal("total"),
-		trayCfg:        ui.NewSignal(initialTray.normalized()),
+		trayCfg:        ui.NewSignalFunc(initialTray.normalized(), nil),
 		onTrayChange:   onTrayChange,
 		sidebarOpen:    ui.NewSignal(host.SidebarOpen),
 		rangeState:     newRangeState(),
@@ -389,11 +389,7 @@ func (st *appState) openDestination(target Destination) {
 		return
 	}
 	if target.Page == PageSystem && target.DeviceID != "" {
-		id := target.DeviceID
-		if id == remote.OverviewID {
-			id = ""
-		}
-		st.deviceID.Set(id)
+		st.deviceID.Set(target.DeviceID)
 		st.openLiveSystem(sysTabDevices)
 		if st.deviceJump != nil {
 			st.deviceJump.Set(target)

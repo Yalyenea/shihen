@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -656,7 +657,7 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 	if err := SaveTrayConfig(cfgPath, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if loaded := LoadTrayConfig(cfgPath); loaded != cfg {
+	if loaded := LoadTrayConfig(cfgPath); !reflect.DeepEqual(loaded, cfg) {
 		t.Fatalf("tray config round-trip mismatch: got %+v want %+v", loaded, cfg)
 	}
 
