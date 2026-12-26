@@ -20,6 +20,7 @@ import (
 	"shihen/internal/collector"
 	"shihen/internal/domain"
 	"shihen/internal/locales"
+	"shihen/internal/remote"
 	"shihen/internal/service"
 	"shihen/internal/storage"
 	shihenui "shihen/internal/ui"
@@ -56,6 +57,9 @@ func main() {
 		tray                *mygo.Tray
 		flyout              *mygo.Window
 		flyoutSnap          *ui.Signal[*domain.Snapshot]
+		devices             *remote.Monitor
+		traySelection       *ui.Signal[shihenui.TrayConfig]
+		selectTrayDevice    func(string)
 		eng                 *service.Engine
 		dbPath              string
 		lastTrayKey         string
@@ -63,6 +67,7 @@ func main() {
 		lastTrayCols        []shihenui.TrayColumn
 		lastTrayDark        bool
 		lastTrayTip         string
+		lastTrayDevice      string
 		lastSnap            *domain.Snapshot
 		trayCfg             = shihenui.DefaultTrayConfig()
 		trayCfgPath         string
@@ -165,6 +170,7 @@ func main() {
 		panelSnap := ui.NewSignalFunc[*domain.Snapshot](snap, nil)
 		const panelWidth = 348
 		onResize := prepareTrayFlyout(panelWidth)
+		content := shihenui.DeviceFlyout(panelSnap, off, cfg, showMain, navigateMain, mygo.App.Quit, screenshot(&flyout), devices, selectTrayDevice)
 		panel := mygo.NewFlyout(mygo.FlyoutOptions{
 			Tray:       tr,
 			Placement:  mygo.PlacementBottom,
@@ -178,7 +184,7 @@ func main() {
 			Focusable:  true,
 			Shadow:     true,
 			Popover:    true,
-			Content:    ui.View(shihenui.Flyout(panelSnap, off, cfg, showMain, navigateMain, mygo.App.Quit, screenshot(&flyout))),
+			Content:    ui.View(content),
 		})
 		mu.Lock()
 		flyout = panel
@@ -254,6 +260,35 @@ func main() {
 			prefs = loadAppPrefs(prefsPath)
 			dbPath = filepath.Join(dir, "shihen.db")
 		}
+		if dbPath != "" {
+			devices = remote.New(bootCtx, filepath.Join(filepath.Dir(dbPath), "devices.json"), deviceVault{mygo.Secrets}, func() (domain.SystemPoint, domain.ResourceMask) {
+				mu.Lock()
+				defer mu.Unlock()
+				if lastSnap == nil || len(lastSnap.Recent) == 0 {
+					return domain.SystemPoint{}, domain.SystemMetrics
+				}
+				return lastSnap.Recent[len(lastSnap.Recent)-1], prefs.disabled()
+			})
+			var asleep bool
+			locked := lockedAtLaunch()
+			devices.Pause(locked)
+			powerChange := func(flag *bool, value bool) func() {
+				return func() {
+					mu.Lock()
+					*flag = value
+					devices.Pause(asleep || locked)
+					mu.Unlock()
+				}
+			}
+			mygo.Power.OnLockScreen(powerChange(&locked, true))
+			mygo.Power.OnUnlockScreen(powerChange(&locked, false))
+			mygo.Power.OnSuspend(powerChange(&asleep, true))
+			mygo.Power.OnResume(powerChange(&asleep, false))
+			if !shihenui.ValidTrayDevice(trayCfg.DeviceID, devices.Devices()) {
+				trayCfg.DeviceID = ""
+			}
+		}
+		traySelection = ui.NewSignal(trayCfg)
 		appName := mygo.App.Name()
 
 		trayOpts := mygo.TrayOptions{ID: "main", MonospacedTitle: true, ToolTip: appName}
@@ -280,7 +315,7 @@ func main() {
 			}
 			makeMenu = func() *mygo.Menu {
 				mu.Lock()
-				hideSystem := prefs.disabled()&domain.SystemMetrics == domain.SystemMetrics
+				hideSystem := devices == nil && prefs.disabled()&domain.SystemMetrics == domain.SystemMetrics
 				mu.Unlock()
 				quick := locales.QuickView()
 				if !quickKey.IsZero() {
@@ -323,10 +358,19 @@ func main() {
 			mu.Lock()
 			off := prefs.disabled()
 			mu.Unlock()
-			cfg = cfg.Visible(off)
+			var view *remote.View
+			if devices != nil && cfg.DeviceID != "" {
+				v := devices.View(time.Now(), snap)
+				view = &v
+			}
+			snap, cfg, off, source := shihenui.TrayReading(snap, cfg, off, view)
+			titleName := appName
+			if source != "" {
+				titleName += " · " + source
+			}
 			if runtime.GOOS != "darwin" {
 				// Keep the icon: Windows has no tray title and some Linux panels ignore it.
-				title, tip := shihenui.DesktopTrayText(appName, snap, cfg)
+				title, tip := shihenui.DesktopTrayText(titleName, snap, cfg)
 				mu.Lock()
 				tipChanged, titleChanged := tip != lastTrayTip, title != lastTrayKey
 				lastTrayTip, lastTrayKey = tip, title
@@ -343,7 +387,7 @@ func main() {
 			// until the pointer leaves, without pausing the menu bar metrics.
 			b, p := tr.Bounds(), mygo.Screen.CursorScreenPoint()
 			hovered := p.X >= b.X && p.X < b.X+b.Width && p.Y >= b.Y && p.Y < b.Y+b.Height
-			tip := shihenui.TrayTooltip(appName, snap, off, cfg)
+			tip := shihenui.TrayTooltip(titleName, snap, off, cfg)
 			if snap == nil {
 				// Show the selected metrics with placeholders until the first sample.
 				snap = &domain.Snapshot{}
@@ -351,13 +395,14 @@ func main() {
 			dark := tr.Dark()
 			cols := shihenui.BuildTrayColumns(snap, cfg)
 			mu.Lock()
-			if hovered && lastTrayTip != "" {
+			if hovered && lastTrayTip != "" && cfg.DeviceID == lastTrayDevice {
 				tip = lastTrayTip
 			}
 			tipChanged := tip != lastTrayTip
 			iconChanged := cfg.Style != lastTrayStyle || dark != lastTrayDark || !slices.Equal(cols, lastTrayCols)
 			lastTrayStyle, lastTrayDark, lastTrayCols = cfg.Style, dark, cols
 			lastTrayTip = tip
+			lastTrayDevice = cfg.DeviceID
 			mu.Unlock()
 			if tipChanged {
 				tr.SetToolTip(tip)
@@ -367,7 +412,7 @@ func main() {
 				return
 			}
 
-			if cfg.Style == shihenui.TrayStyleIconOnly || !cfg.HasMetrics() {
+			if len(cols) == 0 {
 				_ = tr.SetIconSize(trayIcon, true, 16, 16)
 				tr.SetTitle("")
 				return
@@ -395,6 +440,16 @@ func main() {
 				applyTray(snap, cfg)
 			})
 		}
+		pinTray := func(cfg shihenui.TrayConfig) {
+			if devices == nil || tr == nil {
+				return
+			}
+			mu.Lock()
+			refresh := prefs.HistorySettings.Refresh
+			mu.Unlock()
+			devices.Pin(cfg.DeviceID, refresh)
+		}
+		pinTray(trayCfg)
 		applyTray(nil, trayCfg)
 
 		// The fanout runs off the main thread. Render from the latest state
@@ -446,16 +501,31 @@ func main() {
 			snap := lastSnap
 			path := trayCfgPath
 			mu.Unlock()
+			pinTray(cfg)
 			if path != "" {
 				_ = shihenui.SaveTrayConfig(path, cfg)
 			}
 			applyTray(snap, cfg)
 		}
 
+		selectTrayDevice = func(id string) {
+			mu.Lock()
+			next, w := trayCfg, win
+			mu.Unlock()
+			next.DeviceID = id
+			onTrayChange(next)
+			if w != nil {
+				w.Update(func() { traySelection.Set(next) })
+			} else {
+				traySelection.Set(next)
+			}
+		}
+
 		refreshMonitors := func() {
 			mu.Lock()
 			snap, cfg, fl := lastSnap, trayCfg, flyout
 			mu.Unlock()
+			pinTray(cfg)
 			if fl != nil {
 				fl.Close()
 			}
@@ -475,6 +545,10 @@ func main() {
 		accounts := service.NewAccounts()
 		backups := new(service.Backups)
 		host := shihenui.HostActions{
+			Devices:        devices,
+			TraySelection:  traySelection,
+			DeviceRevision: ui.NewSignal(0),
+			CopyLink:       mygo.Clipboard.WriteText,
 			Backups: backupHost(backups, func() *mygo.Window {
 				mu.Lock()
 				defer mu.Unlock()
@@ -587,6 +661,7 @@ func main() {
 				return paths[0], nil
 			},
 			RevealDiskItem: mygo.Shell.ShowItemInFolder,
+			FileIcon:       mygo.Shell.FileIcon,
 			ShowDBInFolder: func() {
 				mu.Lock()
 				p := dbPath
@@ -685,6 +760,35 @@ func main() {
 			})
 		}
 
+		if devices != nil {
+			go func() {
+				for {
+					select {
+					case <-bootCtx.Done():
+						return
+					case <-devices.Changes():
+						mygo.App.WhenReady(func() {
+							if bootCtx.Err() != nil {
+								return
+							}
+							mu.Lock()
+							w, fl, panel, snap, cfg := win, flyout, flyoutSnap, lastSnap, trayCfg
+							mu.Unlock()
+							if cfg.DeviceID != "" {
+								applyTray(snap, cfg)
+							}
+							if w != nil {
+								w.Update(func() { host.DeviceRevision.Set(host.DeviceRevision.Peek() + 1) })
+							}
+							if fl != nil {
+								fl.Update(func() { panel.Set(snap) })
+							}
+						})
+					}
+				}
+			}()
+		}
+
 		// Open SQLite, run migrations, and start collectors off the UI thread.
 		go func() {
 			defer close(bootDone)
@@ -772,12 +876,16 @@ func main() {
 
 		mu.Lock()
 		engine := eng
+		dev := devices
 		mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if dev != nil {
+			dev.Wait(ctx)
+		}
 		if engine == nil {
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
 		if err := engine.Shutdown(ctx); err != nil {
 			fmt.Fprintf(os.Stderr, "shihen: shutdown incomplete: %v\n", err)
 		}
@@ -865,6 +973,20 @@ func guidePermission(ctx context.Context, kind string) {
 	if _, err := permissionflow.Guide(ctx, p, permissionflow.GuideOptions{}); err != nil && ctx.Err() == nil {
 		log.Printf("guide %s: %v", p, err)
 	}
+}
+
+type deviceVault struct{ mygo.SecretsModule }
+
+func (v deviceVault) Get(id string) ([]byte, error) {
+	data, err := v.SecretsModule.Get(id)
+	if errors.Is(err, mygo.ErrSecretNotFound) {
+		return nil, nil
+	}
+	return data, err
+}
+
+func (v deviceVault) Set(id string, data []byte) error {
+	return v.SecretsModule.Set(id, data, mygo.SecretOptions{ThisDeviceOnly: runtime.GOOS == "windows"})
 }
 
 type appPrefs struct {

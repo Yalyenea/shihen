@@ -130,6 +130,30 @@ func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask,
 	if msg := writeWarning(snap); msg != "" {
 		b.WriteString("\n" + msg + "\n")
 	}
+	if cfg.overview != nil {
+		metrics := quickDeviceMetrics(cfg)
+		for _, row := range cfg.overview.Rows {
+			if !cfg.includesDevice(row) {
+				continue
+			}
+			fmt.Fprintf(&b, "\n%s  ", deviceName(row))
+			if p := row.Latest(); p != nil {
+				for i, m := range metrics {
+					if i > 0 {
+						b.WriteString("   ")
+					}
+					if m.value == domain.Network || m.value == domain.Disk {
+						fmt.Fprintf(&b, "%s %s %s", m.label, quickDeviceRate(p, m.value, false), quickDeviceRate(p, m.value, true))
+					} else {
+						fmt.Fprintf(&b, "%s %s", m.label, fmtShortPct(comparisonValue(p, m.value)))
+					}
+				}
+			} else {
+				b.WriteString(deviceStatus(row))
+			}
+		}
+		return b.String()
+	}
 	pt := latestSystem(snap)
 	if pt != nil {
 		reading := func(kind domain.ResourceMask, label, pct string) {

@@ -111,7 +111,7 @@ func TestQuotaRefreshStatus(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		var got domain.Status
-		err := s.pollUsage(ctx, time.Millisecond, func(e domain.Event) error {
+		err := s.pollUsage(ctx, home, time.Millisecond, func(e domain.Event) error {
 			if e.Status != nil {
 				got = *e.Status
 				cancel()

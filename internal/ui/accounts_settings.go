@@ -93,13 +93,11 @@ func accountSettings(st *appState) {
 				sectionHeader(locales.AcctHeading(), func() {
 					ui.Text(locales.AcctAdd()).Style(stActionBtn, s.FontWeight(s.Semibold)).Disabled(busy).OnClick(func() { edit(domain.APIAccount{}) })
 				})
-				ui.Show(func() bool { return len(st.accountViews.Get()) > 0 }, func() { ui.Text(locales.AcctHelp()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.45)) })
 			})
 			status()
 			ui.Dynamic(func() {
 				list := st.accountViews.Get()
 				if len(list) == 0 {
-					ui.Text(locales.AcctEmptyHint()).Style(stMuted, s.Width(s.Fill))
 					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
 						for _, id := range []string{domain.ProviderOpenCodeGo, domain.ProviderCommandCode, domain.ProviderOpenCodeZen, domain.ProviderDeepSeek, domain.ProviderOpenAI, domain.ProviderOpenRouter} {
 							p := accountService(id)
@@ -369,7 +367,6 @@ func accountForm(st *appState, old domain.APIAccount, busy *ui.Signal[bool], not
 						}).Style(stMuted, s.MinWidth(0), s.Grow(1), s.SingleLine(true))
 					})
 					ui.Show(showTools, func() {
-						ui.Text(locales.AcctLinksHelp()).Style(stMuted, s.Width(s.Fill))
 						ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4)).Children(func() {
 							for _, id := range st.host.AIAgents {
 								ui.Text(friendlyAgent(id, "")).Style(stRangeTab, s.When(func() bool { return slices.Contains(strings.Fields(agents.Get()), id) }, stRangeTabActive)).OnClick(func() {

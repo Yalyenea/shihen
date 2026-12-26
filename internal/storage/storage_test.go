@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,7 +43,7 @@ func TestFileMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	db = openTest(t, path)
-	if _, err := db.db.Execute(ctx, "PRAGMA user_version=14"); err != nil {
+	if _, err := db.db.Execute(ctx, fmt.Sprintf("PRAGMA user_version=%d", len(migrations)+1)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

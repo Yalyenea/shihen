@@ -19,6 +19,17 @@ func (s *store) Read(ctx context.Context, w domain.Window) (domain.History, erro
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if w.Range == domain.AllTime {
+		rows, err := s.db.Query(ctx, "SELECT "+oldestTimeSQL)
+		if err != nil {
+			return domain.History{}, err
+		}
+		first, ok := rows.Values[0][0].(int64)
+		if !ok || first >= w.ToMS || first <= 0 {
+			first = w.ToMS - 1
+		}
+		w.FromMS = domain.DayStart(time.UnixMilli(first).In(w.Location), 0).UnixMilli()
+	}
 	h := domain.History{Window: w}
 	h.Hours, h.Days = buckets(w)
 	// Reuse the finished hours of the last range until a late write
@@ -442,7 +453,7 @@ func (s *store) readAI(ctx context.Context, h *domain.History) error {
 	rows, err = s.db.Query(ctx, `SELECT source,provider,account,agent,model,
   sum(input_tokens),sum(output_tokens),sum(cached_tokens),sum(requests),
   nullif(count(DISTINCT nullif(session_hash,'')),0),
-  sum(events) != sum(coalesce(counted,requests IS NOT NULL)),sum(reasoning_tokens),sum(cache_write_tokens),sum(estimated_usd_micros)
+  sum(events) != sum(coalesce(counted,requests IS NOT NULL)),sum(reasoning_tokens),sum(cache_write_tokens)
   `+usageInRange+`GROUP BY 1,2,3,4,5 ORDER BY 1,2,3,4,5`, from, to)
 	if err != nil {
 		return err
@@ -453,8 +464,7 @@ func (s *store) readAI(ctx context.Context, h *domain.History) error {
 			InputTokens: optional[int64](r[5]), OutputTokens: optional[int64](r[6]), CachedTokens: optional[int64](r[7]),
 			Requests: optional[int64](r[8]), Sessions: optional[int64](r[9]),
 			CacheWriteTokens: optional[int64](r[12]), ReasoningTokens: optional[int64](r[11]),
-			EstimatedUSDMicros: optional[int64](r[13]),
-			PartialRequests:    r[10].(int64) != 0,
+			PartialRequests: r[10].(int64) != 0,
 		}
 		h.AI = append(h.AI, a)
 	}
@@ -466,6 +476,9 @@ func (s *store) readAI(ctx context.Context, h *domain.History) error {
 	h.AISessions = make(map[string]int64, len(rows.Values))
 	for _, r := range rows.Values {
 		h.AISessions[r[0].(string)] = r[1].(int64)
+	}
+	if err := s.readDailyAI(ctx, h); err != nil {
+		return err
 	}
 	return s.readQuotas(ctx, h)
 }

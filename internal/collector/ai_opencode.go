@@ -20,6 +20,7 @@ import (
 
 type openCodeCursor struct {
 	agent       string
+	FullHistory bool              `json:"full_history"`
 	Salt        string            `json:"salt"`
 	LastCreated int64             `json:"last_created"`
 	LastID      string            `json:"last_id"`
@@ -76,7 +77,7 @@ func newMessageDB(agent string, path func(string) string) source {
 				return h.report(emit, status(id, "usage", domain.Unsupported))
 			}
 
-			fromMS := startDay(time.Now()).AddDate(0, 0, -89).UnixMilli()
+			fromMS := usageStart.UnixMilli()
 			wal, walErr := os.Stat(dbPath + "-wal")
 			stamp := dbStamp{info, wal, fromMS}
 			cacheable := walErr == nil || errors.Is(walErr, os.ErrNotExist)
@@ -107,13 +108,16 @@ func restoreMessageCursor(agent string, resume []domain.Cursor) openCodeCursor {
 			if saved.Pending == nil {
 				saved.Pending = make(map[string]string)
 			}
+			if !saved.FullHistory {
+				return openCodeCursor{agent: agent, FullHistory: true, Salt: saved.Salt, Pending: map[string]string{}}
+			}
 			saved.agent = agent
 			return saved
 		}
 	}
 	var salt [16]byte
 	_, _ = rand.Read(salt[:])
-	return openCodeCursor{agent: agent, Salt: hex.EncodeToString(salt[:]), Pending: make(map[string]string)}
+	return openCodeCursor{agent: agent, FullHistory: true, Salt: hex.EncodeToString(salt[:]), Pending: make(map[string]string)}
 }
 
 func (cur *openCodeCursor) publish(next openCodeCursor, page domain.AIPage, emit func(domain.Event) error) error {

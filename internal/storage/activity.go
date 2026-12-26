@@ -66,6 +66,18 @@ func (s *store) ReadActivity(ctx context.Context, now time.Time) ([]domain.Activ
 			d.Observed |= domain.AIMonitor
 		}
 	}
+	if err := s.dailyTokens(ctx, days[cached].StartMS, last.EndMS, func(start int64, model string, tokens int64) {
+		i := sort.Search(len(days), func(i int) bool { return days[i].EndMS > start })
+		d := &days[i]
+		if d.TokensByAgent == nil {
+			d.TokensByAgent = make(map[string]int64)
+		}
+		d.TokensByAgent["claude"] += tokens
+		d.AITokens += tokens
+		d.Observed |= domain.AIMonitor
+	}); err != nil {
+		return nil, err
+	}
 	last.EndMS = end
 	s.days = days[:len(days)-1]
 	return days, nil

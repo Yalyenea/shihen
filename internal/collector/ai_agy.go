@@ -28,14 +28,14 @@ func newAgy() source {
 		dir := filepath.Join(home, ".gemini", "antigravity-cli", "conversations")
 		seen := map[string]dbStamp{}
 		h := health{}
-		return s.pollUsage(ctx, 10*time.Second, emit, func() error {
+		return s.pollUsage(ctx, home, 10*time.Second, emit, func() error {
 			st := status(agySource, "usage", domain.Unsupported)
 			st.Detail = "no_sessions"
 			entries, err := os.ReadDir(dir)
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				return h.report(emit, agyError(err))
 			}
-			from := startDay(time.Now()).AddDate(0, 0, -89)
+			from := usageStart
 			for _, entry := range entries {
 				if ctx.Err() != nil {
 					return nil
@@ -106,7 +106,7 @@ func (s *scanner) scanAgy(ctx context.Context, path string, from time.Time) (dom
 		return page, err
 	}
 	defer db.Close()
-	c := agyCursor{checkpoint: checkpoint{Salt: s.salt, UsageVersion: 2}}
+	c := agyCursor{checkpoint: checkpoint{Salt: s.salt, UsageVersion: 3}}
 	key := c.hash(agySource, filepath.Base(path))
 	c.Session = c.hash("stream", key)
 	cur := s.cursors[key]

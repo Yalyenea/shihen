@@ -241,8 +241,8 @@ func ringLabel(p *ui.Painter, r ui.Rect, title, value string) {
 
 // Base the split on the actual content width, including sidebar changes.
 // Stack the details below the chart when the two would crowd each other.
-func diskRingLayout(chart func(ui.Element), details func()) {
-	const headerHeight, detailWidth = 204, 296
+func diskRingLayout(chart func(ui.Element), details func(ui.Element)) {
+	const headerHeight, detailWidth = 204, 338
 	const gap, minDiameter = 20, 330
 	window := ui.Current().Size()
 	row := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(gap))
@@ -258,7 +258,7 @@ func diskRingLayout(chart func(ui.Element), details func()) {
 			return s.Of(s.Width(diameter), s.Height(diameter))
 		}))
 		chart(area)
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.When(stacked, s.Width(s.Fill), s.Grow(0))).Children(details)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.When(stacked, s.Width(s.Fill), s.Grow(0))).Children(func() { details(area) })
 	})
 }
 

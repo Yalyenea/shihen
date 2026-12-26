@@ -3,6 +3,7 @@ package ui
 import (
 	"slices"
 
+	"shihen/assets/icons"
 	"shihen/internal/domain"
 	"shihen/internal/locales"
 
@@ -126,6 +127,7 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 		return a.History == b.History
 	})
 	st.startBridge(c, onSnapshot)
+	st.bindDevices()
 	st.shoot = bindScreenshot(host.Screenshot)
 
 	if st.host.NavSignal != nil {
@@ -137,7 +139,7 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 		})
 	}
 
-	ui.Watch(func() bool { return pageEnabled(st.page.Get(), st.disabled()) }, func(enabled, _ bool) {
+	ui.Watch(func() bool { return st.pageEnabled(st.page.Get(), st.disabled()) }, func(enabled, _ bool) {
 		if !enabled {
 			st.openSettings(settingsMonitor)
 		}
@@ -164,17 +166,39 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 	})
 }
 
+var appLogo = ui.MustParseSVG(icons.Logo)
+var appLogoDark = ui.MustParseSVG(icons.LogoDark)
+
+func navigationLogo() {
+	c := ui.Current()
+	ui.DynamicOn(func() bool { return c.Theme().Dark }, func(dark bool) {
+		logo := appLogo
+		if dark {
+			logo = appLogoDark
+		}
+		ui.Image(logo).Style(s.Width(18), s.Height(18), s.NoShrink(true))
+	})
+}
+
+func (item navItem) title() string {
+	if item.ID == PageOverview {
+		return "Shihen"
+	}
+	return item.Label
+}
+
 // Center navigation when space permits. Native controls can occupy either
 // edge and change size when the window enters or exits full screen.
 func renderTopBar(st *appState, off domain.ResourceMask) {
 	bar := ui.Current().TitleBar()
 	size := ui.Current().Size()
 	const actionsWidth = 2*28 + 18 // Screenshot, collection status and trailing padding.
-	narrow := narrowWindow()
-	tight := func() bool {
+	available := func() float32 {
 		b := bar.Get()
-		return size.Get().Width-b.Left-b.Right < 480
+		return size.Get().Width - b.Left - b.Right
 	}
+	compact := func() bool { return available() < 640 }
+	tight := func() bool { return available() < 500 }
 
 	ui.Box().DragWindow().Style(s.Dynamic(func() s.Attr {
 		b := bar.Get()
@@ -202,18 +226,22 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 			})
 		})
 
-		// Center track: geometrically centered pure-text nav tabs when sidebar is collapsed.
 		ui.Box().Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Show(func() bool { return !st.sidebarOpen.Get() }, func() {
-				ui.Row().Style(s.Gap(10), s.When(narrow, s.Gap(2)), s.Align(s.Center)).Children(func() {
-					for _, item := range navItems(off) {
-						id := item.ID
-						ui.Text(item.Label).Style(
-							stTopTab, s.When(narrow, s.Padding(6, 6), s.FontSize(13)),
-							s.When(tight, s.Padding(6, 3), s.FontSize(12)),
-							s.When(func() bool { return st.page.Get() == id }, stTopTabActive),
+				ui.Row().Style(s.Gap(10), s.When(compact, s.Gap(2)), s.Align(s.Center)).Children(func() {
+					for _, item := range st.navItems(off) {
+						ui.Row().Style(
+							stTopTab, s.Align(s.Center), s.Gap(6),
+							s.When(compact, s.Padding(6, 6), s.FontSize(13)),
+							s.When(tight, s.Padding(6, 2), s.FontSize(12), s.Gap(4)),
+							s.When(func() bool { return st.page.Get() == item.ID }, stTopTabActive),
 						).Label(item.Label).Tooltip(item.Label + "  " + item.Shortcut).OnClick(func() {
-							st.navigate(id)
+							st.navigate(item.ID)
+						}).Children(func() {
+							if item.ID == PageOverview {
+								navigationLogo()
+							}
+							ui.Text(item.title()).Style(s.NoWrap(true))
 						})
 					}
 				})
@@ -226,16 +254,17 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 			screenshotButton(st.shoot)
 			ui.Dynamic(func() {
 				issue := firstHealthIssue(st.historyFrame.Get(), off)
-				if issue == nil {
-					return
+				var summary string
+				if st.devices != nil {
+					summary = st.deviceHealth.Get().summary
 				}
-				dotCol := colAmber
-				tip := locales.PermissionHint()
-				if issue.State == domain.Error {
-					dotCol = colRose
-					tip = locales.CollectorHint()
-				} else if issue.Permission != "" {
-					tip = locales.MissingPermission(permissionName(issue.Permission))
+				if issue != nil && (summary == "" || st.page.Get() != PageSystem || st.sysTab.Get() != sysTabDevices) {
+					summary = issueSummaryText(*issue)
+				} else {
+					issue = nil
+				}
+				if summary == "" {
+					return
 				}
 				ui.Box().Style(
 					s.Width(28),
@@ -245,10 +274,15 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 					s.Justify(s.Center),
 					s.Cursor(s.CursorPointer),
 					s.Hover(s.Background(colHover)),
-				).Label(locales.HealthAlert()).Tooltip(tip).OnClick(func() {
-					st.openHealthSettings(issue)
+				).Label(locales.HealthAlert()).Tooltip(summary).OnClick(func() {
+					if issue == nil {
+						st.revealDevice.Set(st.deviceHealth.Peek().id)
+						st.openSettings(settingsDevices)
+					} else {
+						st.openHealthSettings(issue)
+					}
 				}).Children(func() {
-					ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(dotCol))
+					ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(colRose))
 				})
 			})
 		})
@@ -274,25 +308,31 @@ func sidebarWidth(width float32) float32 {
 
 func renderSidebar(st *appState, off domain.ResourceMask) {
 	size := ui.Current().Size()
+	narrow := narrowWindow()
 	ui.Column().Style(
 		s.Dynamic(func() s.Attr { return s.Width(sidebarWidth(size.Get().Width)) }),
 		s.NoShrink(true),
 		s.Height(s.Fill),
 		s.Padding(12, 12, 24, 18),
-		s.When(narrowWindow(), s.Padding(12, 4, 24, 12)),
+		s.When(narrow, s.Padding(12, 4, 24, 12)),
 		s.Gap(4),
 	).Children(func() {
-		for _, item := range navItems(off) {
+		for _, item := range st.navItems(off) {
 			id := item.ID
 			ui.Row().Style(
 				stSideRow,
+				s.When(narrow, s.Padding(0), s.Justify(s.Center)),
 				s.When(func() bool { return st.page.Get() == id }, stSideRowActive),
 			).Label(item.Label).Tooltip(item.Label + "  " + item.Shortcut).OnClick(func() {
 				st.navigate(id)
 			}).Children(func() {
-				ui.Icon(item.Icon).Style(s.Width(16), s.Height(16), s.NoShrink(true))
-				ui.Show(func() bool { return size.Get().Width >= compactWidth }, func() {
-					ui.Text(item.Label).Style(s.FontSize(13), s.NoWrap(true), s.Grow(1))
+				if id == PageOverview {
+					navigationLogo()
+				} else {
+					ui.Icon(item.Icon).Style(s.Width(16), s.Height(16), s.NoShrink(true))
+				}
+				ui.Show(func() bool { return !narrow() }, func() {
+					ui.Text(item.title()).Style(s.FontSize(13), s.NoWrap(true), s.Grow(1))
 				})
 			})
 		}

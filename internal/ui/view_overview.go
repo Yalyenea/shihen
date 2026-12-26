@@ -13,43 +13,13 @@ import (
 )
 
 func viewOverview(st *appState, off domain.ResourceMask) {
-	if (domain.SystemMetrics|domain.ActivityMonitor|domain.AIMonitor|domain.KeyboardMonitor)&^off == 0 {
+	if (domain.SystemMetrics|domain.ActivityMonitor|domain.AIMonitor|domain.KeyboardMonitor)&^off == 0 && st.deviceList == nil {
 		ui.Box().Style(s.Width(s.Fill), s.MinHeight(300), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Text(locales.NoMonitors()).Style(stActionBtn).OnClick(func() { st.openSettings(settingsMonitor) })
 		})
 		return
 	}
 	ui.Column().Style(pageLayout()).Children(func() {
-		ui.Dynamic(func() {
-			issue := firstHealthIssue(st.historyFrame.Get(), off)
-			if issue == nil {
-				return
-			}
-
-			dotCol := colAmber
-			if issue.State == domain.Error {
-				dotCol = colRose
-			}
-			msg := issueSummaryText(*issue)
-			ui.Row().Style(
-				s.Width(s.Fill),
-				s.Padding(5, 0),
-				s.Align(s.Center),
-				s.Gap(10),
-				s.Cursor(s.CursorPointer),
-				s.TextColor(colMuted), s.Hover(s.TextColor(colAccent)),
-			).Label(locales.OverviewAlert()).OnClick(func() {
-				st.openHealthSettings(issue)
-			}).Children(func() {
-				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(3.5), s.Background(dotCol), s.NoShrink(true))
-				ui.Text(msg).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(colInk), s.MinWidth(0), s.Grow(1))
-				ui.Row().Style(s.FontSize(12), s.FontWeight(s.Medium), s.NoShrink(true), s.Align(s.Center), s.Gap(3)).Children(func() {
-					ui.Text(locales.GoSettings())
-					ui.Icon(icoChevronRight).Style(stChevron)
-				})
-			})
-		})
-
 		showAllAI := func() {
 			st.showAccounts.Set(false)
 			st.aiAgent.Set("all")
@@ -58,6 +28,9 @@ func viewOverview(st *appState, off domain.ResourceMask) {
 		if (domain.ActivityMonitor|domain.KeyboardMonitor|domain.AIMonitor)&^off != 0 {
 			overviewHistory(st, off, showAllAI)
 			activityHeatmap(st, off)
+		}
+		if st.deviceList != nil {
+			overviewDevices(st, off)
 		}
 		if (domain.ActivityMonitor|domain.AIMonitor)&^off != 0 {
 			ui.Box().Style(s.Width(s.Fill), s.Columns(s.RepeatAutoFit(s.Fr(1).Min(342))), s.GapX(36), s.GapY(24), s.When(narrowWindow(), s.GapY(16))).Children(func() {
@@ -307,6 +280,9 @@ func overviewAISummary(st *appState) {
 					ui.Text(a.tool).Style(stMuted, s.FontWeight(s.Medium))
 					ui.Text(a.model).Style(stBody, s.SingleLine(true)).Tooltip(a.model)
 					label := fmt.Sprintf("%s / %s", fmtCount(inTok), fmtCount(outTok))
+					if a.daily > 0 {
+						label = fmtCount(inTok+outTok+a.daily) + " Token"
+					}
 					ui.Text(label).Style(stNumMuted, s.TextAlign(s.End))
 				})
 			}
@@ -315,8 +291,8 @@ func overviewAISummary(st *appState) {
 }
 
 type overviewModel struct {
-	tool, model   string
-	input, output int64
+	tool, model          string
+	input, output, daily int64
 }
 
 func overviewTopAI(rows []domain.AITotal) []overviewModel {
@@ -331,11 +307,12 @@ func overviewTopAI(rows []domain.AITotal) []overviewModel {
 			index[key] = i
 			groups = append(groups, overviewModel{tool: tool, model: r.Model})
 		}
+		groups[i].daily += r.DailyTokens
 		groups[i].input += number(r.InputTokens)
 		groups[i].output += number(r.OutputTokens)
 	}
 	slices.SortFunc(groups, func(a, b overviewModel) int {
-		return cmp.Or(cmp.Compare(b.input+b.output, a.input+a.output), cmp.Compare(a.tool, b.tool), cmp.Compare(a.model, b.model))
+		return cmp.Or(cmp.Compare(b.input+b.output+b.daily, a.input+a.output+a.daily), cmp.Compare(a.tool, b.tool), cmp.Compare(a.model, b.model))
 	})
 	return groups[:min(5, len(groups))]
 }

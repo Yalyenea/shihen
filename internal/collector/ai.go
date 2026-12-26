@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,7 +16,13 @@ import (
 	"time"
 
 	"shihen/internal/domain"
+
+	"github.com/klauspost/compress/zstd"
 )
+
+// Retention and explicit history clears are enforced on write. A rolling
+// discovery cutoff would permanently skip events behind a saved cursor.
+var usageStart = time.UnixMilli(1)
 
 type scanner struct {
 	agent, source, home, salt string
@@ -24,6 +31,9 @@ type scanner struct {
 	files                     []string
 	hot                       map[string]bool
 	scanned                   map[string]os.FileInfo
+	claudeStats               os.FileInfo
+	claudeRefresh             time.Time
+	claudeHasDaily            bool
 	discovered                time.Time
 	discoveryErr              error
 }
@@ -37,6 +47,14 @@ func newAI(agent string) source {
 		}
 		s := newScanner(agent, home, resume)
 		switch agent {
+		case "codex":
+			if dir := os.Getenv("CODEX_HOME"); filepath.IsAbs(dir) {
+				s.home = dir
+			}
+		case "claude":
+			if dir := os.Getenv("CLAUDE_CONFIG_DIR"); filepath.IsAbs(dir) {
+				s.home = dir
+			}
 		case "pi":
 			if dir := os.Getenv("PI_CODING_AGENT_DIR"); dir != "" {
 				s.home = piAgentDir(home, dir)
@@ -54,17 +72,31 @@ func newAI(agent string) source {
 			}
 		}
 		h := health{}
-		return s.pollUsage(ctx, 5*time.Second, emit, func() error {
+		return s.pollUsage(ctx, home, 5*time.Second, emit, func() error {
 			now := time.Now()
-			from := startDay(now).AddDate(0, 0, -89)
 			st := status(id, "usage", domain.Active)
 			full := now.Sub(s.discovered) >= time.Minute
 			if full {
-				s.files = s.discover(from)
+				s.files = s.discover()
 				clear(s.hot)
 				s.discovered = now
 			}
-			if len(s.files) == 0 {
+			hasDaily := false
+			if agent == "claude" {
+				var sendErr error
+				var err error
+				hasDaily, err = s.claudeDaily(func(e domain.Event) error { sendErr = emit(e); return sendErr })
+				if sendErr != nil {
+					return sendErr
+				}
+				if errors.Is(err, os.ErrPermission) {
+					st = usageDenied(id)
+				} else if err != nil {
+					st.State = domain.Error
+					st.Detail = "session_read"
+				}
+			}
+			if len(s.files) == 0 && !hasDaily && st.State == domain.Active {
 				st.State = domain.Unsupported
 				st.Detail = "no_sessions"
 			}
@@ -82,7 +114,7 @@ func newAI(agent string) source {
 					continue
 				}
 				var sendErr error
-				err := s.scan(ctx, name, from, func(e domain.Event) error { sendErr = emit(e); return sendErr })
+				err := s.scan(ctx, name, usageStart, func(e domain.Event) error { sendErr = emit(e); return sendErr })
 				if sendErr != nil {
 					return sendErr
 				}
@@ -149,7 +181,7 @@ func usageDenied(id string) domain.Status {
 	return st
 }
 
-func (s *scanner) discover(from time.Time) []string {
+func (s *scanner) discover() []string {
 	s.discoveryErr = nil
 	// Inspect only real directories along the allowlisted relative path.
 	entries := func(relative string) []os.DirEntry {
@@ -176,7 +208,7 @@ func (s *scanner) discover(from time.Time) []string {
 	var files []string
 	add := func(relative, prefix string) {
 		for _, entry := range entries(relative) {
-			if entry.Type().IsRegular() && strings.HasPrefix(entry.Name(), prefix) && strings.HasSuffix(entry.Name(), ".jsonl") {
+			if entry.Type().IsRegular() && strings.HasPrefix(entry.Name(), prefix) && s.transcript(entry.Name()) {
 				files = append(files, filepath.Join(s.home, relative, entry.Name()))
 			}
 		}
@@ -205,7 +237,7 @@ func (s *scanner) discover(from time.Time) []string {
 			}
 			projRel := filepath.Join("projects", proj.Name())
 			for _, entry := range entries(projRel) {
-				if entry.Type().IsRegular() && strings.HasSuffix(entry.Name(), ".jsonl") {
+				if entry.Type().IsRegular() && s.transcript(entry.Name()) {
 					files = append(files, filepath.Join(s.home, projRel, entry.Name()))
 				} else if entry.Type().IsDir() {
 					add(filepath.Join(projRel, entry.Name(), "subagents"), "")
@@ -213,12 +245,30 @@ func (s *scanner) discover(from time.Time) []string {
 			}
 		}
 	case "codex":
-		for i := 89; i >= 0; i-- {
-			add("sessions/"+from.AddDate(0, 0, i).Format("2006/01/02"), "rollout-")
+		// Visit newest first, including old sessions that are still active.
+		var visit func(string, int)
+		visit = func(dir string, depth int) {
+			if depth == 3 {
+				add(dir, "rollout-")
+				return
+			}
+			dirs := entries(dir)
+			for _, d := range slices.Backward(dirs) {
+				if !d.IsDir() || len(d.Name()) != []int{4, 2, 2}[depth] || strings.Trim(d.Name(), "0123456789") != "" {
+					continue
+				}
+				visit(filepath.Join(dir, d.Name()), depth+1)
+			}
 		}
+		visit("sessions", 0)
 		add("archived_sessions", "rollout-")
 	}
 	return files
+}
+
+func (s *scanner) transcript(name string) bool {
+	return strings.HasSuffix(name, ".jsonl") ||
+		(s.agent == "codex" || s.agent == "claude") && strings.HasSuffix(name, ".jsonl.zst")
 }
 
 func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit func(domain.Event) error) error {
@@ -258,8 +308,14 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 	if err != nil {
 		return err
 	}
+	compressed := strings.HasSuffix(rel, ".zst")
+	if compressed {
+		// Compression changes the file identity, not the session or event IDs.
+		file = fmt.Sprintf("zstd:%s:%d:%d", file, info.Size(), info.ModTime().UnixNano())
+		rel = strings.TrimSuffix(rel, ".zst")
+	}
 	c := checkpoint{Salt: s.salt, File: file}
-	key := c.hash(s.source, filepath.Base(path))
+	key := c.hash(s.source, filepath.Base(rel))
 	if s.agent == "kimi" || s.agent == "omp" || s.agent == "qwen" {
 		key = c.hash(s.source, rel)
 	}
@@ -272,14 +328,13 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 		}
 	}
 	c.Session = c.hash("stream", key)
-	c.UsageVersion = 1
+	c.UsageVersion = 2
 	if s.agent == "kimi" {
 		// Multiple agents in one Kimi Code session have separate wire files.
 		c.Session = c.hash("session", filepath.Dir(filepath.Dir(filepath.Dir(rel))))
 	}
 	if s.agent == "pi" {
-		// Replay old assistant IDs in place, adding Pi costs and operations.
-		c.UsageVersion = 2
+		c.UsageVersion = 3
 	}
 	pos := int64(0)
 	if cur, ok := s.cursors[key]; ok && cur.Position >= 0 {
@@ -287,22 +342,51 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 		if json.Unmarshal([]byte(cur.Generation), &saved) == nil && saved.Salt == s.salt {
 			if saved.UsageVersion < c.UsageVersion {
 				// Retain the salt so legacy rows can be identified during backfill.
-				c.ReplayUntil = cur.Position
-			} else if saved.File == file && cur.Position <= info.Size() {
+				if saved.UsageVersion == 0 {
+					c.ReplayUntil = cur.Position
+				} else if saved.ReplayUntil > cur.Position {
+					c.ReplayUntil = saved.ReplayUntil
+				}
+			} else if saved.File == file && (compressed || cur.Position <= info.Size()) {
 				c = saved
 				pos = cur.Position
 			}
 		}
 	}
-	if pos == info.Size() {
+	if compressed && c.ZstdComplete || !compressed && pos == info.Size() {
 		s.scanned[path] = info
 		return nil
 	}
-	r := bufio.NewReaderSize(io.NewSectionReader(f, pos, info.Size()-pos), 64<<10)
+	var input io.Reader
+	if compressed {
+		dec, err := zstd.NewReader(io.LimitReader(f, info.Size()), zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(128<<20))
+		if err != nil {
+			return err
+		}
+		defer dec.Close()
+		// Cap total decompressed output to guard against corrupt or crafted archives.
+		limited := io.LimitReader(dec, 1<<30)
+		// Cursor positions and legacy counter IDs use uncompressed byte offsets.
+		for rem := pos; rem > 0; {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			step := min(rem, int64(256<<10))
+			n, err := io.CopyN(io.Discard, limited, step)
+			rem -= n
+			if err != nil {
+				return err
+			}
+		}
+		input = limited
+	} else {
+		input = io.NewSectionReader(f, pos, info.Size()-pos)
+	}
+	r := bufio.NewReaderSize(input, 64<<10)
 	start := pos
 	var page domain.AIPage
 	flush := func() error {
-		if start == pos {
+		if start == pos && !c.ZstdComplete {
 			return nil
 		}
 		data, err := json.Marshal(c)
@@ -323,7 +407,12 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 	for ctx.Err() == nil {
 		line, n, err := completeLine(r)
 		if err == io.EOF {
-			break
+			if !compressed || n == 0 {
+				c.ZstdComplete = compressed
+				break
+			}
+			// Only a closed archive can end with a record without a newline.
+			err = nil
 		}
 		if err != nil {
 			return err

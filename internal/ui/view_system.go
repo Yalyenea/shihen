@@ -64,6 +64,9 @@ func sysTabItems(off domain.ResourceMask) []sysTabItem {
 func viewSystem(st *appState, off domain.ResourceMask) {
 	open := ui.NewSet[string]()
 	tabs := sysTabItems(off)
+	if st.host.Devices != nil {
+		tabs = append(tabs, sysTabItem{sysTabDevices, locales.Devices()})
+	}
 	if len(tabs) == 0 {
 		return
 	}
@@ -78,11 +81,12 @@ func viewSystem(st *appState, off domain.ResourceMask) {
 	}
 	st.watchTemperatures(off, active)
 	size := ui.Current().Size()
+	width := settingsWidth(st)
 	compactTabs := func() bool { return size.Get().Width < 880 || st.sidebarOpen.Get() && size.Get().Width < 1040 }
 	ui.Column().Style(pageLayout()).Children(func() {
 		// The selected tab may have been disabled from Settings.
 		st.pageToolbar(ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8))).Children(func() {
-			navigationTabs(compactTabs).Children(func() {
+			navigationTabs(compactTabs).Style(s.When(func() bool { return width() < 530 }, s.Gap(8))).Children(func() {
 				for _, item := range tabs {
 					id := item.ID
 					navigationTab(item.Label, compactTabs, func() bool { return active() == id }, func() {
@@ -94,6 +98,9 @@ func viewSystem(st *appState, off domain.ResourceMask) {
 				}
 			})
 
+			ui.Show(func() bool { return active() == sysTabDevices }, func() {
+				toolbarIconButton(icoSettings).Label(locales.RemoteManage()).Tooltip(locales.RemoteManage()).OnClick(func() { st.openSettings(settingsDevices) })
+			})
 			ui.Show(func() bool { return active() == sysTabLoad }, func() { rangePicker(st.rangeState) })
 			ui.Show(func() bool { return active() == SysTabOverview }, func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
@@ -112,7 +119,7 @@ func viewSystem(st *appState, off domain.ResourceMask) {
 				})
 			})
 			ui.Show(func() bool {
-				return active() != sysTabLoad && active() != SysTabOverview && (active() != SysTabCompute || (domain.CPU|domain.GPU)&^off != 0)
+				return active() != sysTabDevices && active() != sysTabLoad && active() != SysTabOverview && (active() != SysTabCompute || (domain.CPU|domain.GPU)&^off != 0)
 			}, func() {
 				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 					ui.Text(locales.Live()).Style(
@@ -134,14 +141,10 @@ func viewSystem(st *appState, off domain.ResourceMask) {
 			})
 		})
 
-		ui.Show(func() bool {
-			snap := st.systemHistory.Get()
-			return active() != sysTabLoad && active() != SysTabOverview && st.sysMode.Get() == SysModeHistory && snap != nil && snap.History != nil && snap.History.PartialSystem
-		}, func() {
-			ui.Text(locales.RollupPartial()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
-		})
 		ui.DynamicOn(active, func(tab string) {
 			switch tab {
+			case sysTabDevices:
+				viewDevices(st)
 			case sysTabLoad:
 				sysViewLoad(st, off)
 			case SysTabOverview:
@@ -1028,7 +1031,6 @@ func sysViewDisk(st *appState, off domain.ResourceMask, open *ui.Set[string]) {
 				compactSearchField(query, locales.FilterApps(), locales.FilterDisk())
 			})
 			st.comparison(domain.Disk)
-			ui.Text(func() string { return processTotalsHint(st.sysMode.Get()) }).Style(stSubtle, s.Width(s.Fill))
 			ui.Dynamic(func() {
 				mode := st.sysMode.Get()
 				q := st.appFilter.current()
@@ -1345,7 +1347,6 @@ func sysViewNet(st *appState, off domain.ResourceMask, open *ui.Set[string]) {
 				compactSearchField(query, locales.FilterApps(), locales.FilterNetwork())
 			})
 			st.comparison(domain.Network)
-			ui.Text(func() string { return processTotalsHint(st.sysMode.Get()) }).Style(stSubtle, s.Width(s.Fill))
 			ui.Dynamic(func() {
 				mode := st.sysMode.Get()
 				q := st.appFilter.current()
@@ -1738,11 +1739,4 @@ func inlineMeter(title string, val func() float64, levels *ui.MeterLevels) {
 			Style(s.Width(s.Fill), s.Height(6), s.Background(colTrack)).
 			Label(title)
 	})
-}
-
-func processTotalsHint(mode string) string {
-	if mode == SysModeHistory {
-		return locales.AppTotalsHint()
-	}
-	return locales.ProcessTotalsHint()
 }

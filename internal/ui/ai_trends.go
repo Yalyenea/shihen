@@ -27,8 +27,6 @@ func quotaReading(q domain.Quota) (float64, bool) {
 		return 100 * *q.Remaining / *q.Capacity, true
 	case q.Remaining != nil && q.Unit != nil && *q.Unit == "percent":
 		return *q.Remaining, true
-	case q.CreditsLeft != nil && q.CreditLimit != nil && *q.CreditLimit > 0:
-		return 100 * *q.CreditsLeft / *q.CreditLimit, true
 	}
 	return 0, false
 }
@@ -39,7 +37,7 @@ func quotaHistory(slots []domain.Bucket, agent string) ([]quotaTrack, map[quotaT
 	var keys []quotaTrack
 	for i, b := range slots {
 		for _, q := range b.QuotaPoints {
-			if agent != "all" && q.Source != "ai:"+agent {
+			if !weeklyQuota(q.Scope) || (agent != "all" && q.Source != "ai:"+agent) {
 				continue
 			}
 			v, ok := quotaReading(q)
@@ -52,9 +50,6 @@ func quotaHistory(slots []domain.Bucket, agent string) ([]quotaTrack, map[quotaT
 				tracks[key] = make([]barDatum, len(slots))
 			}
 			d := barDatum{Value: v, HasData: true, Tip: percentTrend(v)}
-			if q.CreditsLeft != nil && q.CreditLimit != nil {
-				d.Tip += fmt.Sprintf(" · %g / %g", *q.CreditsLeft, *q.CreditLimit)
-			}
 			d.Tip += "\n" + fmt.Sprintf(locales.QuotaSample(), time.UnixMilli(q.AtMS).Format("01/02 15:04"))
 			if at := resets[key]; at > 0 {
 				// Reset estimates can drift. Only break early if a new window
@@ -110,7 +105,6 @@ func (st *appState) quotaTrend(h *domain.History, agent string, selected *ui.Sig
 			}
 		})
 		trendChart(locales.AiLimitTrend(), slots, []trendLine{{names[active], colTeal, tracks[active]}}, 100, percentTrend)
-		ui.Text(locales.AiLimitHint()).Style(stSubtle, s.Width(s.Fill), s.LineHeight(1.4))
 	})
 }
 

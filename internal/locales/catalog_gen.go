@@ -34,6 +34,678 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// DeviceOverview says "设备总览"
+// in the language the app shows.
+func DeviceOverview() string {
+	return Catalog.Say("deviceOverview", nil)
+}
+
+// DeviceOverview says "设备总览"
+// in the language of msgs.
+func (msgs Messages) DeviceOverview() string {
+	return Catalog.Format(msgs.locale, "deviceOverview", nil)
+}
+
+// TrayDevice says "显示设备"
+// in the language the app shows.
+func TrayDevice() string {
+	return Catalog.Say("trayDevice", nil)
+}
+
+// TrayDevice says "显示设备"
+// in the language of msgs.
+func (msgs Messages) TrayDevice() string {
+	return Catalog.Format(msgs.locale, "trayDevice", nil)
+}
+
+// TrayPin says "显示在菜单栏"
+// in the language the app shows.
+func TrayPin() string {
+	return Catalog.Say("trayPin", nil)
+}
+
+// TrayPin says "显示在菜单栏"
+// in the language of msgs.
+func (msgs Messages) TrayPin() string {
+	return Catalog.Format(msgs.locale, "trayPin", nil)
+}
+
+// TrayPinDesktop says "显示在托盘"
+// in the language the app shows.
+func TrayPinDesktop() string {
+	return Catalog.Say("trayPinDesktop", nil)
+}
+
+// TrayPinDesktop says "显示在托盘"
+// in the language of msgs.
+func (msgs Messages) TrayPinDesktop() string {
+	return Catalog.Format(msgs.locale, "trayPinDesktop", nil)
+}
+
+// TrayPinned says "已在菜单栏显示"
+// in the language the app shows.
+func TrayPinned() string {
+	return Catalog.Say("trayPinned", nil)
+}
+
+// TrayPinned says "已在菜单栏显示"
+// in the language of msgs.
+func (msgs Messages) TrayPinned() string {
+	return Catalog.Format(msgs.locale, "trayPinned", nil)
+}
+
+// TrayPinnedDesktop says "已在托盘显示"
+// in the language the app shows.
+func TrayPinnedDesktop() string {
+	return Catalog.Say("trayPinnedDesktop", nil)
+}
+
+// TrayPinnedDesktop says "已在托盘显示"
+// in the language of msgs.
+func (msgs Messages) TrayPinnedDesktop() string {
+	return Catalog.Format(msgs.locale, "trayPinnedDesktop", nil)
+}
+
+// DeviceCompare says "对比"
+// in the language the app shows.
+func DeviceCompare() string {
+	return Catalog.Say("deviceCompare", nil)
+}
+
+// DeviceCompare says "对比"
+// in the language of msgs.
+func (msgs Messages) DeviceCompare() string {
+	return Catalog.Format(msgs.locale, "deviceCompare", nil)
+}
+
+// DeviceCompareTitle says "设备对比"
+// in the language the app shows.
+func DeviceCompareTitle() string {
+	return Catalog.Say("deviceCompareTitle", nil)
+}
+
+// DeviceCompareTitle says "设备对比"
+// in the language of msgs.
+func (msgs Messages) DeviceCompareTitle() string {
+	return Catalog.Format(msgs.locale, "deviceCompareTitle", nil)
+}
+
+// TrayChoose says "菜单栏 · {name}"
+// in the language the app shows.
+func TrayChoose(name string) string {
+	return Catalog.Say("trayChoose", map[string]any{"name": name})
+}
+
+// TrayChoose says "菜单栏 · {name}"
+// in the language of msgs.
+func (msgs Messages) TrayChoose(name string) string {
+	return Catalog.Format(msgs.locale, "trayChoose", map[string]any{"name": name})
+}
+
+// TrayChooseDesktop says "托盘 · {name}"
+// in the language the app shows.
+func TrayChooseDesktop(name string) string {
+	return Catalog.Say("trayChooseDesktop", map[string]any{"name": name})
+}
+
+// TrayChooseDesktop says "托盘 · {name}"
+// in the language of msgs.
+func (msgs Messages) TrayChooseDesktop(name string) string {
+	return Catalog.Format(msgs.locale, "trayChooseDesktop", map[string]any{"name": name})
+}
+
+// Devices says "设备"
+// in the language the app shows.
+func Devices() string {
+	return Catalog.Say("devices", nil)
+}
+
+// Devices says "设备"
+// in the language of msgs.
+func (msgs Messages) Devices() string {
+	return Catalog.Format(msgs.locale, "devices", nil)
+}
+
+// RemoteDirect says "Shihen 直连"
+// in the language the app shows.
+func RemoteDirect() string {
+	return Catalog.Say("remoteDirect", nil)
+}
+
+// RemoteDirect says "Shihen 直连"
+// in the language of msgs.
+func (msgs Messages) RemoteDirect() string {
+	return Catalog.Format(msgs.locale, "remoteDirect", nil)
+}
+
+// RemoteDevices says "远程设备"
+// in the language the app shows.
+func RemoteDevices() string {
+	return Catalog.Say("remoteDevices", nil)
+}
+
+// RemoteDevices says "远程设备"
+// in the language of msgs.
+func (msgs Messages) RemoteDevices() string {
+	return Catalog.Format(msgs.locale, "remoteDevices", nil)
+}
+
+// RemoteLocal says "本机"
+// in the language the app shows.
+func RemoteLocal() string {
+	return Catalog.Say("remoteLocal", nil)
+}
+
+// RemoteLocal says "本机"
+// in the language of msgs.
+func (msgs Messages) RemoteLocal() string {
+	return Catalog.Format(msgs.locale, "remoteLocal", nil)
+}
+
+// RemoteManage says "管理设备"
+// in the language the app shows.
+func RemoteManage() string {
+	return Catalog.Say("remoteManage", nil)
+}
+
+// RemoteManage says "管理设备"
+// in the language of msgs.
+func (msgs Messages) RemoteManage() string {
+	return Catalog.Format(msgs.locale, "remoteManage", nil)
+}
+
+// RemoteAdd says "添加设备"
+// in the language the app shows.
+func RemoteAdd() string {
+	return Catalog.Say("remoteAdd", nil)
+}
+
+// RemoteAdd says "添加设备"
+// in the language of msgs.
+func (msgs Messages) RemoteAdd() string {
+	return Catalog.Format(msgs.locale, "remoteAdd", nil)
+}
+
+// RemoteView says "查看占用"
+// in the language the app shows.
+func RemoteView() string {
+	return Catalog.Say("remoteView", nil)
+}
+
+// RemoteView says "查看占用"
+// in the language of msgs.
+func (msgs Messages) RemoteView() string {
+	return Catalog.Format(msgs.locale, "remoteView", nil)
+}
+
+// RemoteName says "设备名称"
+// in the language the app shows.
+func RemoteName() string {
+	return Catalog.Say("remoteName", nil)
+}
+
+// RemoteName says "设备名称"
+// in the language of msgs.
+func (msgs Messages) RemoteName() string {
+	return Catalog.Format(msgs.locale, "remoteName", nil)
+}
+
+// RemoteOptional says "可选"
+// in the language the app shows.
+func RemoteOptional() string {
+	return Catalog.Say("remoteOptional", nil)
+}
+
+// RemoteOptional says "可选"
+// in the language of msgs.
+func (msgs Messages) RemoteOptional() string {
+	return Catalog.Format(msgs.locale, "remoteOptional", nil)
+}
+
+// RemoteAddress says "SSH 地址"
+// in the language the app shows.
+func RemoteAddress() string {
+	return Catalog.Say("remoteAddress", nil)
+}
+
+// RemoteAddress says "SSH 地址"
+// in the language of msgs.
+func (msgs Messages) RemoteAddress() string {
+	return Catalog.Format(msgs.locale, "remoteAddress", nil)
+}
+
+// RemoteLink says "共享链接"
+// in the language the app shows.
+func RemoteLink() string {
+	return Catalog.Say("remoteLink", nil)
+}
+
+// RemoteLink says "共享链接"
+// in the language of msgs.
+func (msgs Messages) RemoteLink() string {
+	return Catalog.Format(msgs.locale, "remoteLink", nil)
+}
+
+// RemoteKeepLink says "留空保留当前链接"
+// in the language the app shows.
+func RemoteKeepLink() string {
+	return Catalog.Say("remoteKeepLink", nil)
+}
+
+// RemoteKeepLink says "留空保留当前链接"
+// in the language of msgs.
+func (msgs Messages) RemoteKeepLink() string {
+	return Catalog.Format(msgs.locale, "remoteKeepLink", nil)
+}
+
+// RemoteSave says "保存"
+// in the language the app shows.
+func RemoteSave() string {
+	return Catalog.Say("remoteSave", nil)
+}
+
+// RemoteSave says "保存"
+// in the language of msgs.
+func (msgs Messages) RemoteSave() string {
+	return Catalog.Format(msgs.locale, "remoteSave", nil)
+}
+
+// RemoteRetry says "重连"
+// in the language the app shows.
+func RemoteRetry() string {
+	return Catalog.Say("remoteRetry", nil)
+}
+
+// RemoteRetry says "重连"
+// in the language of msgs.
+func (msgs Messages) RemoteRetry() string {
+	return Catalog.Format(msgs.locale, "remoteRetry", nil)
+}
+
+// RemotePause says "监控 · {name}"
+// in the language the app shows.
+func RemotePause(name string) string {
+	return Catalog.Say("remotePause", map[string]any{"name": name})
+}
+
+// RemotePause says "监控 · {name}"
+// in the language of msgs.
+func (msgs Messages) RemotePause(name string) string {
+	return Catalog.Format(msgs.locale, "remotePause", map[string]any{"name": name})
+}
+
+// RemoteOffline says "离线"
+// in the language the app shows.
+func RemoteOffline() string {
+	return Catalog.Say("remoteOffline", nil)
+}
+
+// RemoteOffline says "离线"
+// in the language of msgs.
+func (msgs Messages) RemoteOffline() string {
+	return Catalog.Format(msgs.locale, "remoteOffline", nil)
+}
+
+// RemoteStarting says "连接中"
+// in the language the app shows.
+func RemoteStarting() string {
+	return Catalog.Say("remoteStarting", nil)
+}
+
+// RemoteStarting says "连接中"
+// in the language of msgs.
+func (msgs Messages) RemoteStarting() string {
+	return Catalog.Format(msgs.locale, "remoteStarting", nil)
+}
+
+// RemoteOnline says "在线"
+// in the language the app shows.
+func RemoteOnline() string {
+	return Catalog.Say("remoteOnline", nil)
+}
+
+// RemoteOnline says "在线"
+// in the language of msgs.
+func (msgs Messages) RemoteOnline() string {
+	return Catalog.Format(msgs.locale, "remoteOnline", nil)
+}
+
+// RemoteRemove says "移除「{name}」？"
+// in the language the app shows.
+func RemoteRemove(name string) string {
+	return Catalog.Say("remoteRemove", map[string]any{"name": name})
+}
+
+// RemoteRemove says "移除「{name}」？"
+// in the language of msgs.
+func (msgs Messages) RemoteRemove(name string) string {
+	return Catalog.Format(msgs.locale, "remoteRemove", map[string]any{"name": name})
+}
+
+// RemoteRemoveDetail says "将断开连接并删除本机保存的连接信息。"
+// in the language the app shows.
+func RemoteRemoveDetail() string {
+	return Catalog.Say("remoteRemoveDetail", nil)
+}
+
+// RemoteRemoveDetail says "将断开连接并删除本机保存的连接信息。"
+// in the language of msgs.
+func (msgs Messages) RemoteRemoveDetail() string {
+	return Catalog.Format(msgs.locale, "remoteRemoveDetail", nil)
+}
+
+// RemoteShare says "共享本机"
+// in the language the app shows.
+func RemoteShare() string {
+	return Catalog.Say("remoteShare", nil)
+}
+
+// RemoteShare says "共享本机"
+// in the language of msgs.
+func (msgs Messages) RemoteShare() string {
+	return Catalog.Format(msgs.locale, "remoteShare", nil)
+}
+
+// RemoteStart says "开启共享"
+// in the language the app shows.
+func RemoteStart() string {
+	return Catalog.Say("remoteStart", nil)
+}
+
+// RemoteStart says "开启共享"
+// in the language of msgs.
+func (msgs Messages) RemoteStart() string {
+	return Catalog.Format(msgs.locale, "remoteStart", nil)
+}
+
+// RemoteStop says "停止共享"
+// in the language the app shows.
+func RemoteStop() string {
+	return Catalog.Say("remoteStop", nil)
+}
+
+// RemoteStop says "停止共享"
+// in the language of msgs.
+func (msgs Messages) RemoteStop() string {
+	return Catalog.Format(msgs.locale, "remoteStop", nil)
+}
+
+// RemoteConfirm says "共享本机实时占用？"
+// in the language the app shows.
+func RemoteConfirm() string {
+	return Catalog.Say("remoteConfirm", nil)
+}
+
+// RemoteConfirm says "共享本机实时占用？"
+// in the language of msgs.
+func (msgs Messages) RemoteConfirm() string {
+	return Catalog.Format(msgs.locale, "remoteConfirm", nil)
+}
+
+// RemotePrivacy says "持有链接的人可以查看已开启的整机资源指标。链接持续有效，停止共享后失效。"
+// in the language the app shows.
+func RemotePrivacy() string {
+	return Catalog.Say("remotePrivacy", nil)
+}
+
+// RemotePrivacy says "持有链接的人可以查看已开启的整机资源指标。链接持续有效，停止共享后失效。"
+// in the language of msgs.
+func (msgs Messages) RemotePrivacy() string {
+	return Catalog.Format(msgs.locale, "remotePrivacy", nil)
+}
+
+// RemoteRevoke says "停止共享并使所有旧链接失效？"
+// in the language the app shows.
+func RemoteRevoke() string {
+	return Catalog.Say("remoteRevoke", nil)
+}
+
+// RemoteRevoke says "停止共享并使所有旧链接失效？"
+// in the language of msgs.
+func (msgs Messages) RemoteRevoke() string {
+	return Catalog.Format(msgs.locale, "remoteRevoke", nil)
+}
+
+// RemoteCopy says "复制链接"
+// in the language the app shows.
+func RemoteCopy() string {
+	return Catalog.Say("remoteCopy", nil)
+}
+
+// RemoteCopy says "复制链接"
+// in the language of msgs.
+func (msgs Messages) RemoteCopy() string {
+	return Catalog.Format(msgs.locale, "remoteCopy", nil)
+}
+
+// RemoteCopied says "链接已复制"
+// in the language the app shows.
+func RemoteCopied() string {
+	return Catalog.Say("remoteCopied", nil)
+}
+
+// RemoteCopied says "链接已复制"
+// in the language of msgs.
+func (msgs Messages) RemoteCopied() string {
+	return Catalog.Format(msgs.locale, "remoteCopied", nil)
+}
+
+// RemoteLAN says "局域网"
+// in the language the app shows.
+func RemoteLAN() string {
+	return Catalog.Say("remoteLAN", nil)
+}
+
+// RemoteLAN says "局域网"
+// in the language of msgs.
+func (msgs Messages) RemoteLAN() string {
+	return Catalog.Format(msgs.locale, "remoteLAN", nil)
+}
+
+// RemoteNoIP says "未找到局域网或 Tailscale 地址"
+// in the language the app shows.
+func RemoteNoIP() string {
+	return Catalog.Say("remoteNoIP", nil)
+}
+
+// RemoteNoIP says "未找到局域网或 Tailscale 地址"
+// in the language of msgs.
+func (msgs Messages) RemoteNoIP() string {
+	return Catalog.Format(msgs.locale, "remoteNoIP", nil)
+}
+
+// RemoteBadAddress says "请检查名称和 SSH 地址。"
+// in the language the app shows.
+func RemoteBadAddress() string {
+	return Catalog.Say("remoteBadAddress", nil)
+}
+
+// RemoteBadAddress says "请检查名称和 SSH 地址。"
+// in the language of msgs.
+func (msgs Messages) RemoteBadAddress() string {
+	return Catalog.Format(msgs.locale, "remoteBadAddress", nil)
+}
+
+// RemoteDuplicate says "设备或名称重复"
+// in the language the app shows.
+func RemoteDuplicate() string {
+	return Catalog.Say("remoteDuplicate", nil)
+}
+
+// RemoteDuplicate says "设备或名称重复"
+// in the language of msgs.
+func (msgs Messages) RemoteDuplicate() string {
+	return Catalog.Format(msgs.locale, "remoteDuplicate", nil)
+}
+
+// RemoteSSH says "找不到 SSH 客户端"
+// in the language the app shows.
+func RemoteSSH() string {
+	return Catalog.Say("remoteSSH", nil)
+}
+
+// RemoteSSH says "找不到 SSH 客户端"
+// in the language of msgs.
+func (msgs Messages) RemoteSSH() string {
+	return Catalog.Format(msgs.locale, "remoteSSH", nil)
+}
+
+// RemoteTrust says "请先在终端核对并信任 SSH 主机密钥。"
+// in the language the app shows.
+func RemoteTrust() string {
+	return Catalog.Say("remoteTrust", nil)
+}
+
+// RemoteTrust says "请先在终端核对并信任 SSH 主机密钥。"
+// in the language of msgs.
+func (msgs Messages) RemoteTrust() string {
+	return Catalog.Format(msgs.locale, "remoteTrust", nil)
+}
+
+// RemoteAuth says "请检查 SSH 用户名和免密登录配置。"
+// in the language the app shows.
+func RemoteAuth() string {
+	return Catalog.Say("remoteAuth", nil)
+}
+
+// RemoteAuth says "请检查 SSH 用户名和免密登录配置。"
+// in the language of msgs.
+func (msgs Messages) RemoteAuth() string {
+	return Catalog.Format(msgs.locale, "remoteAuth", nil)
+}
+
+// RemoteProbe says "SSH 采样需要 Linux 或 macOS。"
+// in the language the app shows.
+func RemoteProbe() string {
+	return Catalog.Say("remoteProbe", nil)
+}
+
+// RemoteProbe says "SSH 采样需要 Linux 或 macOS。"
+// in the language of msgs.
+func (msgs Messages) RemoteProbe() string {
+	return Catalog.Format(msgs.locale, "remoteProbe", nil)
+}
+
+// RemoteUnreachable says "无法连接，请检查地址和网络。"
+// in the language the app shows.
+func RemoteUnreachable() string {
+	return Catalog.Say("remoteUnreachable", nil)
+}
+
+// RemoteUnreachable says "无法连接，请检查地址和网络。"
+// in the language of msgs.
+func (msgs Messages) RemoteUnreachable() string {
+	return Catalog.Format(msgs.locale, "remoteUnreachable", nil)
+}
+
+// RemoteStale says "未收到新的系统读数"
+// in the language the app shows.
+func RemoteStale() string {
+	return Catalog.Say("remoteStale", nil)
+}
+
+// RemoteStale says "未收到新的系统读数"
+// in the language of msgs.
+func (msgs Messages) RemoteStale() string {
+	return Catalog.Format(msgs.locale, "remoteStale", nil)
+}
+
+// RemotePair says "共享链接无效或已失效"
+// in the language the app shows.
+func RemotePair() string {
+	return Catalog.Say("remotePair", nil)
+}
+
+// RemotePair says "共享链接无效或已失效"
+// in the language of msgs.
+func (msgs Messages) RemotePair() string {
+	return Catalog.Format(msgs.locale, "remotePair", nil)
+}
+
+// RemoteVault says "无法访问系统凭据库"
+// in the language the app shows.
+func RemoteVault() string {
+	return Catalog.Say("remoteVault", nil)
+}
+
+// RemoteVault says "无法访问系统凭据库"
+// in the language of msgs.
+func (msgs Messages) RemoteVault() string {
+	return Catalog.Format(msgs.locale, "remoteVault", nil)
+}
+
+// RemoteBind says "共享地址或端口不可用"
+// in the language the app shows.
+func RemoteBind() string {
+	return Catalog.Say("remoteBind", nil)
+}
+
+// RemoteBind says "共享地址或端口不可用"
+// in the language of msgs.
+func (msgs Messages) RemoteBind() string {
+	return Catalog.Format(msgs.locale, "remoteBind", nil)
+}
+
+// RemoteConfig says "无法读写设备配置"
+// in the language the app shows.
+func RemoteConfig() string {
+	return Catalog.Say("remoteConfig", nil)
+}
+
+// RemoteConfig says "无法读写设备配置"
+// in the language of msgs.
+func (msgs Messages) RemoteConfig() string {
+	return Catalog.Format(msgs.locale, "remoteConfig", nil)
+}
+
+// RemoteCPUTip says "按逻辑核数加权"
+// in the language the app shows.
+func RemoteCPUTip() string {
+	return Catalog.Say("remoteCPUTip", nil)
+}
+
+// RemoteCPUTip says "按逻辑核数加权"
+// in the language of msgs.
+func (msgs Messages) RemoteCPUTip() string {
+	return Catalog.Format(msgs.locale, "remoteCPUTip", nil)
+}
+
+// RemoteGPUTip says "上报 GPU 的设备平均值"
+// in the language the app shows.
+func RemoteGPUTip() string {
+	return Catalog.Say("remoteGPUTip", nil)
+}
+
+// RemoteGPUTip says "上报 GPU 的设备平均值"
+// in the language of msgs.
+func (msgs Messages) RemoteGPUTip() string {
+	return Catalog.Format(msgs.locale, "remoteGPUTip", nil)
+}
+
+// RemoteMonitoring says "实时监控 · {name}"
+// in the language the app shows.
+func RemoteMonitoring(name string) string {
+	return Catalog.Say("remoteMonitoring", map[string]any{"name": name})
+}
+
+// RemoteMonitoring says "实时监控 · {name}"
+// in the language of msgs.
+func (msgs Messages) RemoteMonitoring(name string) string {
+	return Catalog.Format(msgs.locale, "remoteMonitoring", map[string]any{"name": name})
+}
+
+// RemoteConnected says "{count} 台在线"
+// in the language the app shows.
+func RemoteConnected(count string) string {
+	return Catalog.Say("remoteConnected", map[string]any{"count": count})
+}
+
+// RemoteConnected says "{count} 台在线"
+// in the language of msgs.
+func (msgs Messages) RemoteConnected(count string) string {
+	return Catalog.Format(msgs.locale, "remoteConnected", map[string]any{"count": count})
+}
+
 // OpenWindow says "打开主窗口"
 // in the language the app shows.
 func OpenWindow() string {
@@ -332,6 +1004,18 @@ func DaysThirty() string {
 // in the language of msgs.
 func (msgs Messages) DaysThirty() string {
 	return Catalog.Format(msgs.locale, "daysThirty", nil)
+}
+
+// AllTime says "全部时间"
+// in the language the app shows.
+func AllTime() string {
+	return Catalog.Say("allTime", nil)
+}
+
+// AllTime says "全部时间"
+// in the language of msgs.
+func (msgs Messages) AllTime() string {
+	return Catalog.Format(msgs.locale, "allTime", nil)
 }
 
 // DaysNinety says "90 天"
@@ -838,42 +1522,6 @@ func (msgs Messages) SidebarShortcut(shortcut string) string {
 	return Catalog.Format(msgs.locale, "sidebarShortcut", map[string]any{"shortcut": shortcut})
 }
 
-// PermissionHint says "需要权限授权，点击查看"
-// in the language the app shows.
-func PermissionHint() string {
-	return Catalog.Say("permissionHint", nil)
-}
-
-// PermissionHint says "需要权限授权，点击查看"
-// in the language of msgs.
-func (msgs Messages) PermissionHint() string {
-	return Catalog.Format(msgs.locale, "permissionHint", nil)
-}
-
-// CollectorHint says "采集异常，点击查看"
-// in the language the app shows.
-func CollectorHint() string {
-	return Catalog.Say("collectorHint", nil)
-}
-
-// CollectorHint says "采集异常，点击查看"
-// in the language of msgs.
-func (msgs Messages) CollectorHint() string {
-	return Catalog.Format(msgs.locale, "collectorHint", nil)
-}
-
-// MissingPermission says "需要「{name}」权限，点击查看"
-// in the language the app shows.
-func MissingPermission(name string) string {
-	return Catalog.Say("missingPermission", map[string]any{"name": name})
-}
-
-// MissingPermission says "需要「{name}」权限，点击查看"
-// in the language of msgs.
-func (msgs Messages) MissingPermission(name string) string {
-	return Catalog.Format(msgs.locale, "missingPermission", map[string]any{"name": name})
-}
-
 // HealthAlert says "采集状态提醒"
 // in the language the app shows.
 func HealthAlert() string {
@@ -1136,18 +1784,6 @@ func QuotaSamples() string {
 // in the language of msgs.
 func (msgs Messages) QuotaSamples() string {
 	return Catalog.Format(msgs.locale, "quotaSamples", nil)
-}
-
-// PartialUsage says "仅统计有记录的请求，+ 表示部分记录缺少请求数。"
-// in the language the app shows.
-func PartialUsage() string {
-	return Catalog.Say("partialUsage", nil)
-}
-
-// PartialUsage says "仅统计有记录的请求，+ 表示部分记录缺少请求数。"
-// in the language of msgs.
-func (msgs Messages) PartialUsage() string {
-	return Catalog.Format(msgs.locale, "partialUsage", nil)
 }
 
 // CacheWrite says "缓存写入"
@@ -1714,54 +2350,6 @@ func (msgs Messages) MonitorKeys() string {
 	return Catalog.Format(msgs.locale, "monitorKeys", nil)
 }
 
-// TrackingKeys says "仅统计按键和快捷键次数，不保存输入内容。"
-// in the language the app shows.
-func TrackingKeys() string {
-	return Catalog.Say("trackingKeys", nil)
-}
-
-// TrackingKeys says "仅统计按键和快捷键次数，不保存输入内容。"
-// in the language of msgs.
-func (msgs Messages) TrackingKeys() string {
-	return Catalog.Format(msgs.locale, "trackingKeys", nil)
-}
-
-// InputAccessHint says "需要「输入监控」权限以统计按键频次（仅计频次，不记录文本）"
-// in the language the app shows.
-func InputAccessHint() string {
-	return Catalog.Say("inputAccessHint", nil)
-}
-
-// InputAccessHint says "需要「输入监控」权限以统计按键频次（仅计频次，不记录文本）"
-// in the language of msgs.
-func (msgs Messages) InputAccessHint() string {
-	return Catalog.Format(msgs.locale, "inputAccessHint", nil)
-}
-
-// KeyboardUnsupported says "当前环境不支持键盘频次采集"
-// in the language the app shows.
-func KeyboardUnsupported() string {
-	return Catalog.Say("keyboardUnsupported", nil)
-}
-
-// KeyboardUnsupported says "当前环境不支持键盘频次采集"
-// in the language of msgs.
-func (msgs Messages) KeyboardUnsupported() string {
-	return Catalog.Format(msgs.locale, "keyboardUnsupported", nil)
-}
-
-// KeyboardError says "键盘采集暂时异常"
-// in the language the app shows.
-func KeyboardError() string {
-	return Catalog.Say("keyboardError", nil)
-}
-
-// KeyboardError says "键盘采集暂时异常"
-// in the language of msgs.
-func (msgs Messages) KeyboardError() string {
-	return Catalog.Format(msgs.locale, "keyboardError", nil)
-}
-
 // OpenSettings says "打开系统设置"
 // in the language the app shows.
 func OpenSettings() string {
@@ -2192,30 +2780,6 @@ func Frequent(names string) string {
 // in the language of msgs.
 func (msgs Messages) Frequent(names string) string {
 	return Catalog.Format(msgs.locale, "frequent", map[string]any{"names": names})
-}
-
-// OverviewAlert says "总览:状态提醒"
-// in the language the app shows.
-func OverviewAlert() string {
-	return Catalog.Say("overviewAlert", nil)
-}
-
-// OverviewAlert says "总览:状态提醒"
-// in the language of msgs.
-func (msgs Messages) OverviewAlert() string {
-	return Catalog.Format(msgs.locale, "overviewAlert", nil)
-}
-
-// GoSettings says "前往设置"
-// in the language the app shows.
-func GoSettings() string {
-	return Catalog.Say("goSettings", nil)
-}
-
-// GoSettings says "前往设置"
-// in the language of msgs.
-func (msgs Messages) GoSettings() string {
-	return Catalog.Format(msgs.locale, "goSettings", nil)
 }
 
 // ActiveTime says "活跃时长"
@@ -2744,18 +3308,6 @@ func CollectAgent(name string) string {
 // in the language of msgs.
 func (msgs Messages) CollectAgent(name string) string {
 	return Catalog.Format(msgs.locale, "collectAgent", map[string]any{"name": name})
-}
-
-// AiCollectionHelp says "开启后导入本机记录，支持的额度每 10 分钟刷新。"
-// in the language the app shows.
-func AiCollectionHelp() string {
-	return Catalog.Say("aiCollectionHelp", nil)
-}
-
-// AiCollectionHelp says "开启后导入本机记录，支持的额度每 10 分钟刷新。"
-// in the language of msgs.
-func (msgs Messages) AiCollectionHelp() string {
-	return Catalog.Format(msgs.locale, "aiCollectionHelp", nil)
 }
 
 // InputMonitoring says "输入监控"
@@ -3344,18 +3896,6 @@ func RollupFailed() string {
 // in the language of msgs.
 func (msgs Messages) RollupFailed() string {
 	return Catalog.Format(msgs.locale, "rollupFailed", nil)
-}
-
-// RollupPartial says "部分系统记录跨越所选时段的边界，已从统计中排除。选择完整日期可查看当天汇总。"
-// in the language the app shows.
-func RollupPartial() string {
-	return Catalog.Say("rollupPartial", nil)
-}
-
-// RollupPartial says "部分系统记录跨越所选时段的边界，已从统计中排除。选择完整日期可查看当天汇总。"
-// in the language of msgs.
-func (msgs Messages) RollupPartial() string {
-	return Catalog.Format(msgs.locale, "rollupPartial", nil)
 }
 
 // Storage says "数据与存储"
@@ -4822,28 +5362,16 @@ func (msgs Messages) DriveParent() string {
 	return Catalog.Format(msgs.locale, "driveParent", nil)
 }
 
-// DrivePrevious says "上一页"
+// DriveOneItem says "1 项"
 // in the language the app shows.
-func DrivePrevious() string {
-	return Catalog.Say("drivePrevious", nil)
+func DriveOneItem() string {
+	return Catalog.Say("driveOneItem", nil)
 }
 
-// DrivePrevious says "上一页"
+// DriveOneItem says "1 项"
 // in the language of msgs.
-func (msgs Messages) DrivePrevious() string {
-	return Catalog.Format(msgs.locale, "drivePrevious", nil)
-}
-
-// DriveNext says "下一页"
-// in the language the app shows.
-func DriveNext() string {
-	return Catalog.Say("driveNext", nil)
-}
-
-// DriveNext says "下一页"
-// in the language of msgs.
-func (msgs Messages) DriveNext() string {
-	return Catalog.Format(msgs.locale, "driveNext", nil)
+func (msgs Messages) DriveOneItem() string {
+	return Catalog.Format(msgs.locale, "driveOneItem", nil)
 }
 
 // DiskIO says "磁盘 I/O"
@@ -5218,30 +5746,6 @@ func (msgs Messages) KeyboardAccess() string {
 	return Catalog.Format(msgs.locale, "keyboardAccess", nil)
 }
 
-// InputGuide says "系统设置 → 隐私与安全性 → 输入监控 → 允许 Shihen"
-// in the language the app shows.
-func InputGuide() string {
-	return Catalog.Say("inputGuide", nil)
-}
-
-// InputGuide says "系统设置 → 隐私与安全性 → 输入监控 → 允许 Shihen"
-// in the language of msgs.
-func (msgs Messages) InputGuide() string {
-	return Catalog.Format(msgs.locale, "inputGuide", nil)
-}
-
-// KeyboardGuide says "请联系管理员检查当前会话的键盘设备权限"
-// in the language the app shows.
-func KeyboardGuide() string {
-	return Catalog.Say("keyboardGuide", nil)
-}
-
-// KeyboardGuide says "请联系管理员检查当前会话的键盘设备权限"
-// in the language of msgs.
-func (msgs Messages) KeyboardGuide() string {
-	return Catalog.Format(msgs.locale, "keyboardGuide", nil)
-}
-
 // ShortMemory says "内存"
 // in the language the app shows.
 func ShortMemory() string {
@@ -5516,30 +6020,6 @@ func SystemPeakHint() string {
 // in the language of msgs.
 func (msgs Messages) SystemPeakHint() string {
 	return Catalog.Format(msgs.locale, "systemPeakHint", nil)
-}
-
-// AppTotalsHint says "合计按所选时段内记录的应用数据计算，趋势图显示整机平均速率。"
-// in the language the app shows.
-func AppTotalsHint() string {
-	return Catalog.Say("appTotalsHint", nil)
-}
-
-// AppTotalsHint says "合计按所选时段内记录的应用数据计算，趋势图显示整机平均速率。"
-// in the language of msgs.
-func (msgs Messages) AppTotalsHint() string {
-	return Catalog.Format(msgs.locale, "appTotalsHint", nil)
-}
-
-// ProcessTotalsHint says "速率显示当前读数，累计量从各进程启动时算起。"
-// in the language the app shows.
-func ProcessTotalsHint() string {
-	return Catalog.Say("processTotalsHint", nil)
-}
-
-// ProcessTotalsHint says "速率显示当前读数，累计量从各进程启动时算起。"
-// in the language of msgs.
-func (msgs Messages) ProcessTotalsHint() string {
-	return Catalog.Format(msgs.locale, "processTotalsHint", nil)
 }
 
 // AvgDiskUsed says "平均已用空间"
@@ -5986,30 +6466,6 @@ func (msgs Messages) AiAccountsTab() string {
 	return Catalog.Format(msgs.locale, "aiAccountsTab", nil)
 }
 
-// AiEstimate says "已记录预估费用"
-// in the language the app shows.
-func AiEstimate() string {
-	return Catalog.Say("aiEstimate", nil)
-}
-
-// AiEstimate says "已记录预估费用"
-// in the language of msgs.
-func (msgs Messages) AiEstimate() string {
-	return Catalog.Format(msgs.locale, "aiEstimate", nil)
-}
-
-// AiEstimateHint says "只统计工具明确记录的预估费用，不等同于供应商账单。"
-// in the language the app shows.
-func AiEstimateHint() string {
-	return Catalog.Say("aiEstimateHint", nil)
-}
-
-// AiEstimateHint says "只统计工具明确记录的预估费用，不等同于供应商账单。"
-// in the language of msgs.
-func (msgs Messages) AiEstimateHint() string {
-	return Catalog.Format(msgs.locale, "aiEstimateHint", nil)
-}
-
 // AccountAuthError says "密钥无效或已过期。"
 // in the language the app shows.
 func AccountAuthError() string {
@@ -6164,30 +6620,6 @@ func BillManage() string {
 // in the language of msgs.
 func (msgs Messages) BillManage() string {
 	return Catalog.Format(msgs.locale, "billManage", nil)
-}
-
-// BillEmpty says "在设置中添加 API 账户或订阅，查看额度、余额和消费记录。"
-// in the language the app shows.
-func BillEmpty() string {
-	return Catalog.Say("billEmpty", nil)
-}
-
-// BillEmpty says "在设置中添加 API 账户或订阅，查看额度、余额和消费记录。"
-// in the language of msgs.
-func (msgs Messages) BillEmpty() string {
-	return Catalog.Format(msgs.locale, "billEmpty", nil)
-}
-
-// BillScope says "云端账单单独显示，不计入本机 Token 总量。"
-// in the language the app shows.
-func BillScope() string {
-	return Catalog.Say("billScope", nil)
-}
-
-// BillScope says "云端账单单独显示，不计入本机 Token 总量。"
-// in the language of msgs.
-func (msgs Messages) BillScope() string {
-	return Catalog.Format(msgs.locale, "billScope", nil)
 }
 
 // BillUpdated says "上次同步 {time}"
@@ -6476,18 +6908,6 @@ func AcctTitle() string {
 // in the language of msgs.
 func (msgs Messages) AcctTitle() string {
 	return Catalog.Format(msgs.locale, "acctTitle", nil)
-}
-
-// AcctHelp says "每 15 分钟同步。云端账单和本机用量分开统计。"
-// in the language the app shows.
-func AcctHelp() string {
-	return Catalog.Say("acctHelp", nil)
-}
-
-// AcctHelp says "每 15 分钟同步。云端账单和本机用量分开统计。"
-// in the language of msgs.
-func (msgs Messages) AcctHelp() string {
-	return Catalog.Format(msgs.locale, "acctHelp", nil)
 }
 
 // AcctAdd says "添加账户"
@@ -7222,18 +7642,6 @@ func (msgs Messages) AcctReplaceYes() string {
 	return Catalog.Format(msgs.locale, "acctReplaceYes", nil)
 }
 
-// AcctEmptyHint says "选择服务商添加账户"
-// in the language the app shows.
-func AcctEmptyHint() string {
-	return Catalog.Say("acctEmptyHint", nil)
-}
-
-// AcctEmptyHint says "选择服务商添加账户"
-// in the language of msgs.
-func (msgs Messages) AcctEmptyHint() string {
-	return Catalog.Format(msgs.locale, "acctEmptyHint", nil)
-}
-
 // AcctConnected says "已关联 {count} 个账户"
 // in the language the app shows.
 func AcctConnected(count string) string {
@@ -7522,18 +7930,6 @@ func (msgs Messages) AcctLinked() string {
 	return Catalog.Format(msgs.locale, "acctLinked", nil)
 }
 
-// AcctLinksHelp says "可多选。关联工具不会合并账单。"
-// in the language the app shows.
-func AcctLinksHelp() string {
-	return Catalog.Say("acctLinksHelp", nil)
-}
-
-// AcctLinksHelp says "可多选。关联工具不会合并账单。"
-// in the language of msgs.
-func (msgs Messages) AcctLinksHelp() string {
-	return Catalog.Format(msgs.locale, "acctLinksHelp", nil)
-}
-
 // AcctLinkedAccounts says "关联账户"
 // in the language the app shows.
 func AcctLinkedAccounts() string {
@@ -7592,18 +7988,6 @@ func AcctToolSearch() string {
 // in the language of msgs.
 func (msgs Messages) AcctToolSearch() string {
 	return Catalog.Format(msgs.locale, "acctToolSearch", nil)
-}
-
-// AiNoneSelected says "尚未开启本机工具采集。"
-// in the language the app shows.
-func AiNoneSelected() string {
-	return Catalog.Say("aiNoneSelected", nil)
-}
-
-// AiNoneSelected says "尚未开启本机工具采集。"
-// in the language of msgs.
-func (msgs Messages) AiNoneSelected() string {
-	return Catalog.Format(msgs.locale, "aiNoneSelected", nil)
 }
 
 // AiChooseAgents says "选择采集工具"
@@ -7774,18 +8158,6 @@ func (msgs Messages) ShotDrag() string {
 	return Catalog.Format(msgs.locale, "shotDrag", nil)
 }
 
-// ShotHelp says "使用功能键，或一个修饰键加一个按键。"
-// in the language the app shows.
-func ShotHelp() string {
-	return Catalog.Say("shotHelp", nil)
-}
-
-// ShotHelp says "使用功能键，或一个修饰键加一个按键。"
-// in the language of msgs.
-func (msgs Messages) ShotHelp() string {
-	return Catalog.Format(msgs.locale, "shotHelp", nil)
-}
-
 // ShotLimit says "最多两个键"
 // in the language the app shows.
 func ShotLimit() string {
@@ -7832,18 +8204,6 @@ func AiLimitTrend() string {
 // in the language of msgs.
 func (msgs Messages) AiLimitTrend() string {
 	return Catalog.Format(msgs.locale, "aiLimitTrend", nil)
-}
-
-// AiLimitHint says "每段取最后一次读数。断点表示额度重置或没有采样，悬停可查看采样和重置时间。"
-// in the language the app shows.
-func AiLimitHint() string {
-	return Catalog.Say("aiLimitHint", nil)
-}
-
-// AiLimitHint says "每段取最后一次读数。断点表示额度重置或没有采样，悬停可查看采样和重置时间。"
-// in the language of msgs.
-func (msgs Messages) AiLimitHint() string {
-	return Catalog.Format(msgs.locale, "aiLimitHint", nil)
 }
 
 // AiLimitTrack says "额度历史 · {name}"
@@ -7940,18 +8300,6 @@ func TrayOrder() string {
 // in the language of msgs.
 func (msgs Messages) TrayOrder() string {
 	return Catalog.Format(msgs.locale, "trayOrder", nil)
-}
-
-// TrayOrderHelp says "此顺序也适用于速览排行。"
-// in the language the app shows.
-func TrayOrderHelp() string {
-	return Catalog.Say("trayOrderHelp", nil)
-}
-
-// TrayOrderHelp says "此顺序也适用于速览排行。"
-// in the language of msgs.
-func (msgs Messages) TrayOrderHelp() string {
-	return Catalog.Format(msgs.locale, "trayOrderHelp", nil)
 }
 
 // TraySort says "调整顺序"
@@ -8446,30 +8794,6 @@ func (msgs Messages) GrowthChart() string {
 	return Catalog.Format(msgs.locale, "growthChart", nil)
 }
 
-// GrowthScope says "已用空间含索引，不含可复用页、日志和备份。"
-// in the language the app shows.
-func GrowthScope() string {
-	return Catalog.Say("growthScope", nil)
-}
-
-// GrowthScope says "已用空间含索引，不含可复用页、日志和备份。"
-// in the language of msgs.
-func (msgs Messages) GrowthScope() string {
-	return Catalog.Format(msgs.locale, "growthScope", nil)
-}
-
-// GrowthRollup says "变化量已计入系统汇总释放的空间。"
-// in the language the app shows.
-func GrowthRollup() string {
-	return Catalog.Say("growthRollup", nil)
-}
-
-// GrowthRollup says "变化量已计入系统汇总释放的空间。"
-// in the language of msgs.
-func (msgs Messages) GrowthRollup() string {
-	return Catalog.Format(msgs.locale, "growthRollup", nil)
-}
-
 // GrowthEstimate says "未来一年预计新增"
 // in the language the app shows.
 func GrowthEstimate() string {
@@ -8480,42 +8804,6 @@ func GrowthEstimate() string {
 // in the language of msgs.
 func (msgs Messages) GrowthEstimate() string {
 	return Catalog.Format(msgs.locale, "growthEstimate", nil)
-}
-
-// GrowthMethod says "按近 30 …"
-// in the language the app shows.
-func GrowthMethod() string {
-	return Catalog.Say("growthMethod", nil)
-}
-
-// GrowthMethod says "按近 30 …"
-// in the language of msgs.
-func (msgs Messages) GrowthMethod() string {
-	return Catalog.Format(msgs.locale, "growthMethod", nil)
-}
-
-// GrowthNeedData says "连续记录两周后可估算年增量。"
-// in the language the app shows.
-func GrowthNeedData() string {
-	return Catalog.Say("growthNeedData", nil)
-}
-
-// GrowthNeedData says "连续记录两周后可估算年增量。"
-// in the language of msgs.
-func (msgs Messages) GrowthNeedData() string {
-	return Catalog.Format(msgs.locale, "growthNeedData", nil)
-}
-
-// GrowthNoIncrease says "已记录的完整周内没有净增长。"
-// in the language the app shows.
-func GrowthNoIncrease() string {
-	return Catalog.Say("growthNoIncrease", nil)
-}
-
-// GrowthNoIncrease says "已记录的完整周内没有净增长。"
-// in the language of msgs.
-func (msgs Messages) GrowthNoIncrease() string {
-	return Catalog.Format(msgs.locale, "growthNoIncrease", nil)
 }
 
 // GrowthFirst says "首次记录后可查看变化。"
@@ -8876,18 +9164,6 @@ func AiRollupFailed() string {
 // in the language of msgs.
 func (msgs Messages) AiRollupFailed() string {
 	return Catalog.Format(msgs.locale, "aiRollupFailed", nil)
-}
-
-// AiPartial says "AI 用量按半小时汇总，跨越所选时段边界的汇总未计入。"
-// in the language the app shows.
-func AiPartial() string {
-	return Catalog.Say("aiPartial", nil)
-}
-
-// AiPartial says "AI 用量按半小时汇总，跨越所选时段边界的汇总未计入。"
-// in the language of msgs.
-func (msgs Messages) AiPartial() string {
-	return Catalog.Format(msgs.locale, "aiPartial", nil)
 }
 
 // SettingsMonitors says "监控"

@@ -97,24 +97,12 @@ func storageGrowth(st *appState) {
 		change := now.Space.Used() - first.Space.Used()
 		growthDetail(locales.GrowthUsed(), storageDelta(change))
 		growthDetail(locales.GrowthFile(), storageDelta(change+now.Space.Free-first.Space.Free))
-		note := func(body string) { ui.Text(body).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.35)) }
-		note(locales.GrowthScope())
-		if first.HourlyBefore < now.HourlyBefore || first.DailyBefore < now.DailyBefore {
-			note(locales.GrowthRollup())
-		}
-		low, high, ok := annualGrowth(samples)
-		switch {
-		case !ok || samples[len(samples)-1].Day != now.Day:
-			note(locales.GrowthNeedData())
-		case high == 0:
-			note(locales.GrowthNoIncrease())
-		default:
+		if low, high, ok := annualGrowth(samples); ok && samples[len(samples)-1].Day == now.Day {
 			estimate := fmtBytes(low)
 			if upper := fmtBytes(high); estimate != upper {
 				estimate += " – " + upper
 			}
 			growthDetail(locales.GrowthEstimate(), estimate)
-			note(locales.GrowthMethod())
 		}
 	})
 }

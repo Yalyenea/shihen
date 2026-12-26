@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,7 +38,7 @@ func newLedger(agent, env string, scan func(context.Context, *localLedger) error
 		l := &localLedger{scanner: s, stamps: make(map[string]dbStamp), send: emit}
 		h := health{}
 		return poll(ctx, 15*time.Second, func() error {
-			l.from = startDay(time.Now()).AddDate(0, 0, -89)
+			l.from = usageStart
 			l.found = false
 			err := scan(ctx, l)
 			if l.sendErr != nil {
@@ -142,7 +141,6 @@ func scanHermes(ctx context.Context, l *localLedger) error {
 type hermesTotals struct {
 	Salt                                         string
 	Input, Output, Read, Write, Reasoning, Calls int64
-	Cost                                         float64
 }
 
 func (l *localLedger) hermesRows(ctx context.Context, db *sqlite.DB, dir string) error {
@@ -152,7 +150,7 @@ func (l *localLedger) hermesRows(ctx context.Context, db *sqlite.DB, dir string)
  CAST(1000*MIN(coalesce(u.first_seen,s.started_at)) AS INTEGER),
  CAST(1000*MAX(coalesce(u.last_seen,u.first_seen,s.started_at)) AS INTEGER),
  sum(u.input_tokens),sum(u.output_tokens),sum(u.cache_read_tokens),sum(u.cache_write_tokens),
- sum(u.reasoning_tokens),sum(u.api_call_count),cast(sum(u.estimated_cost_usd) as real)
+ sum(u.reasoning_tokens),sum(u.api_call_count)
  FROM session_model_usage u JOIN sessions s ON s.id=u.session_id
  GROUP BY u.session_id,u.model,u.billing_provider
  HAVING MAX(coalesce(u.last_seen,u.first_seen,s.started_at))>=?`, l.from.Unix())
@@ -179,8 +177,7 @@ func (l *localLedger) hermesRows(ctx context.Context, db *sqlite.DB, dir string)
 		if slices.Max(nums[2:]) > 1e12 {
 			continue
 		}
-		cost, _ := row[11].(float64)
-		next := hermesTotals{l.salt, nums[2], nums[3], nums[4], nums[5], nums[6], nums[7], cost}
+		next := hermesTotals{l.salt, nums[2], nums[3], nums[4], nums[5], nums[6], nums[7]}
 		c.Session = c.hash("session", dir, sid)
 		key := c.hash("totals", c.Session, model, provider)
 		var prev hermesTotals
@@ -216,9 +213,6 @@ func (l *localLedger) hermesRows(ctx context.Context, db *sqlite.DB, dir string)
 		}
 		if calls > 0 {
 			u.Requests = new(calls)
-		}
-		if delta := next.Cost - prev.Cost; delta > 0 && delta < math.MaxInt64/1e6 {
-			u.EstimatedUSDMicros = new(int64(math.Round(delta * 1e6)))
 		}
 		// A long-running session may predate our import window. Save its
 		// baseline without importing old tokens so the next delta is visible.

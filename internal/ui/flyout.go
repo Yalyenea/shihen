@@ -44,9 +44,21 @@ var stFlyoutRow = s.Of(
 )
 
 // Flyout returns the borderless native view for the menu bar popover panel.
-func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, onOpenMain func(), onNavigate func(Destination), onQuit func(), screenshots *ScreenshotHost) func() {
-	cfg = cfg.normalized()
+func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, onOpenMain func(), onNavigate func(Destination), onQuit func(), shot *ScreenshotHost) func() {
+	return func() {
+		flyoutFrame(snap, func() string { return cfg.DeviceID }, onOpenMain, onNavigate, onQuit, shot, func(shoot *screenshots, jump func(Destination)) {
+			flyoutReadings(snap, off, cfg, shoot, jump)
+		})
+	}
+}
+
+// Install window-wide theme, capture and actions once per popover. A source
+// switch only changes the readings and the destination of its controls.
+func flyoutFrame(snap *ui.Signal[*domain.Snapshot], source func() string, onOpenMain func(), onNavigate func(Destination), onQuit func(), shot *ScreenshotHost, body func(*screenshots, func(Destination))) {
 	jump := func(target Destination) {
+		if target.Page == PageSystem && target.DeviceID == "" {
+			target.DeviceID = source()
+		}
 		if onNavigate != nil {
 			onNavigate(target)
 			return
@@ -56,203 +68,208 @@ func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg Tray
 		}
 	}
 
-	return func() {
-		c := ui.Current()
-		bindTheme(c)
-		shoot := bindScreenshot(screenshots)
+	c := ui.Current()
+	bindTheme(c)
+	shoot := bindScreenshot(shot)
 
-		vibrant := c.Vibrancy()
-		c.Root().Style(s.Dynamic(func() s.Attr {
-			if vibrant.Get() {
-				return s.Background(s.Transparent)
+	vibrant := c.Vibrancy()
+	c.Root().Style(s.Dynamic(func() s.Attr {
+		if vibrant.Get() {
+			return s.Background(s.Transparent)
+		}
+		return s.Background(colCanvas)
+	}))
+
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12, 14, 10, 14), s.Gap(8)).Children(func() {
+		ui.Dynamic(func() {
+			if msg := writeWarning(snap.Get()); msg != "" {
+				ui.Text(msg).Style(stMuted, s.TextColor(colRose), s.Width(s.Fill)).OnClick(func() { jump(Destination{Page: PageSettings, SettingsTab: settingsStorage}) })
 			}
-			return s.Background(colCanvas)
-		}))
-
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12, 14, 10, 14), s.Gap(8)).Children(func() {
-			ui.Dynamic(func() {
-				if msg := writeWarning(snap.Get()); msg != "" {
-					ui.Text(msg).Style(stMuted, s.TextColor(colRose), s.Width(s.Fill)).OnClick(func() { jump(Destination{Page: PageSettings, SettingsTab: settingsStorage}) })
+		})
+		body(shoot, jump)
+		// Clean borderless actions row.
+		actions := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(2, 0, 0, 0), s.Gap(4))
+		if shoot != nil {
+			shoot.page.actions = actions
+		}
+		actions.Children(func() {
+			ui.Text(locales.OpenShihen()).Style(
+				s.FontSize(12),
+				s.FontWeight(s.Medium),
+				s.TextColor(colInk),
+				s.Padding(5, 8),
+				s.Radius(7),
+				s.Cursor(s.CursorPointer),
+				s.Hover(s.Background(colHover)),
+			).OnClick(func() {
+				if source() != "" {
+					jump(Destination{Page: PageSystem})
+				} else if onOpenMain != nil {
+					onOpenMain()
 				}
 			})
-			if n := bits.OnesCount16(uint16((domain.CPU | domain.Memory | domain.GPU) &^ off)); n > 0 {
-				ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(n, s.Fr(1))), s.Gap(6)).Children(func() {
-					metric := func(kind domain.ResourceMask, label string, color s.Color, get func(*domain.SystemPoint) *float64) {
-						shoot.target(ui.Column()).Style(s.Padding(5, 6), s.Gap(3), s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover))).Label(locales.QuickMetric(label)).OnClick(func() { jump(Destination{Page: PageSystem, Metric: kind}) }).Children(func() {
-							ui.Text(label).Style(stMicroLabel)
-							ui.Text(func() string { return fmtPct(get(latestSystem(snap.Get()))) }).Style(stNum, s.FontSize(20), s.FontWeight(s.Semibold))
-							ui.Text(func() string {
-								return trayDetail(latestSystem(snap.Get()), kind)
-							}).Style(stNumMuted, s.FontSize(11), s.SingleLine(true))
-							livePlot{height: s.Height(24), fixedMax: 100}.draw(snap, locales.TrendLabel(label), liveSeries{color, get})
-						})
-					}
-					for _, kind := range cfg.order() {
-						if off&kind != 0 {
-							continue
-						}
-						switch kind {
-						case domain.CPU:
-							metric(kind, "CPU", colAccent, ptCPU)
-						case domain.Memory:
-							metric(kind, locales.Memory(), colTeal, ptMemPct)
-						case domain.GPU:
-							metric(kind, "GPU", colCyan, ptGPU)
-						}
-					}
-				})
-			}
-			if off&(domain.Network|domain.Disk) != domain.Network|domain.Disk {
-				shoot.target(ui.Column()).Style(s.Width(s.Fill)).Children(func() {
-					rateRow := func(kind domain.ResourceMask, label, left, right string, get func(*domain.SystemPoint) (*float64, *float64)) {
-						ui.Box().Style(stFlyoutRow, s.Columns(s.Tracks(s.Fixed(64), s.Fr(1), s.Fr(1)))).Label(locales.QuickMetric(label)).OnClick(func() {
-							jump(Destination{Page: PageSystem, Metric: kind})
-						}).Children(func() {
-							ui.Text(label).Style(stMuted)
-							for i, prefix := range []string{left, right} {
-								ui.Text(func() string {
-									var a, b *float64
-									if p := latestSystem(snap.Get()); p != nil {
-										a, b = get(p)
-									}
-									if i == 0 {
-										return prefix + " " + fmtRateBPS(a)
-									}
-									return prefix + " " + fmtRateBPS(b)
-								}).Style(stNum, s.FontSize(12), s.TextAlign(s.End))
-							}
-						})
-					}
-					for _, kind := range cfg.order() {
-						if off&kind != 0 {
-							continue
-						}
-						switch kind {
-						case domain.Network:
-							rateRow(kind, locales.Network(), "↓", "↑", func(p *domain.SystemPoint) (*float64, *float64) { return p.RxBPS, p.TxBPS })
-						case domain.Disk:
-							rateRow(kind, locales.Disk(), locales.ReadShort(), locales.WriteShort(), func(p *domain.SystemPoint) (*float64, *float64) { return p.ReadBPS, p.WriteBPS })
-						}
-					}
-				})
-			}
-			if off&domain.Power == 0 {
-				ui.Show(func() bool {
-					p := latestSystem(snap.Get())
-					return p != nil && p.BatteryPct != nil
-				}, func() {
-					shoot.target(ui.Row()).Style(stFlyoutRow, s.Gap(10)).Label(locales.QuickMetric(locales.Battery())).OnClick(func() { jump(Destination{Page: PageSystem, Metric: domain.Power}) }).Children(func() {
-						ui.Text(locales.Battery()).Style(stMuted)
-						ui.Spacer()
-						ui.Text(func() string {
-							detail, _ := formatBatteryDetail(latestSystem(snap.Get()))
-							return detail
-						}).Style(stMuted, s.FontSize(11), s.SingleLine(true))
-						ui.Text(func() string { return formatBatteryPrimary(latestSystem(snap.Get())) }).Style(stNum)
-					})
-				})
-			}
-			if metrics := cfg.trayMetrics(off); len(metrics) > 0 {
-				flyoutApps(shoot, snap, metrics, cfg, jump)
-			}
-			if off&domain.ActivityMonitor == 0 {
-				ui.Dynamic(func() {
-					cur := snap.Get()
-					if cur == nil || cur.History == nil {
-						return
-					}
-					h := cur.History
-					shoot.target(ui.Row()).Style(stFlyoutRow, s.Gap(8)).Label(locales.QuickApps()).OnClick(func() { jump(Destination{Page: PageApps}) }).Children(func() {
-						ui.Text(locales.ActiveRange(formatRangeLabel(cur.Selected, cur.CustomFromMS, cur.CustomToMS))).Style(stMuted, s.SingleLine(true))
-						ui.Spacer()
-						ui.Text(fmtDurationMS(h.ActiveMS + h.UnfilteredMS)).Style(stNum)
-					})
-				})
-			}
-			if off&domain.AIMonitor == 0 {
-				frame, hover := hoverFrame(snap.Get)
-				ui.Dynamic(func() {
-					cur := frame.Get()
-					if cur == nil || cur.History == nil {
-						return
-					}
-					h := cur.History
-					if len(h.LiveQuotas) > 0 {
-						ui.Column().Style(
-							s.Width(s.Fill),
-							s.Padding(6, 6),
-							s.Radius(8),
-							s.Gap(8),
-							s.Cursor(s.CursorPointer),
-							s.Hover(s.Background(colHover)),
-						).OnHover(hover).Label(locales.QuickAI()).OnClick(func() {
-							jump(Destination{Page: PageAI})
-						}).Children(func() {
-							shoot.compactQuotas(h.LiveQuotas, cur.AsOfMS)
-						})
-						return
-					}
-					if len(h.AI) == 0 {
-						return
-					}
-					summary := summarizeAI(h, "all").volume()
-					shoot.target(ui.Row()).Style(
-						s.Width(s.Fill),
-						s.Padding(5, 6),
-						s.Radius(8),
-						s.Align(s.Baseline),
-						s.Gap(8),
-						s.Cursor(s.CursorPointer),
-						s.Hover(s.Background(colHover)),
-					).Label(locales.QuickAI()).OnClick(func() {
-						jump(Destination{Page: PageAI})
-					}).Children(func() {
-						ui.Text("AI").Style(stMuted)
-						ui.Spacer()
-						ui.Text(summary).Style(stNumMuted)
-					})
-				})
-
-			}
-			// Clean borderless actions row.
-			actions := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(2, 0, 0, 0), s.Gap(4))
-			if shoot != nil {
-				shoot.page.actions = actions
-			}
-			actions.Children(func() {
-				ui.Text(locales.OpenShihen()).Style(
-					s.FontSize(12),
-					s.FontWeight(s.Medium),
-					s.TextColor(colInk),
-					s.Padding(5, 8),
-					s.Radius(7),
-					s.Cursor(s.CursorPointer),
-					s.Hover(s.Background(colHover)),
-				).OnClick(func() {
-					if onOpenMain != nil {
-						onOpenMain()
-					}
-				})
-				ui.Spacer()
-				screenshotButton(shoot)
-				toolbarIconButton(icoSettings).Label(locales.QuickSettings()).Tooltip(locales.Settings()).OnClick(func() {
-					jump(Destination{Page: PageSettings})
-				})
-				ui.Text(locales.Quit()).Style(
-					s.FontSize(12),
-					s.FontWeight(s.Medium),
-					s.TextColor(colMuted),
-					s.Padding(5, 8),
-					s.Radius(7),
-					s.Cursor(s.CursorPointer),
-					s.Hover(s.Background(colHover), s.TextColor(colRose)),
-				).OnClick(func() {
-					if onQuit != nil {
-						onQuit()
-					}
-				})
+			ui.Spacer()
+			screenshotButton(shoot)
+			toolbarIconButton(icoSettings).Label(locales.QuickSettings()).Tooltip(locales.Settings()).OnClick(func() {
+				jump(Destination{Page: PageSettings})
+			})
+			ui.Text(locales.Quit()).Style(
+				s.FontSize(12),
+				s.FontWeight(s.Medium),
+				s.TextColor(colMuted),
+				s.Padding(5, 8),
+				s.Radius(7),
+				s.Cursor(s.CursorPointer),
+				s.Hover(s.Background(colHover), s.TextColor(colRose)),
+			).OnClick(func() {
+				if onQuit != nil {
+					onQuit()
+				}
 			})
 		})
+	})
+}
+
+func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, shoot *screenshots, jump func(Destination)) {
+	cfg = cfg.normalized()
+	if n := bits.OnesCount16(uint16((domain.CPU | domain.Memory | domain.GPU) &^ off)); n > 0 {
+		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(n, s.Fr(1))), s.Gap(6)).Children(func() {
+			metric := func(kind domain.ResourceMask, label string, color s.Color, get func(*domain.SystemPoint) *float64) {
+				shoot.target(ui.Column()).Style(s.Padding(5, 6), s.Gap(3), s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover))).Label(locales.QuickMetric(label)).OnClick(func() { jump(Destination{Page: PageSystem, Metric: kind}) }).Children(func() {
+					ui.Text(label).Style(stMicroLabel)
+					ui.Text(func() string { return fmtPct(get(latestSystem(snap.Get()))) }).Style(stNum, s.FontSize(20), s.FontWeight(s.Semibold))
+					ui.Text(func() string {
+						return trayDetail(latestSystem(snap.Get()), kind)
+					}).Style(stNumMuted, s.FontSize(11), s.SingleLine(true))
+					livePlot{height: s.Height(24), fixedMax: 100}.draw(snap, locales.TrendLabel(label), liveSeries{color, get})
+				})
+			}
+			for _, kind := range cfg.order() {
+				if off&kind != 0 {
+					continue
+				}
+				switch kind {
+				case domain.CPU:
+					metric(kind, "CPU", colAccent, ptCPU)
+				case domain.Memory:
+					metric(kind, locales.Memory(), colTeal, ptMemPct)
+				case domain.GPU:
+					metric(kind, "GPU", colCyan, ptGPU)
+				}
+			}
+		})
+	}
+	if off&(domain.Network|domain.Disk) != domain.Network|domain.Disk {
+		shoot.target(ui.Column()).Style(s.Width(s.Fill)).Children(func() {
+			rateRow := func(kind domain.ResourceMask, label, left, right string, get func(*domain.SystemPoint) (*float64, *float64)) {
+				ui.Box().Style(stFlyoutRow, s.Columns(s.Tracks(s.Fixed(64), s.Fr(1), s.Fr(1)))).Label(locales.QuickMetric(label)).OnClick(func() {
+					jump(Destination{Page: PageSystem, Metric: kind})
+				}).Children(func() {
+					ui.Text(label).Style(stMuted)
+					for i, prefix := range []string{left, right} {
+						ui.Text(func() string {
+							var a, b *float64
+							if p := latestSystem(snap.Get()); p != nil {
+								a, b = get(p)
+							}
+							if i == 0 {
+								return prefix + " " + fmtRateBPS(a)
+							}
+							return prefix + " " + fmtRateBPS(b)
+						}).Style(stNum, s.FontSize(12), s.TextAlign(s.End))
+					}
+				})
+			}
+			for _, kind := range cfg.order() {
+				if off&kind != 0 {
+					continue
+				}
+				switch kind {
+				case domain.Network:
+					rateRow(kind, locales.Network(), "↓", "↑", func(p *domain.SystemPoint) (*float64, *float64) { return p.RxBPS, p.TxBPS })
+				case domain.Disk:
+					rateRow(kind, locales.Disk(), locales.ReadShort(), locales.WriteShort(), func(p *domain.SystemPoint) (*float64, *float64) { return p.ReadBPS, p.WriteBPS })
+				}
+			}
+		})
+	}
+	if off&domain.Power == 0 {
+		ui.Show(func() bool {
+			p := latestSystem(snap.Get())
+			return p != nil && p.BatteryPct != nil
+		}, func() {
+			shoot.target(ui.Row()).Style(stFlyoutRow, s.Gap(10)).Label(locales.QuickMetric(locales.Battery())).OnClick(func() { jump(Destination{Page: PageSystem, Metric: domain.Power}) }).Children(func() {
+				ui.Text(locales.Battery()).Style(stMuted)
+				ui.Spacer()
+				ui.Text(func() string {
+					detail, _ := formatBatteryDetail(latestSystem(snap.Get()))
+					return detail
+				}).Style(stMuted, s.FontSize(11), s.SingleLine(true))
+				ui.Text(func() string { return formatBatteryPrimary(latestSystem(snap.Get())) }).Style(stNum)
+			})
+		})
+	}
+	if metrics := cfg.trayMetrics(off); len(metrics) > 0 {
+		flyoutApps(shoot, snap, metrics, cfg, jump)
+	}
+	if off&domain.ActivityMonitor == 0 {
+		ui.Dynamic(func() {
+			cur := snap.Get()
+			if cur == nil || cur.History == nil {
+				return
+			}
+			h := cur.History
+			shoot.target(ui.Row()).Style(stFlyoutRow, s.Gap(8)).Label(locales.QuickApps()).OnClick(func() { jump(Destination{Page: PageApps}) }).Children(func() {
+				ui.Text(locales.ActiveRange(formatRangeLabel(cur.Selected, cur.CustomFromMS, cur.CustomToMS))).Style(stMuted, s.SingleLine(true))
+				ui.Spacer()
+				ui.Text(fmtDurationMS(h.ActiveMS + h.UnfilteredMS)).Style(stNum)
+			})
+		})
+	}
+	if off&domain.AIMonitor == 0 {
+		frame, hover := hoverFrame(snap.Get)
+		ui.Dynamic(func() {
+			cur := frame.Get()
+			if cur == nil || cur.History == nil {
+				return
+			}
+			h := cur.History
+			if len(h.LiveQuotas) > 0 {
+				ui.Column().Style(
+					s.Width(s.Fill),
+					s.Padding(6, 6),
+					s.Radius(8),
+					s.Gap(8),
+					s.Cursor(s.CursorPointer),
+					s.Hover(s.Background(colHover)),
+				).OnHover(hover).Label(locales.QuickAI()).OnClick(func() {
+					jump(Destination{Page: PageAI})
+				}).Children(func() {
+					shoot.compactQuotas(h.LiveQuotas, cur.AsOfMS)
+				})
+				return
+			}
+			if len(h.AI) == 0 {
+				return
+			}
+			summary := summarizeAI(h, "all").volume()
+			shoot.target(ui.Row()).Style(
+				s.Width(s.Fill),
+				s.Padding(5, 6),
+				s.Radius(8),
+				s.Align(s.Baseline),
+				s.Gap(8),
+				s.Cursor(s.CursorPointer),
+				s.Hover(s.Background(colHover)),
+			).Label(locales.QuickAI()).OnClick(func() {
+				jump(Destination{Page: PageAI})
+			}).Children(func() {
+				ui.Text("AI").Style(stMuted)
+				ui.Spacer()
+				ui.Text(summary).Style(stNumMuted)
+			})
+		})
+
 	}
 }
 

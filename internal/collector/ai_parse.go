@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,6 +21,7 @@ type checkpoint struct {
 	Epoch                      int
 	UsageVersion               int    `json:",omitempty"`
 	Native                     bool   `json:",omitempty"`
+	ZstdComplete               bool   `json:",omitempty"`
 	ReplayUntil                int64  `json:",omitempty"`
 	InheritedUntil             string `json:",omitempty"`
 }
@@ -54,8 +56,13 @@ func (t tokens) valid() bool {
 }
 
 func (c *checkpoint) usage(agent, provider, model, id string, at time.Time, t tokens) domain.Usage {
+	if agent == "claude" {
+		model = claudeModel(model)
+	} else {
+		model = modelName(model)
+	}
 	return domain.Usage{
-		AIGroup: domain.AIGroup{Source: "ai:" + agent, Provider: provider, Account: "local", Agent: agent, Model: modelName(model)},
+		AIGroup: domain.AIGroup{Source: "ai:" + agent, Provider: provider, Account: "local", Agent: agent, Model: model},
 		EventID: id, AtMS: at.UnixMilli(), SessionHash: new(c.Session),
 		InputTokens: new(t.Input), CachedTokens: new(t.Cached), OutputTokens: new(t.Output),
 	}
@@ -99,6 +106,12 @@ func (r limits) quotas(at time.Time) []domain.Quota {
 // Only typed accounting fields are projected. Unknown subtrees (including
 // message content and tool arguments) are skipped by the JSON decoder.
 func (c *checkpoint) codex(line []byte, from time.Time, pos int64, page *domain.AIPage) *domain.Usage {
+	// Most of a rollout consists of tool output and messages. Skip decoding
+	// those large lines unless they can contain an accounting or context record.
+	if !bytes.Contains(line, []byte(`"token_count"`)) && !bytes.Contains(line, []byte(`"token_usage_record"`)) &&
+		!bytes.Contains(line, []byte(`"session_meta"`)) && !bytes.Contains(line, []byte(`"turn_context"`)) {
+		return nil
+	}
 	var e struct {
 		Type      string
 		Timestamp time.Time

@@ -31,7 +31,7 @@ func TestOhMyPiForkAndSubagent(t *testing.T) {
 	var total int64
 	for _, p := range pages {
 		u := p.Usage[0]
-		if u.Agent != "omp" || u.Model == "gpt" && *u.EstimatedUSDMicros != 500000 {
+		if u.Agent != "omp" || u.Model == "gpt" && *u.InputTokens != 12 {
 			t.Fatal(u)
 		}
 		total += *u.InputTokens + *u.OutputTokens

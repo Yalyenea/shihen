@@ -180,7 +180,6 @@ var (
 	stChevron       = s.Of(s.Width(12), s.Height(12), s.NoShrink(true), s.AlignSelf(s.Center))
 
 	icoSidebar  = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M5.75 2.75v10.5"/></svg>`))
-	icoOverview = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/></svg>`))
 	icoApps     = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.8"/><path d="M2 6h12"/></svg>`))
 	icoKeys     = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="3.5" width="13" height="9" rx="1.8"/><path d="M4.2 6.5h1M7.5 6.5h1M10.8 6.5h1.2M4.5 9.5h7"/></svg>`))
 	icoSystem   = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8.5h3l1.7-4.5 2.6 8 1.7-3.5h4"/></svg>`))
@@ -572,8 +571,20 @@ func friendlyQuotaTitle(q domain.Quota) string {
 	name, window := quotaLabels(q)
 	if q.Source == "ai:agy" {
 		name = friendlyAgent("", q.Source) + " · " + name
+	} else if q.Source == "ai:codex" {
+		if pool, _, ok := strings.Cut(q.Scope, ":"); ok && pool != "codex" && pool != "default" {
+			name += " · " + strings.TrimPrefix(pool, "codex_")
+		}
 	}
 	return name + " · " + window
+}
+
+func weeklyQuota(scope string) bool {
+	switch scope {
+	case "weekly", "weekly_all", "7d", "gemini-weekly", "3p-weekly", "10080m":
+		return true
+	}
+	return strings.HasSuffix(scope, ":10080m")
 }
 
 func quotaLabels(q domain.Quota) (string, string) {
@@ -584,23 +595,18 @@ func quotaLabels(q domain.Quota) (string, string) {
 	scope := q.Scope
 	if q.Source == "ai:agy" {
 		switch scope {
-		case "gemini-weekly":
-			return "Gemini", locales.QuotaWeek()
-		case "gemini-5h":
-			return "Gemini", locales.QuotaShort()
-		case "3p-weekly":
-			return "Claude & GPT", locales.QuotaWeek()
-		case "3p-5h":
-			return "Claude & GPT", locales.QuotaShort()
+		case "gemini-weekly", "gemini-5h":
+			name = "Gemini"
+		case "3p-weekly", "3p-5h":
+			name = "Claude & GPT"
 		}
 	}
-	if scope == "Credits" {
-		scope = locales.CreditsLabel()
-	}
 	switch {
-	case scope == "session" && q.Source == "ai:claude":
+	case scope == "Credits":
+		scope = locales.CreditsLabel()
+	case scope == "session" && q.Source == "ai:claude", scope == "gemini-5h", scope == "3p-5h":
 		scope = locales.QuotaShort()
-	case scope == "weekly" || scope == "weekly_all":
+	case weeklyQuota(scope):
 		scope = locales.QuotaWeek()
 	case strings.HasSuffix(scope, "m"):
 		raw := scope
@@ -610,8 +616,6 @@ func quotaLabels(q domain.Quota) (string, string) {
 		var mins int
 		if _, err := fmt.Sscanf(raw, "%dm", &mins); err == nil && mins > 0 {
 			switch {
-			case mins == 10080:
-				scope = locales.QuotaWeek()
 			case mins%1440 == 0:
 				scope = fmt.Sprintf(locales.DayLimit(), mins/1440)
 			case mins%60 == 0:

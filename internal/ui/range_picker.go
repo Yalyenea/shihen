@@ -65,6 +65,7 @@ func rangePresets() []rangePreset {
 		{Range: domain.Days14, Label: locales.WeeksTwo()},
 		{Range: domain.Days30, Label: locales.DaysThirty()},
 		{Range: domain.Days90, Label: locales.DaysNinety()},
+		{Range: domain.AllTime, Label: locales.AllTime()},
 	}
 }
 
@@ -198,10 +199,17 @@ func rangePicker(st *rangeState) {
 			s.Radius(7),
 			s.Align(s.Center),
 			s.Justify(s.Center),
-			s.TextColor(colMuted),
-			s.Cursor(s.CursorPointer),
-			s.Hover(s.Background(colHover), s.TextColor(colInk)),
-		).Label(locales.PreviousPeriod()).Tooltip(locales.PreviousPeriod()).OnClick(func() {
+			s.Dynamic(func() s.Attr {
+				if st.selectedRange.Get() != domain.AllTime {
+					return s.Of(
+						s.TextColor(colMuted),
+						s.Cursor(s.CursorPointer),
+						s.Hover(s.Background(colHover), s.TextColor(colInk)),
+					)
+				}
+				return s.TextColor(colBarIdle)
+			}),
+		).Disabled(func() bool { return st.selectedRange.Get() == domain.AllTime }).Label(locales.PreviousPeriod()).Tooltip(locales.PreviousPeriod()).OnClick(func() {
 			open.Set(false)
 			stepRange(st, -1)
 		}).Children(func() {

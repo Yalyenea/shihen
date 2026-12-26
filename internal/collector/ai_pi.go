@@ -2,7 +2,6 @@ package collector
 
 import (
 	"encoding/json"
-	"math"
 	"path/filepath"
 	"strings"
 	"time"
@@ -23,7 +22,6 @@ func piAgentDir(home, dir string) string {
 type piUsage struct {
 	Input, Output, CacheRead, CacheWrite int64
 	Reasoning                            *int64
-	Cost                                 struct{ Total json.RawMessage }
 }
 
 // Pi stores model replies and tool usage in message.usage, but records
@@ -111,11 +109,6 @@ func (c *checkpoint) pi(agent string, line []byte, from time.Time) *domain.Usage
 	}
 	if v.CacheWrite > 0 {
 		u.CacheWriteTokens = new(v.CacheWrite)
-	}
-	// Missing or invalid cost metadata must not discard valid token counts.
-	var cost *float64
-	if len(v.Cost.Total) != 0 && json.Unmarshal(v.Cost.Total, &cost) == nil && cost != nil && *cost >= 0 && *cost < math.MaxInt64/1e6 {
-		u.EstimatedUSDMicros = new(int64(math.Round(*cost * 1e6)))
 	}
 	return &u
 }

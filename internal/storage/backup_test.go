@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -195,7 +196,7 @@ func TestUpgradeSnapshotAndFailedProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := openTest(t, path)
-	snapshots, err := filepath.Glob(filepath.Join(s.BackupDir(), "shihen-before-v13-*.db"))
+	snapshots, err := filepath.Glob(filepath.Join(s.BackupDir(), fmt.Sprintf("shihen-before-v%d-*.db", len(migrations))))
 	if err != nil || len(snapshots) != 1 {
 		t.Fatal(err, snapshots)
 	}

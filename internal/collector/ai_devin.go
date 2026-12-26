@@ -64,7 +64,7 @@ func newDevin() source {
 		reader := newDevinReader(resume)
 		h := health{}
 		return poll(ctx, 10*time.Second, func() error {
-			st, err := reader.scan(ctx, cli, config, startDay(time.Now()).AddDate(0, 0, -89), emit)
+			st, err := reader.scan(ctx, cli, config, usageStart, emit)
 			if err != nil {
 				return err
 			}

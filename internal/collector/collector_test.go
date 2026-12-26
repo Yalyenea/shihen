@@ -144,7 +144,7 @@ func writeLog(t *testing.T, name, body string) {
 func scanPages(t *testing.T, s *scanner, from time.Time) []domain.AIPage {
 	t.Helper()
 	var pages []domain.AIPage
-	for _, name := range s.discover(from) {
+	for _, name := range s.discover() {
 		err := s.scan(t.Context(), name, from, func(e domain.Event) error {
 			pages = append(pages, *e.AI)
 			b, err := json.Marshal(e)
@@ -294,7 +294,7 @@ func TestIgnoreRedirectedLogs(t *testing.T) {
 	writeLog(t, filepath.Join(dir, "other.jsonl"), "{}\n")
 	testSymlink(t, "other.jsonl", filepath.Join(dir, "rollout-link.jsonl"))
 	testSymlink(t, dir, filepath.Join(s.home, "archived_sessions"))
-	if len(s.discover(startDay(now).AddDate(0, 0, -34))) != 0 {
+	if len(s.discover()) != 0 {
 		t.Fatal("followed redirect")
 	}
 }
@@ -325,13 +325,13 @@ func TestClaudeSubagentDiscovery(t *testing.T) {
 		}
 		testSymlink(t, filepath.Dir(outside), filepath.Join(proj, "sess-c", "subagents"))
 		testSymlink(t, outside, filepath.Join(proj, "sess-a", "subagents", "linked.jsonl"))
-		if len(newScanner("claude", home, nil).discover(from)) != 3 {
+		if len(newScanner("claude", home, nil).discover()) != 3 {
 			t.Fatal("followed redirect")
 		}
 	})
 
 	s := newScanner("claude", home, nil)
-	got := s.discover(from)
+	got := s.discover()
 	if len(got) != 3 {
 		t.Fatalf("discovered %d files (%v), want 3", len(got), got)
 	}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/egoist/mygo"
 )
@@ -39,4 +40,19 @@ func migrateLoginItem() error {
 		}
 	}
 	return os.Remove(path)
+}
+
+// Lock notifications only cover transitions after launch. An app started
+// behind the lock screen must not begin polling until the first unlock.
+func lockedAtLaunch() bool {
+	var copySession func() objc.ID
+	purego.RegisterLibFunc(&copySession, purego.RTLD_DEFAULT, "CGSessionCopyCurrentDictionary")
+	session := copySession()
+	if session == 0 {
+		return false
+	}
+	defer session.Send(objc.RegisterName("release"))
+	key := objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), "CGSSessionScreenIsLocked")
+	value := session.Send(objc.RegisterName("objectForKey:"), key)
+	return value != 0 && objc.Send[bool](value, objc.RegisterName("boolValue"))
 }

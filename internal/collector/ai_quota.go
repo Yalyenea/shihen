@@ -24,12 +24,11 @@ type quotaReply struct {
 // A quota request must not block incremental file scans. Both kinds of event
 // are delivered on the collector's goroutine, with the same cancellation and
 // per-agent settings.
-func (s *scanner) pollUsage(ctx context.Context, interval time.Duration, emit func(domain.Event) error, scan func() error) error {
+func (s *scanner) pollUsage(ctx context.Context, home string, interval time.Duration, emit func(domain.Event) error, scan func() error) error {
 	cli := quotaCLI[s.agent]
 	if cli == "" {
 		return poll(ctx, interval, scan)
 	}
-	home := filepath.Dir(s.home)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	replies := make(chan quotaReply, 1)

@@ -16,46 +16,35 @@ import (
 	"shihen/internal/domain"
 )
 
-func TestEstimatedUsage(t *testing.T) {
+func TestLocalUsageExportsOnlyUsage(t *testing.T) {
 	ctx := t.Context()
 	s := openTest(t, ":memory:")
-	usage := func(model, id string, micros *int64) domain.Usage {
-		return domain.Usage{AIGroup: domain.AIGroup{Source: "ai:pi", Agent: "pi", Model: model},
-			EventID: id, AtMS: 1, InputTokens: new(int64(100)), EstimatedUSDMicros: micros}
-	}
-	b := domain.Batch{AI: domain.AIPage{Usage: []domain.Usage{
-		usage("free", "a", new(int64(0))), usage("unknown", "b", nil),
-		usage("metered", "c", new(int64(650))), usage("metered", "d", new(int64(520))),
-	}}}
+	b := domain.Batch{AI: domain.AIPage{Usage: []domain.Usage{{
+		AIGroup: domain.AIGroup{Source: "ai:pi", Agent: "pi", Model: "m"}, EventID: "evt", AtMS: 1, InputTokens: new(int64(100)),
+	}}}}
 	for range 2 {
 		if err := s.Write(ctx, b); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if _, err := s.db.Execute(ctx, "UPDATE ai_usage SET estimated_usd_micros=1170"); err != nil {
+		t.Fatal(err)
+	}
 	h, err := s.Read(ctx, domain.Window{Location: time.UTC, ToMS: 60000})
-	if err != nil || len(h.AI) != 3 {
+	if err != nil || len(h.AI) != 1 || *h.AI[0].InputTokens != 100 {
 		t.Fatal(err, h.AI)
+	}
+	data, err := json.Marshal(h.AI)
+	if err != nil || bytes.Contains(data, []byte("EstimatedUSD")) {
+		t.Fatal(err, string(data))
 	}
 	var buf bytes.Buffer
 	if err := writeCSV(csv.NewWriter(&buf), &h); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := csv.NewReader(&buf).ReadAll()
-	if err != nil {
-		t.Fatal(err)
-	}
-	col := slices.Index(rows[0], "estimated_usd_micros")
-	if col < 0 {
-		t.Fatal(rows[0])
-	}
-	got := map[string]string{}
-	for _, row := range rows[1:] {
-		if row[0] == "ai" {
-			got[row[3]] = row[col]
-		}
-	}
-	if len(got) != 3 || got["free"] != "0" || got["unknown"] != "" || got["metered"] != "1170" {
-		t.Fatal(got)
+	if err != nil || slices.Contains(rows[0], "estimated_usd_micros") || !slices.Contains(rows[0], "daily_tokens") {
+		t.Fatal(err, rows)
 	}
 }
 

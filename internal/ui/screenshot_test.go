@@ -224,8 +224,9 @@ func TestScreenshotClearOfWindowControls(t *testing.T) {
 	defer tt.Close()
 	tt.SetLocale("en")
 	waitForText(t, tt, "Screenshots…")
-	for _, width := range []float32{960, 560} {
+	for _, width := range []float32{960, 918, 744, 560} {
 		tt.Resize(width, 680)
+		tt.SetDark(width < 800)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Right: 138, Bottom: 52})
 		tt.Frame()
 		end := float32(0)
@@ -233,6 +234,12 @@ func TestScreenshotClearOfWindowControls(t *testing.T) {
 			r, ok := tt.Find(label)
 			if !ok || r.X < end || r.X+r.W > width-138 || r.W < 10 || r.Y+r.H > 52 {
 				t.Fatalf("width %v: %q %+v after %v, found=%v", width, label, r, end, ok)
+			}
+			if label == "Overview" {
+				name, found := tt.Find("Shihen")
+				if !found || !r.Contains(name.Center()) || name.X-r.X < 18 {
+					t.Fatalf("brand %v outside overview tab %v", name, r)
+				}
 			}
 			end = r.X + r.W
 		}

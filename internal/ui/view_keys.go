@@ -68,73 +68,17 @@ var (
 	colHeat2 = colAccent.Alpha(.36)
 	colHeat3 = colAmber.Alpha(.46)
 	colHeat4 = colRose.Alpha(.64)
-
-	colAmberBtnBg    = colAmber.Alpha(.16)
-	colAmberBtnHover = colAmber.Alpha(.25)
 )
 
 func viewKeys(st *appState) {
 	ui.Column().Style(pageLayout()).Children(func() {
 		st.pageToolbar(ui.Column().Style(s.Width(s.Fill), s.Gap(12))).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-				ui.Switch(st.keyboard, locales.MonitorKeys()).Style(stMuted).Tooltip(locales.TrackingKeys()).OnChange(func() {
+				ui.Switch(st.keyboard, locales.MonitorKeys()).Style(stMuted).OnChange(func() {
 					st.toggleKeyboard(st.keyboard.Peek())
 				})
 				ui.Spacer()
 				rangePicker(st.rangeState)
-			})
-			ui.Dynamic(func() {
-				snap := st.historyFrame.Get()
-				if snap == nil {
-					return
-				}
-				for _, cs := range snap.Status {
-					if cs.Source != "key_stats" {
-						continue
-					}
-					if cs.State != domain.NeedsPermission && cs.State != domain.Unsupported && cs.State != domain.Error {
-						return
-					}
-					msg := keyboardPermissionAction(cs.Permission)
-					if msg == "" {
-						msg = strings.TrimSpace(cs.Detail)
-					}
-					if msg == "" {
-						switch cs.State {
-						case domain.NeedsPermission:
-							msg = locales.InputAccessHint()
-						case domain.Unsupported:
-							msg = locales.KeyboardUnsupported()
-						default:
-							msg = locales.KeyboardError()
-						}
-					}
-					ui.Row().Style(
-						s.Width(s.Fill),
-						s.Padding(4, 0),
-						s.Align(s.Center),
-						s.Gap(14),
-					).Children(func() {
-						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(3.5), s.Background(colAmber), s.NoShrink(true))
-						ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-							ui.Text(msg).Style(stBody, s.LineHeight(1.45))
-						})
-						if cs.State == domain.NeedsPermission && cs.Permission == domain.InputMonitoring {
-							ui.Text(locales.OpenSettings()).Style(
-								stRangeTab,
-								s.TextColor(colAmber),
-								s.FontWeight(s.Semibold),
-								s.Background(colAmberBtnBg),
-								s.Hover(s.Background(colAmberBtnHover)),
-								s.NoShrink(true),
-								s.NoWrap(true),
-							).Label(locales.OpenSettings()).OnClick(func() {
-								st.openPermission(PermInputMonitoring)
-							})
-						}
-					})
-					return
-				}
 			})
 		})
 

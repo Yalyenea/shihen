@@ -39,10 +39,10 @@ func TestPiUsageOperationsAndReplay(t *testing.T) {
 		t.Fatal(pages)
 	}
 	rows := pages[0].Usage
-	if rows[0].EventID != old.hash("response", "openai", "reply") || *rows[0].EstimatedUSDMicros != 13 || *rows[0].Requests != 1 || *rows[0].OutputTokens != 2 {
+	if rows[0].EventID != old.hash("response", "openai", "reply") || *rows[0].Requests != 1 || *rows[0].OutputTokens != 2 {
 		t.Fatal("replayed assistant", rows[0])
 	}
-	if *rows[1].InputTokens != 6 || *rows[1].EstimatedUSDMicros != 0 || *rows[2].InputTokens != 5 || rows[2].EstimatedUSDMicros != nil || rows[3].EstimatedUSDMicros != nil {
+	if *rows[1].InputTokens != 6 || *rows[2].InputTokens != 5 {
 		t.Fatal("summary usage", rows)
 	}
 	for _, u := range rows[1:4] {
@@ -50,7 +50,7 @@ func TestPiUsageOperationsAndReplay(t *testing.T) {
 			t.Fatal("misattributed operation", u)
 		}
 	}
-	if u := rows[4]; u.Provider != "deepseek" || u.Model != "m" || *u.InputTokens != 12 || *u.EstimatedUSDMicros != 125000 {
+	if u := rows[4]; u.Provider != "deepseek" || u.Model != "m" || *u.InputTokens != 12 {
 		t.Fatal("standalone usage", u)
 	}
 	if got := scanPages(t, newScanner("pi", home, pages[0].Cursors), from); len(got) != 0 {

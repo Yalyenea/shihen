@@ -69,7 +69,7 @@ func (e *Engine) notify() {
 }
 
 func (e *Engine) Select(r domain.Range) {
-	if r <= 0 && r != domain.Last24Hours {
+	if r <= 0 && r != domain.Last24Hours && r != domain.AllTime {
 		r = domain.Today
 	}
 	e.mu.Lock()
@@ -844,6 +844,7 @@ func (r *runner) commit() error {
 	if r.cutoff > 0 {
 		// The retention period may have shortened while this batch was queued.
 		r.batch.Anomalies = slices.DeleteFunc(r.batch.Anomalies, func(e domain.LoadEvent) bool { return e.PeakMS < r.cutoff })
+		r.batch.AI.Daily = slices.DeleteFunc(r.batch.AI.Daily, func(d domain.AIDaily) bool { return d.StartMS < r.cutoff })
 		r.batch.AI.Usage = slices.DeleteFunc(r.batch.AI.Usage, func(u domain.Usage) bool { return u.AtMS < r.cutoff })
 		r.batch.AI.Quotas = slices.DeleteFunc(r.batch.AI.Quotas, func(q domain.Quota) bool { return q.AtMS < r.cutoff })
 	}
@@ -855,7 +856,7 @@ func (r *runner) commit() error {
 		r.nextAIRollup = now.Add(aiImportDelay)
 	}
 	b := &r.batch
-	if len(b.Sessions)+len(b.Keys)+len(b.AI.Usage)+len(b.AI.ReplacedCodexIDs) > 0 {
+	if len(b.Sessions)+len(b.Keys)+len(b.AI.Daily)+len(b.AI.Usage)+len(b.AI.ReplacedCodexIDs) > 0 {
 		r.activityDirty = true
 	}
 	r.batch = domain.Batch{}

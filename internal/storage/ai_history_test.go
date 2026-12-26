@@ -79,7 +79,7 @@ func TestUsageRollupBoundariesAndReplay(t *testing.T) {
 	ctx := t.Context()
 	s := openTest(t, ":memory:")
 	const half = int64(1800000)
-	u := domain.Usage{AIGroup: domain.AIGroup{Source: "ai:codex", Agent: "codex", Model: "m"}, SessionHash: new("abc"), InputTokens: new(int64(12)), OutputTokens: new(int64(5)), Requests: new(int64(1)), CachedTokens: new(int64(4)), ReasoningTokens: new(int64(3)), CacheWriteTokens: new(int64(1)), EstimatedUSDMicros: new(int64(777))}
+	u := domain.Usage{AIGroup: domain.AIGroup{Source: "ai:codex", Agent: "codex", Model: "m"}, SessionHash: new("abc"), InputTokens: new(int64(12)), OutputTokens: new(int64(5)), Requests: new(int64(1)), CachedTokens: new(int64(4)), ReasoningTokens: new(int64(3)), CacheWriteTokens: new(int64(1))}
 	var events []domain.Usage
 	for i, at := range []int64{1, half - 1, half, 2*half - 1, 2 * half, 2*half + 5} {
 		u.AtMS, u.EventID = at, string(rune('a'+i))

@@ -69,7 +69,7 @@ func TestClineDocuments(t *testing.T) {
 		if u.Agent != "cline" || u.AtMS != now || *u.InputTokens != 10 || *u.OutputTokens != 5 || *u.CachedTokens != 3 || *u.CacheWriteTokens != 1 {
 			t.Fatal(u)
 		}
-		if i == 0 && (u.Provider != "gateway" || u.Model != "fast" || *u.EstimatedUSDMicros != 150000 || u.Requests != nil) {
+		if i == 0 && (u.Provider != "gateway" || u.Model != "fast" || u.Requests != nil) {
 			t.Fatal(u)
 		}
 		cursors = append(cursors, p.Cursors...)

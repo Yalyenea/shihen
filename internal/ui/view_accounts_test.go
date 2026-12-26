@@ -83,13 +83,10 @@ func TestAccountsEmptyState(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !tt.HasText("在设置中添加 API 账户") {
-		t.Fatal(tt.Texts())
-	}
-	if err := tt.Click("管理账户"); err != nil {
+	if err := tt.Click("添加账户"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("添加账户") {
+	if !tt.HasText("OpenRouter") {
 		t.Fatal(tt.Texts())
 	}
 }

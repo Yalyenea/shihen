@@ -434,7 +434,7 @@ func TestKeyboardWithoutPermission(t *testing.T) {
 	if err := tt.Click("键盘"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("键盘设备权限") || !tt.HasText("暂无键位敲击记录") || !tt.HasText("暂无快捷键记录") ||
+	if tt.HasText("键盘设备权限") || !tt.HasText("采集状态提醒") || !tt.HasText("暂无键位敲击记录") || !tt.HasText("暂无快捷键记录") ||
 		tt.HasText("采集中") || tt.HasText("打开系统设置") || tt.HasExactText("Tab") || tt.HasText("0.0%") {
 		t.Fatal(tt.Texts())
 	}
@@ -489,13 +489,12 @@ func TestSettingsAndHostActions(t *testing.T) {
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
 
-	// Overview shows top amber notice + top-right health dot when permission is missing.
-	waitForText(t, tt, "输入监控")
-	if !tt.HasText("前往设置") {
-		t.Fatalf("expected overview permission banner, got texts: %v", tt.Texts())
+	waitForText(t, tt, "采集状态提醒")
+	if tt.HasText("前往设置") || tt.HasText("输入监控") {
+		t.Fatal("unexpected overview notice", tt.Texts())
 	}
-	if err := tt.Click("总览:状态提醒"); err != nil {
-		t.Fatalf("click overview alert banner: %v", err)
+	if err := tt.Click("采集状态提醒"); err != nil {
+		t.Fatal(err)
 	}
 	if err := tt.Click("监控 · 键盘统计"); err != nil || len(requests) != 0 || gotPerm != "" || dash.keyboard {
 		t.Fatalf("disable keyboard: %v, %v, %q", err, requests, gotPerm)
@@ -959,7 +958,7 @@ func TestMonitorSwitches(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 	click("总览")
-	if tt.HasText("前往设置") || tt.HasText("Terminal") {
+	if tt.HasText("采集状态提醒") || tt.HasText("Terminal") {
 		t.Fatal("disabled monitors still visible", tt.Texts())
 	}
 	click("设置")

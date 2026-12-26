@@ -101,9 +101,10 @@ func (v copilotUsage) record(c checkpoint, key string, at time.Time) *domain.Usa
 }
 
 type copilotCursor struct {
-	Salt string
-	Log  bool
-	File string
+	FullHistory bool
+	Salt        string
+	Log         bool
+	File        string
 }
 
 func (l *localLedger) copilotOwner(key string) copilotCursor {
@@ -115,7 +116,7 @@ func (l *localLedger) copilotOwner(key string) copilotCursor {
 }
 
 func (l *localLedger) copilotCursor(key string, position int64, file string) domain.Cursor {
-	data, _ := json.Marshal(copilotCursor{l.salt, file != "", file})
+	data, _ := json.Marshal(copilotCursor{true, l.salt, file != "", file})
 	return domain.Cursor{Source: l.source, StreamHash: key, Generation: string(data), Position: position, UpdatedMS: time.Now().UnixMilli()}
 }
 
@@ -145,7 +146,7 @@ func (l *localLedger) copilotLog(ctx context.Context, path string, info os.FileI
 		return nil
 	}
 	var pos int64
-	if n := l.cursors[c.Session].Position; saved.File == file && n >= 0 && n <= info.Size() {
+	if n := l.cursors[c.Session].Position; saved.FullHistory && saved.File == file && n >= 0 && n <= info.Size() {
 		pos = n
 	}
 	lines := bufio.NewReaderSize(io.NewSectionReader(f, pos, info.Size()-pos), 64<<10)
@@ -207,7 +208,10 @@ func (l *localLedger) copilotDB(ctx context.Context, db *sqlite.DB) error {
 	}
 	c := checkpoint{Salt: l.salt}
 	key := c.hash("session-store")
-	pos := l.cursors[key].Position
+	var pos int64
+	if l.copilotOwner(key).FullHistory {
+		pos = l.cursors[key].Position
+	}
 	for {
 		rows, err := db.Query(ctx, `SELECT id,session_id,`+model+`,
  input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,

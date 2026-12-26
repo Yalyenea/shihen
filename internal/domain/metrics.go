@@ -206,16 +206,15 @@ type AIGroup struct {
 // Usage is an idempotent AI usage record keyed by (Source, EventID).
 type Usage struct {
 	AIGroup
-	EventID            string
-	AtMS               int64
-	SessionHash        *string
-	InputTokens        *int64
-	OutputTokens       *int64
-	CachedTokens       *int64
-	CacheWriteTokens   *int64
-	ReasoningTokens    *int64 // Included in OutputTokens when reported.
-	Requests           *int64
-	EstimatedUSDMicros *int64
+	EventID          string
+	AtMS             int64
+	SessionHash      *string
+	InputTokens      *int64
+	OutputTokens     *int64
+	CachedTokens     *int64
+	CacheWriteTokens *int64
+	ReasoningTokens  *int64 // Included in OutputTokens when reported.
+	Requests         *int64
 }
 
 // Quota holds the latest known balance or rate-limit window for a provider scope.
@@ -239,6 +238,7 @@ type Quota struct {
 
 // AIPage groups usage, quota samples, and cursor updates for atomic persistence.
 type AIPage struct {
+	Daily            []AIDaily
 	Usage            []Usage
 	ReplacedCodexIDs []string // Superseded counter rows during the one-time replay.
 	Quotas           []Quota
@@ -265,4 +265,12 @@ type Batch struct {
 	System       []SystemPoint
 	AppResources []AppResourceMinute
 	AI           AIPage
+}
+
+// AIDaily is an unsplit token total from a local daily report. No event
+// time, prompt/completion split, cache counts or sessions are inferred.
+type AIDaily struct {
+	StartMS, EndMS int64
+	Model          string
+	Tokens         int64
 }

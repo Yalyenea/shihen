@@ -20,9 +20,8 @@ type aiAggregate struct {
 	rows                                     []domain.AITotal
 	quotas                                   []domain.Quota
 	input, cached, writes, output, reasoning int64
-	requests, sessions                       int64
+	requests, sessions, daily                int64
 	counted, partialRequests                 bool
-	estimate                                 *int64
 }
 
 func number[T int64 | float64](p *T) T {
@@ -49,9 +48,7 @@ func summarizeAI(h *domain.History, agent string) aiAggregate {
 			continue
 		}
 		a.rows = append(a.rows, r)
-		if r.EstimatedUSDMicros != nil {
-			a.estimate = new(number(a.estimate) + *r.EstimatedUSDMicros)
-		}
+		a.daily += r.DailyTokens
 		a.input += number(r.InputTokens)
 		a.cached += number(r.CachedTokens)
 		a.writes += number(r.CacheWriteTokens)
@@ -73,7 +70,7 @@ func requestCount(n int64, partial bool) string {
 }
 
 func (a aiAggregate) volume() string {
-	return fmtCount(a.input + a.output)
+	return fmtCount(a.input + a.output + a.daily)
 }
 
 func viewAI(st *appState) {
@@ -98,7 +95,6 @@ func viewAgentUsage(st *appState) {
 	ui.Column().Style(pageLayout()).Children(func() {
 		if st.host.SetAI != nil && len(st.host.AIAgents) > 0 && len(st.aiSettings.EnabledAgents) == 0 {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text(locales.AiNoneSelected()).Style(stMuted, s.Grow(1), s.MinWidth(0))
 				ui.Text(locales.AiChooseAgents()).Style(stInlineLink, s.TextColor(colAccent)).OnClick(func() {
 					st.openSettings(settingsTools)
 				})
@@ -175,14 +171,8 @@ func viewAgentUsage(st *appState) {
 			if a == nil {
 				return
 			}
-			if snap := st.historyFrame.Get(); snap != nil && snap.History != nil && snap.History.PartialAI {
-				ui.Text(locales.AiPartial()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4))
-			}
 			if len(a.rows) > 0 {
 				st.aiMetrics(*a)
-				if a.estimate != nil {
-					ui.Text(locales.AiEstimate() + " · " + billMoney(a.estimate, "USD")).Style(stMuted).Tooltip(locales.AiEstimateHint())
-				}
 			}
 			if len(a.quotas) > 0 {
 				st.quotaRings(a.quotas)
@@ -226,10 +216,12 @@ func (st *appState) aiMetrics(a aiAggregate) {
 				}
 			})
 		}
-		tokens := a.input + a.output
+		tokens := a.input + a.output + a.daily
 		if tokens > 0 {
-			breakdown := fmt.Sprintf("%s %s · %s %s", locales.FreshInput(), fmtCount(a.input-a.cached-a.writes), locales.Output(), fmtCount(a.output))
-			tip := fmt.Sprintf("%s %d\n%s", locales.TotalTokens(), tokens, breakdown)
+			tip := fmt.Sprintf("%s %d", locales.TotalTokens(), tokens)
+			if a.input+a.output > 0 {
+				tip += fmt.Sprintf("\n%s %s · %s %s", locales.FreshInput(), fmtCount(a.input-a.cached-a.writes), locales.Output(), fmtCount(a.output))
+			}
 			if a.writes > 0 {
 				tip += "\n" + locales.CacheWrite() + " " + fmt.Sprint(a.writes)
 			}
@@ -237,30 +229,40 @@ func (st *appState) aiMetrics(a aiAggregate) {
 				tip += "\n" + fmt.Sprintf(locales.ReasoningOutput(), fmt.Sprint(a.reasoning))
 			}
 			metric(locales.TotalTokens(), a.volume(), locales.NoCacheReads()+" "+fmtCount(tokens-a.cached), tip)
-			hit := "—"
+			hit, reads, readTip := "—", "", ""
 			if a.input > 0 {
 				hit = fmt.Sprintf("%.1f%%", 100*float64(a.cached)/float64(a.input))
+				reads = locales.CacheRead() + " " + fmtCount(a.cached)
+				readTip = locales.CacheRead() + " " + fmt.Sprint(a.cached)
 			}
-			metric(locales.CacheHit(), hit, locales.CacheRead()+" "+fmtCount(a.cached), locales.CacheRead()+" "+fmt.Sprint(a.cached))
+			metric(locales.CacheHit(), hit, reads, readTip)
 		}
 		req := "—"
 		if a.counted {
 			req = requestCount(a.requests, a.partialRequests)
 		}
-		metric(locales.Requests(), req, locales.SessionCount(fmtCount(a.sessions)), locales.PartialUsage())
+		sessions := ""
+		if a.sessions > 0 {
+			sessions = locales.SessionCount(fmtCount(a.sessions))
+		}
+		metric(locales.Requests(), req, sessions, "")
 	})
 }
 
 func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate, barsMode, showCache *ui.Signal[bool]) {
 	mode := st.aiChartMode.Get()
-	if a.input+a.output == 0 {
+	if a.input+a.output+a.daily == 0 {
 		mode = "requests"
-	} else if mode == "requests" && !a.counted {
+	} else if mode == "requests" && !a.counted || mode == "split" && a.input+a.output == 0 {
 		mode = "total"
 	}
 	st.section().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 		sectionHeader(locales.UsageTrend(), func() {
-			ui.Text(trendCadence(h)).Style(stMuted)
+			cadence := trendCadence(h)
+			if a.daily > 0 {
+				cadence = locales.AiDay()
+			}
+			ui.Text(cadence).Style(stMuted)
 			if mode != "split" {
 				pageTabs(barsMode, choice[bool]{false, locales.AiLines()}, choice[bool]{true, locales.AiBars()})
 			} else if a.cached > 0 {
@@ -271,17 +273,22 @@ func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate, barsM
 			tab := func(id, label string) {
 				ui.Text(label).Style(stRangeTab, s.When(func() bool { return mode == id }, stRangeTabActive)).Label(locales.AiTrendLabel(label)).OnClick(func() { st.aiChartMode.Set(id) })
 			}
-			if a.input+a.output > 0 {
+			if a.input+a.output+a.daily > 0 {
 				tab("total", locales.WithCacheReads())
 				tab("tokens", locales.NoCacheReads())
-				tab("split", locales.AiSplit())
+				if a.input+a.output > 0 {
+					tab("split", locales.AiSplit())
+				}
 			}
 			if a.counted {
 				tab("requests", locales.Requests())
 			}
 		})
 		slots := trendSlots(h)
-		days := h.Window.ToMS-h.Window.FromMS > (36 * time.Hour).Milliseconds()
+		days := h.Window.ToMS-h.Window.FromMS > (36*time.Hour).Milliseconds() || a.daily > 0
+		if days && len(h.Days) > 0 {
+			slots = h.Days
+		}
 		bars := make([]barDatum, len(slots))
 		name := locales.TotalTokens()
 		if mode == "requests" {
@@ -301,8 +308,8 @@ func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate, barsM
 			if agent != "all" {
 				x = b.AIByAgent[agent]
 			}
-			d := barDatum{Label: formatAxisHour(b.StartMS, days), HasData: x.Events > 0 || x.InputTokens+x.OutputTokens > 0}
-			if len(h.AIIntervals) > 0 {
+			d := barDatum{Label: formatAxisHour(b.StartMS, days), HasData: x.Events > 0 || x.InputTokens+x.OutputTokens+x.DailyTokens > 0}
+			if !days && len(h.AIIntervals) > 0 {
 				d.Label = time.UnixMilli(b.StartMS).Format("15:04")
 			}
 			switch mode {
@@ -312,11 +319,11 @@ func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate, barsM
 			case "split":
 				values := [3]int64{x.InputTokens - x.CachedTokens, x.OutputTokens, x.CachedTokens}
 				for j, v := range values[:len(lines)] {
-					lines[j].points[i] = barDatum{Value: float64(v), HasData: d.HasData, Tip: fmt.Sprintf("%d Token", v)}
+					lines[j].points[i] = barDatum{Value: float64(v), HasData: x.Events > 0 || x.InputTokens+x.OutputTokens > 0, Tip: fmt.Sprintf("%d Token", v)}
 				}
 				continue
 			default:
-				n := x.InputTokens + x.OutputTokens
+				n := x.InputTokens + x.OutputTokens + x.DailyTokens
 				if mode == "tokens" {
 					n -= x.CachedTokens
 				}
@@ -341,6 +348,9 @@ func (st *appState) aiModels(src []domain.AITotal, col *ui.Signal[string], desc 
 	fresh := func(r domain.AITotal) int64 {
 		return number(r.InputTokens) - number(r.CachedTokens) - number(r.CacheWriteTokens)
 	}
+	total := func(r domain.AITotal) int64 {
+		return number(r.InputTokens) + number(r.OutputTokens) + r.DailyTokens
+	}
 	by := func(r domain.AITotal) int64 {
 		switch key {
 		case "fresh":
@@ -352,7 +362,7 @@ func (st *appState) aiModels(src []domain.AITotal, col *ui.Signal[string], desc 
 		case "requests":
 			return number(r.Requests)
 		}
-		return number(r.InputTokens) + number(r.OutputTokens)
+		return total(r)
 	}
 	slices.SortFunc(rows, func(a, b domain.AITotal) int {
 		x := cmp.Compare(by(a), by(b))
@@ -361,8 +371,13 @@ func (st *appState) aiModels(src []domain.AITotal, col *ui.Signal[string], desc 
 		}
 		return cmp.Or(x, cmp.Compare(a.Model, b.Model))
 	})
+	showTotal := slices.ContainsFunc(rows, func(r domain.AITotal) bool { return r.DailyTokens > 0 })
 	cols := s.Of(s.Width(s.Fill), s.Columns(s.Tracks(s.Fixed(84), s.Fr(1), s.Fixed(84), s.Fixed(84), s.Fixed(84), s.Fixed(84))), s.Gap(8),
 		s.When(narrowWindow(), s.Columns(s.Tracks(s.Fixed(62), s.Fr(1), s.Fixed(70), s.Fixed(76), s.Fixed(55), s.Fixed(56))), s.Gap(7)))
+	if showTotal {
+		cols = s.Of(s.Width(s.Fill), s.Columns(s.Tracks(s.Fixed(80), s.Fr(1), s.Fixed(76), s.Fixed(76), s.Fixed(76), s.Fixed(76), s.Fixed(76))), s.Gap(8),
+			s.When(narrowWindow(), s.Columns(s.Tracks(s.Fixed(55), s.Fr(1), s.Fixed(64), s.Fixed(69), s.Fixed(52), s.Fixed(52), s.Fixed(56))), s.Gap(4)))
+	}
 	st.section().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 		ui.Box().Style(cols).Children(func() {
 			ui.Text(locales.Source()).Style(stMicroLabel)
@@ -374,6 +389,9 @@ func (st *appState) aiModels(src []domain.AITotal, col *ui.Signal[string], desc 
 			header(locales.FreshInput(), "fresh")
 			header(locales.Cache(), "cached")
 			header(locales.Output(), "output")
+			if showTotal {
+				header(locales.Total(), "tokens")
+			}
 		})
 		for _, r := range rows {
 			ui.Box().Style(cols, s.Align(s.Center)).Children(func() {
@@ -381,9 +399,6 @@ func (st *appState) aiModels(src []domain.AITotal, col *ui.Signal[string], desc 
 				modelTip := r.Model
 				if r.Provider != "" && r.Provider != "unknown" {
 					modelTip = r.Provider + " · " + r.Model
-				}
-				if r.EstimatedUSDMicros != nil {
-					modelTip += " · " + locales.AiEstimate() + " " + billMoney(r.EstimatedUSDMicros, "USD")
 				}
 				ui.Text(r.Model).Style(stBody, s.SingleLine(true)).Tooltip(modelTip)
 				cell := func(str string) { ui.Text(str).Style(stNumMuted, s.TextAlign(s.End)) }
@@ -406,6 +421,13 @@ func (st *appState) aiModels(src []domain.AITotal, col *ui.Signal[string], desc 
 				}
 				count(r.CachedTokens)
 				count(r.OutputTokens)
+				if showTotal {
+					if r.InputTokens == nil && r.OutputTokens == nil && r.DailyTokens == 0 {
+						cell("—")
+					} else {
+						cell(fmtCount(total(r)))
+					}
+				}
 			})
 		}
 	})

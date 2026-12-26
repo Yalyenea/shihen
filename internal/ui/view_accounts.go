@@ -28,15 +28,14 @@ func viewAccounts(st *appState) {
 		st.section().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 			sectionHeader(locales.BillApiAccounts(), func() {
 				if st.host.Accounts != nil {
-					ui.Text(locales.BillManage()).Style(stInlineLink).OnClick(func() { st.openSettings(settingsAccounts) })
+					ui.Text(func() string {
+						if len(st.accountViews.Get()) == 0 {
+							return locales.AcctAdd()
+						}
+						return locales.BillManage()
+					}).Style(stInlineLink).OnClick(func() { st.openSettings(settingsAccounts) })
 				}
 			})
-			ui.Text(func() string {
-				if len(st.accountViews.Get()) == 0 {
-					return locales.BillEmpty()
-				}
-				return locales.BillScope()
-			}).Style(stMuted, s.Width(s.Fill))
 		})
 		ui.Dynamic(func() {
 			for _, v := range st.accountViews.Get() {

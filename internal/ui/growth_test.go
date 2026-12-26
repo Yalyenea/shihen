@@ -52,7 +52,7 @@ func TestStorageGrowthPanel(t *testing.T) {
 	if err := tt.Click("存储趋势"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("两周") || !tt.HasText("−2 KB") || tt.HasText("未来一年预计新增") {
+	if tt.HasText("两周") || !tt.HasText("−2 KB") || tt.HasText("未来一年预计新增") {
 		t.Fatal(tt.Texts())
 	}
 }

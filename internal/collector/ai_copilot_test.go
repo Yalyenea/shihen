@@ -36,7 +36,7 @@ func TestCopilotLedger(t *testing.T) {
 		t.Fatal(err, len(rows))
 	}
 	a, b := rows[0], rows[1]
-	if *a.InputTokens != 100 || *a.OutputTokens != 9 || *a.CacheWriteTokens != 3 || *a.CachedTokens != 40 || a.EstimatedUSDMicros != nil || b.Model != "other" || *b.OutputTokens != 10 || *b.ReasoningTokens != 3 {
+	if *a.InputTokens != 100 || *a.OutputTokens != 9 || *a.CacheWriteTokens != 3 || *a.CachedTokens != 40 || b.Model != "other" || *b.OutputTokens != 10 || *b.ReasoningTokens != 3 {
 		t.Fatal(a, b)
 	}
 	var resume []domain.Cursor

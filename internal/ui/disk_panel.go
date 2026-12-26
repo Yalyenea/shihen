@@ -222,7 +222,7 @@ func drivePanel(st *appState) {
 			case result.err != nil:
 				ui.Text(fmt.Sprintf(locales.DriveFailed(), result.err)).Style(stMuted, s.Width(s.Fill), s.TextColor(colRose))
 			default:
-				directoryView(result, st.host.RevealDiskItem)
+				st.directoryView(result)
 			}
 		})
 	})
@@ -267,7 +267,7 @@ func driveOverview(st *appState, h driveReading, loading *ui.Signal[bool], refre
 			ringLabel(p, r, locales.SpaceUsed(), val)
 		})
 		ui.Effect(func() { usage.Get(); area.Repaint() })
-	}, func() {
+	}, func(_ ui.Element) {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(30)).Children(func() {
 			name, subtitle, _ := strings.Cut(h.Device, " · ")
 			st.section().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
@@ -349,143 +349,193 @@ func diskName(n *diskinfo.Node) string {
 	if n.Name == "" {
 		return locales.DriveSmall()
 	}
+	if bundleContents(n) {
+		return strings.TrimSuffix(n.Name, ".app")
+	}
 	return n.Name
 }
 
-const diskPageSize = 10
+type diskLocation struct {
+	n      *diskinfo.Node
+	path   string
+	scroll *ui.ScrollState
+	query  *ui.Signal[string]
+}
 
-func directoryView(result *diskScan, reveal func(string)) {
+func newDiskLocation(n *diskinfo.Node, path string) *diskLocation {
+	return &diskLocation{n: n, path: path, scroll: ui.NewScrollState(), query: ui.NewSignal("")}
+}
 
-	type location struct {
-		n      *diskinfo.Node
-		path   string
-		page   int
-		filter string
-	}
-	var parents []location
-	current := ui.NewSignal(location{n: result.root, path: result.path})
-	ui.DynamicOn(current.Get, func(loc location) {
-		n := loc.n
-		query := ui.NewSignal(loc.filter)
-		page := ui.NewSignal(loc.page)
-		ui.Watch(query.Get, func(string, string) { page.Set(0) })
-		back := func() {
-			if len(parents) > 0 {
-				last := len(parents) - 1
-				parent := parents[last]
-				parents = parents[:last]
-				current.Set(parent)
-			}
+func (st *appState) directoryView(result *diskScan) {
+	reveal := st.host.RevealDiskItem
+	var parents []*diskLocation
+	current := ui.NewSignal(newDiskLocation(result.root, result.path))
+	hover := ui.NewSignal[*diskinfo.Node](nil)
+	back := func() {
+		if len(parents) == 0 {
+			return
 		}
-		open := func(trail []*diskinfo.Node) {
-			next := loc
-			next.page, next.filter = page.Peek(), query.Peek()
-			var steps []location
-			for _, child := range trail {
-				if !child.Dir {
-					if child.Name != "" && reveal != nil {
-						reveal(filepath.Join(next.path, child.Name))
-						return
-					}
-					break
+		last := len(parents) - 1
+		parent := parents[last]
+		parents = parents[:last]
+		hover.Set(nil)
+		current.Set(parent)
+	}
+	open := func(trail []*diskinfo.Node) {
+		next := current.Peek()
+		var steps []*diskLocation
+		for _, child := range trail {
+			if !child.Dir {
+				if child.Name != "" && reveal != nil {
+					reveal(filepath.Join(next.path, child.Name))
 				}
-				steps = append(steps, next)
-				next = location{n: child, path: filepath.Join(next.path, child.Name)}
-				if bundleContents(next.n) {
-					next.n = &next.n.Children[0]
-					next.path = filepath.Join(next.path, "Contents")
-				}
-			}
-			if len(steps) == 0 {
 				return
 			}
-			parents = append(parents, steps...)
-			current.Set(next)
+			steps = append(steps, next)
+			path := filepath.Join(next.path, child.Name)
+			if bundleContents(child) {
+				child = &child.Children[0]
+				path = filepath.Join(path, child.Name)
+			}
+			next = newDiskLocation(child, path)
 		}
+		parents = append(parents, steps...)
+		hover.Set(nil)
+		current.Set(next)
+	}
+	ui.DynamicOn(current.Get, func(loc *diskLocation) {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-			if len(parents) > 0 {
+			if loc.n != result.root {
 				ui.Box().Style(stIconBtn).Label(locales.DriveParent()).Tooltip(locales.DriveParent()).OnClick(back).Children(func() { ui.Icon(icoChevronLeft).Style(stChevron) })
 			}
 			ui.Icon(icoFolder).Style(s.Width(17), s.Height(17), s.TextColor(colAccent))
-			ui.Text(loc.path).Style(stNum, s.FontSize(14), s.MinWidth(0), s.Grow(1), s.SingleLine(true)).Tooltip(loc.path)
-			if len(n.Children) > diskPageSize {
-				searchField(query, locales.DriveFilter(), locales.DriveFilter()).Style(s.Width(156))
-			}
-			ui.Text(fmtDiskBytes(n.Bytes)).Style(stNum, s.NoShrink(true))
+			ui.Text(loc.path).Style(stNum, s.FontSize(14), s.MinWidth(0), s.SingleLine(true)).TruncateMiddle().Tooltip(loc.path)
 			if reveal != nil {
 				ui.Box().Style(stIconBtn).Tooltip(locales.DriveReveal()).Label(locales.DriveReveal()).OnClick(func() { reveal(loc.path) }).Children(func() { ui.Icon(icoJump).Style(s.Width(16), s.Height(16)) })
 			}
+			ui.Spacer()
+			if result.progress.Skipped > 0 {
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(colRose)).Tooltip(fmt.Sprintf(locales.DriveSkipped(), result.progress.Skipped) + "\n" + locales.DriveAllocation())
+			}
+			scanned := fmt.Sprintf(locales.DriveItems(), result.progress.Entries)
+			ui.Text(result.at.Format("15:04")).Style(stNumMuted).Tooltip(result.at.Format("15:04:05") + " · " + scanned + "\n" + locales.DriveAllocation())
 		})
-		hover := ui.NewSignal[*diskinfo.Node](nil)
-		directoryList(result, n, page, query, hover, open, reveal != nil)
+	})
+	// Only visible application bundles need native icons. Reuse them until the scan changes.
+	icons := make(map[*diskinfo.Node]*ui.Bitmap)
+	icon := func(child *diskinfo.Node) *ui.Bitmap {
+		if !bundleContents(child) || st.host.FileIcon == nil {
+			return nil
+		}
+		if b, ok := icons[child]; ok {
+			return b
+		}
+		var b *ui.Bitmap
+		if data, err := st.host.FileIcon(filepath.Join(current.Peek().path, child.Name), 48); err == nil {
+			b, _ = ui.DecodeBitmap(data)
+		}
+		icons[child] = b
+		return b
+	}
+	// Keep the split mounted when navigating so a restored list has its final height.
+	diskRingLayout(func(area ui.Element) {
+		area.Children(func() {
+			ui.DynamicOn(current.Get, func(loc *diskLocation) {
+				plot := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Cursor(s.CursorPointer))
+				directoryChart(plot, loc.n, hover, open)
+			})
+		})
+	}, func(area ui.Element) {
+		ui.DynamicOn(current.Get, func(loc *diskLocation) {
+			st.directoryList(loc, area, hover, open, icon)
+		})
 	})
 }
 
-func directoryList(result *diskScan, n *diskinfo.Node, page *ui.Signal[int], query *ui.Signal[string], hover *ui.Signal[*diskinfo.Node], open func([]*diskinfo.Node), canReveal bool) {
-	ui.DynamicOn(query.Get, func(q string) {
-		q = strings.ToLower(strings.TrimSpace(q))
-		var matches []int
-		count := len(n.Children)
-		if q != "" {
+func (st *appState) directoryList(loc *diskLocation, area ui.Element, hover *ui.Signal[*diskinfo.Node], open func([]*diskinfo.Node), icon func(*diskinfo.Node) *ui.Bitmap) {
+	n := loc.n
+	size := area.Size()
+	st.section().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		if len(n.Children) == 0 {
+			ui.Text(locales.DriveEmpty()).Style(stMuted)
+			return
+		}
+		matches := ui.NewMemoFunc(func() []int {
+			q := strings.ToLower(strings.TrimSpace(loc.query.Get()))
+			indices := make([]int, 0, len(n.Children))
 			for i := range n.Children {
-				if strings.Contains(strings.ToLower(diskName(&n.Children[i])), q) {
-					matches = append(matches, i)
+				name := n.Children[i].Name
+				if name == "" {
+					name = locales.DriveSmall()
+				}
+				if q == "" || strings.Contains(strings.ToLower(name), q) {
+					indices = append(indices, i)
 				}
 			}
-			count = len(matches)
+			return indices
+		}, nil)
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(func() string {
+				rows := matches.Get()
+				if len(rows) == len(n.Children) {
+					return fmtDiskBytes(n.Bytes)
+				}
+				var total int64
+				for _, i := range rows {
+					total += n.Children[i].Bytes
+				}
+				return fmtDiskBytes(total)
+			}).Style(stSecTitle, s.FontSize(18))
+			ui.Text(func() string {
+				count := len(matches.Get())
+				if count == 1 {
+					return locales.DriveOneItem()
+				}
+				return fmt.Sprintf(locales.DriveItems(), count)
+			}).Style(stNumMuted)
+			ui.Spacer()
+			if len(n.Children) > 1 {
+				searchField(loc.query, locales.DriveFilter(), locales.DriveFilter()).Style(s.Width(150)).OnChange(func() {
+					hover.Set(nil)
+					loc.scroll.ScrollTo(0, 0)
+				})
+			}
+		})
+		// Keep the viewport stable while filtering, with whole rows beside the rings.
+		height := func() float32 {
+			rows := max(5, int((size.Get().Height-36)/diskRowHeight))
+			return float32(min(len(n.Children), rows) * diskRowHeight)
 		}
-		pages := (count + diskPageSize - 1) / diskPageSize
-		ui.DynamicOn(page.Get, func(index int) {
-			index = min(index, max(0, pages-1))
-			diskRingLayout(func(area ui.Element) {
-				directoryChart(area, n, hover, open)
-			}, func() {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-					if n.Bytes == 0 {
-						ui.Text(locales.DriveEmpty()).Style(stMuted)
-					}
-					if count == 0 && q != "" {
-						ui.Text(locales.DriveNoMatch()).Style(stMuted)
-					}
-					first := index * diskPageSize
-					for j := first; j < min(first+diskPageSize, count); j++ {
-						i := j
-						if q != "" {
-							i = matches[j]
-						}
-						directoryRow(n, i, hover, open, canReveal)
-					}
-				})
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
-					ui.Text(result.at.Format("15:04:05") + " · " + fmt.Sprintf(locales.DriveItems(), result.progress.Entries)).Style(stMuted).Tooltip(locales.DriveAllocation())
-					if result.progress.Skipped > 0 {
-						ui.Text(fmt.Sprintf(locales.DriveSkipped(), result.progress.Skipped)).Style(stMuted, s.TextColor(colAmber)).Tooltip(locales.DriveAllocation())
-					}
-					ui.Spacer()
-					if pages > 1 {
-						move := func(delta int) {
-							if target := index + delta; target >= 0 && target < pages {
-								page.Set(target)
-							}
-						}
-						ui.Box().Style(stIconBtn).Label(locales.DrivePrevious()).OnClick(func() { move(-1) }).Children(func() { ui.Icon(icoChevronLeft).Style(stChevron) })
-						ui.Text(fmt.Sprintf("%d / %d", index+1, pages)).Style(stMuted)
-						ui.Box().Style(stIconBtn).Label(locales.DriveNext()).OnClick(func() { move(1) }).Children(func() { ui.Icon(icoChevronRight).Style(stChevron) })
-					}
-				})
+		ui.Show(func() bool { return len(matches.Get()) > 0 }, func() {
+			list := ui.List(matches, func(i int) int { return i }, func(i int, _ ui.ListRow) {
+				child := &n.Children[i]
+				directoryRow(n, i, icon(child), hover, open, st.host.RevealDiskItem != nil)
+			}).RowHeight(diskRowHeight).Style(s.Width(s.Fill), s.Height(height))
+			list.TrackScroll(loc.scroll)
+		}, func() {
+			ui.Box().Style(s.Width(s.Fill), s.Height(height), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Text(locales.DriveNoMatch()).Style(stMuted)
 			})
 		})
 	})
 }
 
-func directoryRow(n *diskinfo.Node, i int, hover *ui.Signal[*diskinfo.Node], open func([]*diskinfo.Node), canReveal bool) {
+const diskRowHeight = 42
+
+func directoryRow(n *diskinfo.Node, i int, icon *ui.Bitmap, hover *ui.Signal[*diskinfo.Node], open func([]*diskinfo.Node), canReveal bool) {
 	child := &n.Children[i]
-	name := diskName(child)
+	share := float64(child.Bytes) / float64(n.Bytes)
 	color := colBarIdle
-	if float32(child.Bytes)/float32(n.Bytes) >= minRingFraction[0] {
+	if float32(share) >= minRingFraction[0] {
 		color = diskColors[i%len(diskColors)]
 	}
-	line := ui.Row().Style(s.Width(s.Fill), s.Padding(8, 7), s.Gap(8), s.Radius(8), s.Align(s.Center), s.When(func() bool { return hover.Get() == child }, s.Background(color.Alpha(.13)))).Label(name).Tooltip(name)
+	name := diskName(child)
+	label := child.Name
+	if label == "" {
+		label = name
+	}
+	active := func() bool { return hover.Get() == child }
+	line := ui.Row().Style(s.Width(s.Fill), s.Height(diskRowHeight), s.Padding(0, 10, 0, 0), s.Gap(8), s.Align(s.Center)).Label(label).Tooltip(label)
 	line.OnHover(func(in bool) {
 		if in {
 			hover.Set(child)
@@ -497,16 +547,29 @@ func directoryRow(n *diskinfo.Node, i int, hover *ui.Signal[*diskinfo.Node], ope
 		line.Style(s.Cursor(s.CursorPointer)).OnClick(func() { open([]*diskinfo.Node{child}) })
 	}
 	line.Children(func() {
-		if child.Dir {
-			ui.Icon(icoFolder).Style(s.Width(17), s.Height(17), s.NoShrink(true), s.TextColor(color))
-		} else {
-			diskDot(color)
+		ui.Box().Style(s.Width(24), s.Height(24), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			switch {
+			case icon != nil:
+				ui.Image(icon).Style(s.Width(24), s.Height(24))
+			case child.Dir:
+				ui.Icon(icoFolder).Style(s.Width(17), s.Height(17), s.TextColor(colMuted), s.When(active, s.TextColor(colAccent)))
+			default:
+				diskDot(color)
+			}
+		})
+		ui.Text(name).Style(stBody, s.FontWeight(s.Medium), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.When(active, s.TextColor(colAccent)))
+		// Bars compare entries with the largest one. Percentages use the entire directory.
+		ui.Box().Style(s.Width(s.Percent(16)), s.MaxWidth(100), s.NoShrink(true)).Children(func() {
+			ui.Box().Style(s.Width(s.Percent(100*float32(child.Bytes)/float32(n.Children[0].Bytes))), s.MinWidth(2), s.Height(4), s.Radius(2), s.Background(color), s.When(active, s.Height(6), s.Radius(3)))
+		})
+		ui.Text(fmtDiskBytes(child.Bytes)).Style(stNum, s.Width(68), s.TextAlign(s.End), s.NoShrink(true), s.When(active, s.TextColor(colAccent)))
+		pct := fmt.Sprintf("%.1f%%", 100*share)
+		if share < .0005 {
+			pct = "<0.1%"
 		}
-		ui.Text(name).Style(stBody, s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-		ui.Text(fmtDiskBytes(child.Bytes)).Style(stNum, s.FontWeight(s.Semibold), s.NoShrink(true))
-		ui.Text(fmt.Sprintf("%.1f%%", 100*float64(child.Bytes)/float64(n.Bytes))).Style(stNumMuted, s.Width(50), s.TextAlign(s.End))
+		ui.Text(pct).Style(stNumMuted, s.Width(48), s.NoShrink(true), s.TextAlign(s.End), s.When(active, s.TextColor(colInk)))
 		if child.Dir {
-			ui.Icon(icoChevronRight).Style(stChevron, s.TextColor(colMuted))
+			ui.Icon(icoChevronRight).Style(stChevron, s.TextColor(colSubtle), s.When(active, s.TextColor(colAccent)))
 		} else {
 			ui.Box().Style(s.Width(12))
 		}

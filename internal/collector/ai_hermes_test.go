@@ -61,7 +61,7 @@ func TestHermesLedger(t *testing.T) {
 		t.Fatal(err, len(rows))
 	}
 	u := rows[0]
-	if *u.InputTokens != 54 || *u.OutputTokens != 15 || *u.ReasoningTokens != 5 || *u.CacheWriteTokens != 8 || *u.CachedTokens != 32 || *u.Requests != 2 || *u.EstimatedUSDMicros != 6000 || u.AtMS != start*1000 {
+	if *u.InputTokens != 54 || *u.OutputTokens != 15 || *u.ReasoningTokens != 5 || *u.CacheWriteTokens != 8 || *u.CachedTokens != 32 || *u.Requests != 2 || u.AtMS != start*1000 {
 		t.Fatal(u)
 	}
 	var resume []domain.Cursor
@@ -79,7 +79,7 @@ func TestHermesLedger(t *testing.T) {
 		t.Fatal(err, len(rows))
 	}
 	delta := rows[1]
-	if *delta.InputTokens != 2 || *delta.OutputTokens != 0 || *delta.Requests != 1 || delta.AtMS != (start+80000)*1000 || delta.EventID == u.EventID || *delta.EstimatedUSDMicros != 1000 {
+	if *delta.InputTokens != 2 || *delta.OutputTokens != 0 || *delta.Requests != 1 || delta.AtMS != (start+80000)*1000 || delta.EventID == u.EventID {
 		t.Fatal(delta)
 	}
 }

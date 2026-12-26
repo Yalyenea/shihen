@@ -13,6 +13,10 @@ import (
 )
 
 func sysViewOverview(st *appState, off domain.ResourceMask) {
+	drawSystemOverview(st, st.snap, off, true)
+}
+
+func drawSystemOverview(st *appState, snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, linked bool) {
 	size := ui.Current().Size()
 	compact := narrowWindow()
 	enabled := domain.SystemMetrics &^ off
@@ -20,6 +24,9 @@ func sysViewOverview(st *appState, off domain.ResourceMask) {
 	rates := enabled & (domain.Disk | domain.Network)
 	height := s.Dynamic(func() s.Attr {
 		h := size.Get().Height
+		if !linked {
+			return s.Height(min(168, max(48, (h-566)/2)))
+		}
 		if usage == 0 || rates == 0 {
 			return s.Height(min(320, max(120, h-310)))
 		}
@@ -29,29 +36,44 @@ func sysViewOverview(st *appState, off domain.ResourceMask) {
 		}
 		return s.Height(min(268, max(50, (h-reserved)/2)))
 	})
-	latest := func() *domain.SystemPoint { return latestSystem(st.snap.Get()) }
+	latest := func() *domain.SystemPoint { return latestSystem(snap.Get()) }
 	row := func(mask domain.ResourceMask, body func()) {
 		if mask == 0 {
 			return
 		}
-		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(bits.OnesCount16(uint16(mask)), s.Fr(1))), s.Gap(36), s.When(compact, s.Gap(16))).Children(body)
+		strip := ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(bits.OnesCount16(uint16(mask)), s.Fr(1))), s.Gap(36), s.When(compact, s.Gap(16))).Children(body)
+		if !linked {
+			// A Quick View destination can arrive before the first reading.
+			id := st.deviceID.Peek()
+			ui.Watch(st.deviceJump.Get, func(target, _ Destination) {
+				if target.DeviceID == id && target.Metric&mask != 0 {
+					strip.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center})
+					st.deviceJump.Set(Destination{})
+				}
+			})
+		}
 	}
 	resource := func(name, tab string, icon *ui.SVG, color s.Color, value func() string, body func()) {
 		hover := ui.NewSignal(false)
-		st.section().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(10), s.When(compact, s.Gap(6)), s.Cursor(s.CursorPointer)).OnHover(hover.Set).Label(locales.SystemResource(name)).
-			OnClick(func() { st.openLiveSystem(tab) }).Children(func() {
+		section := st.section().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(10), s.When(compact, s.Gap(6))).Label(locales.SystemResource(name))
+		if linked {
+			section.Style(s.Cursor(s.CursorPointer)).OnHover(hover.Set).OnClick(func() { st.openLiveSystem(tab) })
+		} else {
+			section.Style(s.Gap(5))
+		}
+		section.Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7)).Children(func() {
 				ui.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(color), s.When(compact, s.Width(15), s.Height(15)))
 				ui.Text(name).Style(stSecTitle, s.FontSize(14), s.When(hover.Get, s.TextColor(color)), s.When(compact, s.FontSize(12)))
 				ui.Spacer()
-				if tab == SysTabCompute || tab == SysTabMem {
+				if linked && (tab == SysTabCompute || tab == SysTabMem) {
 					st.temperature(name)
 				}
-				ui.Show(func() bool { return !compact() }, func() {
+				ui.Show(func() bool { return linked && !compact() }, func() {
 					ui.Icon(icoChevronRight).Style(stChevron, s.TextColor(colSubtle), s.When(hover.Get, s.TextColor(color)))
 				})
 			})
-			v := ui.Text(value).Style(stKPIVal, s.FontSize(28), s.When(compact, s.FontSize(20)))
+			v := ui.Text(value).Style(stKPIVal, s.FontSize(28), s.When(!linked, s.FontSize(22)), s.When(compact, s.FontSize(20)))
 			switch tab {
 			case SysTabNet:
 				v.Tooltip(locales.TrafficSum())
@@ -69,7 +91,7 @@ func sysViewOverview(st *appState, off domain.ResourceMask) {
 			icon = icoRAM
 		}
 		resource(name, tab, icon, line.color, func() string { return fmtPct(line.value(latest())) }, func() {
-			livePlot{height: height, fixedMax: 100, grid: true}.draw(st.snap, curve, line)
+			livePlot{height: height, fixedMax: 100, grid: true}.draw(snap, curve, line)
 			ui.Text(func() string {
 				if pt := latest(); pt != nil {
 					return detail(pt)
@@ -94,7 +116,7 @@ func sysViewOverview(st *appState, off domain.ResourceMask) {
 			}
 			return fmtRateBPS(new(*v + *w))
 		}, func() {
-			livePlot{height: height, grid: true}.draw(st.snap, curve, a, b)
+			livePlot{height: height, grid: true}.draw(snap, curve, a, b)
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.GapX(20), s.GapY(4), s.When(compact, s.GapX(10))).Children(func() {
 				legend := func(label string, line liveSeries) {
 					ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
@@ -113,7 +135,7 @@ func sysViewOverview(st *appState, off domain.ResourceMask) {
 		})
 	}
 
-	ui.Column().Style(s.Width(s.Fill), s.Gap(32), s.When(compact, s.Gap(22))).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(32), s.When(compact, s.Gap(22)), s.When(!linked, s.Gap(20))).Children(func() {
 		row(usage, func() {
 			if usage&domain.CPU != 0 {
 				percent("CPU", SysTabCompute, locales.CpuCurve(), cpuUsage, func(pt *domain.SystemPoint) string {
@@ -152,6 +174,9 @@ func sysViewOverview(st *appState, off domain.ResourceMask) {
 				activity(locales.Network(), SysTabNet, locales.NetCurve(), locales.Download(), locales.Upload(), netDown, netUp)
 			}
 		})
+		if !linked {
+			return
+		}
 		row(enabled&(domain.Power|domain.Thermal|domain.Disk), func() {
 			status := func(name, tab string, icon *ui.SVG, reading func(*domain.SystemPoint) string) {
 				hover := ui.NewSignal(false)

@@ -18,13 +18,15 @@ func TestDirectoryChartNavigation(t *testing.T) {
 		{Name: "Contents", Dir: true, Bytes: 70, Children: []diskinfo.Node{{Name: "binary", Bytes: 70}}},
 	}}
 	root.Children = append(root.Children, bundle)
-	for i := range 10 {
-		root.Children = append(root.Children, diskinfo.Node{Name: fmt.Sprintf("file%d", i), Bytes: 3})
+	for i := range 29 {
+		root.Children = append(root.Children, diskinfo.Node{Name: fmt.Sprintf("file%d", i), Bytes: 1})
 	}
+	root.Children = append(root.Children, diskinfo.Node{Name: "archive", Dir: true, Bytes: 1, Children: []diskinfo.Node{{Name: "old", Bytes: 1}}})
 	var shown string
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
-			directoryView(&diskScan{root: root, path: root.Name, at: time.Now()}, func(path string) { shown = path })
+			st := &appState{host: HostActions{RevealDiskItem: func(path string) { shown = path }}}
+			st.directoryView(&diskScan{root: root, path: root.Name, at: time.Now()})
 		})
 	}, 960, 680)
 	defer tt.Close()
@@ -41,6 +43,7 @@ func TestDirectoryChartNavigation(t *testing.T) {
 		t.Fatalf("default ring area %v", box)
 	}
 	tt.Resize(560, 640)
+	tt.SetDark(true)
 	tt.Frame()
 	small, _ := tt.Find("空间分布")
 	item, _ := tt.Find("Editor.app")
@@ -62,15 +65,26 @@ func TestDirectoryChartNavigation(t *testing.T) {
 		t.Fatal(shown)
 	}
 	click("上一级")
-	click("下一页")
-	click("file9")
-	if shown != filepath.Join("apps", "file9") {
+	first, ok := tt.Find("Editor.app")
+	if !ok || tt.HasText("下一页") {
+		t.Fatal(tt.Texts())
+	}
+	tt.Scroll(first.Center(), 0, 3000)
+	tt.Frame()
+	click("file28")
+	if shown != filepath.Join("apps", "file28") {
 		t.Fatal(shown)
+	}
+	click("archive")
+	click("上一级")
+	tt.Frame()
+	if !tt.HasText("archive") || tt.HasText("Editor.app") {
+		t.Fatal("lost scroll position", tt.Texts())
 	}
 	click("筛选当前目录")
 	tt.Type("eDiT")
 	tt.Frame()
-	if tt.HasText("file9") || !tt.HasText("Editor.app") {
+	if chart, _ := tt.Find("空间分布"); chart != large || tt.HasText("file28") || !tt.HasText("Editor.app") {
 		t.Fatal(tt.Texts())
 	}
 	click("Editor.app")

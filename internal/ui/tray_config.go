@@ -11,6 +11,7 @@ import (
 
 	"shihen/internal/domain"
 	"shihen/internal/locales"
+	"shihen/internal/remote"
 
 	s "github.com/egoist/mygo/style"
 )
@@ -23,17 +24,21 @@ const (
 
 // TrayConfig controls which metrics appear in the menu bar and how compactly they render.
 type TrayConfig struct {
-	Style      string              `json:"style"`
-	HideLabels bool                `json:"hide_labels,omitempty"`
-	ShowCPU    bool                `json:"show_cpu"`
-	ShowMem    bool                `json:"show_mem"`
-	ShowGPU    bool                `json:"show_gpu"`
-	ShowNet    bool                `json:"show_net"`
-	ShowDisk   bool                `json:"show_disk"`
-	ShowAI     bool                `json:"show_ai"`
-	Order      trayOrder           `json:"metric_order,omitzero"`
-	RankBy     domain.ResourceMask `json:"rank_by,omitzero"`
-	Rows       int                 `json:"compact_rows,omitzero"`
+	DeviceID    string `json:"device_id,omitempty"`
+	sourceLabel string
+	overview    *remote.View
+	localOff    domain.ResourceMask
+	Style       string              `json:"style"`
+	HideLabels  bool                `json:"hide_labels,omitempty"`
+	ShowCPU     bool                `json:"show_cpu"`
+	ShowMem     bool                `json:"show_mem"`
+	ShowGPU     bool                `json:"show_gpu"`
+	ShowNet     bool                `json:"show_net"`
+	ShowDisk    bool                `json:"show_disk"`
+	ShowAI      bool                `json:"show_ai"`
+	Order       trayOrder           `json:"metric_order,omitzero"`
+	RankBy      domain.ResourceMask `json:"rank_by,omitzero"`
+	Rows        int                 `json:"compact_rows,omitzero"`
 }
 
 // DefaultTrayConfig displays CPU and Memory together in the compact 2-row stacked style.
@@ -212,83 +217,133 @@ func (r TrayRow) text() string {
 
 // TrayColumn represents a compact vertical column (1 or 2 rows) in the macOS menu bar.
 type TrayColumn struct {
-	Top TrayRow
-	Bot TrayRow
+	Top   TrayRow
+	Bot   TrayRow
+	field trayField // empty on device labels and the overflow count
+}
+
+func (c *TrayConfig) metricFlag(kind domain.ResourceMask) *bool {
+	switch kind {
+	case domain.CPU:
+		return &c.ShowCPU
+	case domain.Memory:
+		return &c.ShowMem
+	case domain.GPU:
+		return &c.ShowGPU
+	case domain.AIMonitor:
+		return &c.ShowAI
+	case domain.Network:
+		return &c.ShowNet
+	case domain.Disk:
+		return &c.ShowDisk
+	}
+	panic("invalid tray metric")
+}
+
+// Paired rates occupy a whole column. Only adjacent percentages can share a
+// column, so the layout never reorders a user's selection.
+type trayField struct{ top, bottom domain.ResourceMask }
+
+func (f trayField) rate() bool { return f.top == domain.Disk || f.top == domain.Network }
+
+func (cfg TrayConfig) metricCount() int {
+	count := 0
+	for _, kind := range cfg.order() {
+		if *cfg.metricFlag(kind) {
+			count++
+		}
+	}
+	return count
+}
+
+func (cfg TrayConfig) fields() []trayField {
+	fields := make([]trayField, 0, len(cfg.Order))
+	for _, kind := range cfg.order() {
+		if !*cfg.metricFlag(kind) {
+			continue
+		}
+		next := trayField{top: kind}
+		if n := len(fields); cfg.Style == TrayStyleStacked && n > 0 && !next.rate() && !fields[n-1].rate() && fields[n-1].bottom == 0 {
+			fields[n-1].bottom = kind
+		} else {
+			fields = append(fields, next)
+		}
+	}
+	return fields
+}
+
+func (cfg TrayConfig) appendMetrics(cols []TrayColumn, fields []trayField, pt *domain.SystemPoint, snap *domain.Snapshot) []TrayColumn {
+	if pt == nil {
+		pt = &domain.SystemPoint{}
+	}
+	percentage := func(kind domain.ResourceMask) TrayRow {
+		switch kind {
+		case domain.CPU:
+			return cfg.percentage("CPU", pt.CPUPct, trayLoadColor(pt.CPUPct))
+		case domain.Memory:
+			v := ptMemPct(pt)
+			color := trayLoadColor(v)
+			if runtime.GOOS == "darwin" && cfg.DeviceID == "" {
+				color = trayMemoryColor(pt)
+			}
+			return cfg.percentage("MEM", v, color)
+		case domain.GPU:
+			return cfg.percentage("GPU", pt.GPUPct, trayLoadColor(pt.GPUPct))
+		case domain.AIMonitor:
+			return cfg.percentage("AI", snapAIPct(snap), s.Color{})
+		}
+		return TrayRow{}
+	}
+	for _, f := range fields {
+		var col TrayColumn
+		switch f.top {
+		case domain.Network:
+			rx, tx := fmtCompactRate(pt.RxBPS), fmtCompactRate(pt.TxBPS)
+			if cfg.Style == TrayStyleStacked {
+				col = TrayColumn{Top: TrayRow{Label: "↑", Value: tx}, Bot: TrayRow{Label: "↓", Value: rx}}
+			} else {
+				col.Top.Value = "↓" + rx + " ↑" + tx
+			}
+		case domain.Disk:
+			r, w := fmtCompactRate(pt.ReadBPS), fmtCompactRate(pt.WriteBPS)
+			if cfg.Style == TrayStyleStacked {
+				col = TrayColumn{Top: TrayRow{Label: "R", Value: r}, Bot: TrayRow{Label: "W", Value: w}}
+			} else {
+				col.Top.Value = "R" + r + " W" + w
+			}
+		default:
+			col = TrayColumn{Top: percentage(f.top), Bot: percentage(f.bottom)}
+		}
+		col.field = f
+		cols = append(cols, col)
+	}
+	return cols
 }
 
 // BuildTrayColumns builds single or paired readings from the current Snapshot and TrayConfig.
 func BuildTrayColumns(snap *domain.Snapshot, cfg TrayConfig) []TrayColumn {
 	cfg = cfg.normalized()
-	if snap == nil || cfg.Style == TrayStyleIconOnly || !cfg.HasMetrics() {
+	if snap == nil || cfg.Style == TrayStyleIconOnly {
 		return nil
 	}
-	pt := latestSystem(snap)
-	if pt == nil {
-		pt = &domain.SystemPoint{}
+	fields := cfg.fields()
+	if cfg.overview != nil {
+		return overviewTrayColumns(cfg, fields)
 	}
-	stacked := cfg.Style == TrayStyleStacked
-	var cols []TrayColumn
-	// Paired rates always occupy a whole column. Pair adjacent percentages
-	// only, so a user's order is never rearranged to fill a gap.
-	percentage := func(row TrayRow) {
-		if n := len(cols); stacked && n > 0 && cols[n-1].Bot.Value == "" {
-			cols[n-1].Bot = row
-			return
-		}
-		cols = append(cols, TrayColumn{Top: row})
+	if len(fields) == 0 && cfg.sourceLabel == "" {
+		return nil
 	}
-	for _, kind := range cfg.order() {
-		switch kind {
-		case domain.CPU:
-			if cfg.ShowCPU {
-				percentage(cfg.percentage("CPU", pt.CPUPct, trayLoadColor(pt.CPUPct)))
-			}
-		case domain.Memory:
-			if cfg.ShowMem {
-				v := ptMemPct(pt)
-				color := trayLoadColor(v)
-				if runtime.GOOS == "darwin" {
-					color = trayMemoryColor(pt)
-				}
-				percentage(cfg.percentage("MEM", v, color))
-			}
-		case domain.GPU:
-			if cfg.ShowGPU {
-				percentage(cfg.percentage("GPU", pt.GPUPct, trayLoadColor(pt.GPUPct)))
-			}
-		case domain.AIMonitor:
-			if cfg.ShowAI {
-				percentage(cfg.percentage("AI", snapAIPct(snap), s.Color{}))
-			}
-		case domain.Network:
-			if !cfg.ShowNet {
-				continue
-			}
-			rx, tx := fmtCompactRate(pt.RxBPS), fmtCompactRate(pt.TxBPS)
-			col := TrayColumn{Top: TrayRow{Value: "↓" + rx + " ↑" + tx}}
-			if stacked {
-				col = TrayColumn{Top: TrayRow{Label: "↑", Value: tx}, Bot: TrayRow{Label: "↓", Value: rx}}
-			}
-			cols = append(cols, col)
-		case domain.Disk:
-			if !cfg.ShowDisk {
-				continue
-			}
-			r, w := fmtCompactRate(pt.ReadBPS), fmtCompactRate(pt.WriteBPS)
-			col := TrayColumn{Top: TrayRow{Value: "R" + r + " W" + w}}
-			if stacked {
-				col = TrayColumn{Top: TrayRow{Label: "R", Value: r}, Bot: TrayRow{Label: "W", Value: w}}
-			}
-			cols = append(cols, col)
-		}
+	cols := make([]TrayColumn, 0, len(fields)+1)
+	if cfg.sourceLabel != "" {
+		cols = append(cols, TrayColumn{Top: TrayRow{Value: cfg.sourceLabel}})
 	}
-	return cols
+	return cfg.appendMetrics(cols, fields, latestSystem(snap), snap)
 }
 
 // FormatTrayTitleWithConfig builds an ultra-compact single-line status bar string.
 func FormatTrayTitleWithConfig(snap *domain.Snapshot, cfg TrayConfig) string {
 	cfg = cfg.normalized()
-	if snap == nil || cfg.Style == TrayStyleIconOnly || !cfg.HasMetrics() {
+	if snap == nil || cfg.Style == TrayStyleIconOnly {
 		return ""
 	}
 	cfg.Style = TrayStyleCompact
@@ -329,7 +384,7 @@ func DesktopTrayText(appName string, snap *domain.Snapshot, cfg TrayConfig) (str
 // FormatTrayPreview formats a concise human-readable preview for the Settings page.
 func FormatTrayPreview(snap *domain.Snapshot, cfg TrayConfig) string {
 	cfg = cfg.normalized()
-	if cfg.Style == TrayStyleIconOnly || !cfg.HasMetrics() {
+	if cfg.Style == TrayStyleIconOnly || !cfg.HasMetrics() && cfg.DeviceID == "" {
 		return locales.IconPreview()
 	}
 	if cfg.Style == TrayStyleCompact {

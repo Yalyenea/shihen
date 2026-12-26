@@ -1,0 +1,643 @@
+package remote
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"shihen/internal/domain"
+)
+
+// Vault keeps the sharing key and received links out of preferences and backups.
+type Vault interface {
+	Get(string) ([]byte, error)
+	Set(string, []byte) error
+	Delete(string) error
+}
+
+type Device struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	Direct  bool   `json:"direct,omitempty"`
+	Paused  bool   `json:"paused,omitempty"`
+}
+
+func (d Device) HostLabel() string {
+	if _, host, ok := strings.Cut(d.Address, "@"); ok {
+		return host
+	}
+	return d.Address
+}
+
+type config struct {
+	Devices []Device `json:"devices,omitempty"`
+	Share   string   `json:"share,omitempty"`
+}
+
+type Monitor struct {
+	ctx    context.Context
+	path   string
+	vault  Vault
+	latest latestFunc
+
+	edit              sync.Mutex // serialize writes and vault operations without blocking the UI
+	mu                sync.Mutex
+	cfg               config
+	loadErr, shareErr error
+	server            *http.Server
+	link              string
+	watching          bool
+	paused            bool
+	previews          int
+	idle              *time.Timer
+	changes           chan struct{}
+	pinned            string
+	refresh           domain.RefreshSeconds
+	active            map[string]*connection
+	total             []domain.SystemPoint
+	members           []sourceStamp
+	wg                sync.WaitGroup
+}
+
+type connection struct {
+	cancel   context.CancelFunc
+	boot, os string
+	points   []domain.SystemPoint
+	err      error
+}
+
+const shareKey = "remote:share"
+
+func New(ctx context.Context, path string, vault Vault, latest latestFunc) *Monitor {
+	m := &Monitor{changes: make(chan struct{}, 1), ctx: ctx, path: path, vault: vault, latest: latest, active: make(map[string]*connection)}
+	data, err := os.ReadFile(path)
+	if err == nil {
+		var cfg config
+		if json.Unmarshal(data, &cfg) != nil || !cfg.valid() {
+			m.loadErr = ErrConfig
+		} else {
+			m.cfg = cfg
+		}
+	} else if !errors.Is(err, os.ErrNotExist) || path == "" {
+		m.loadErr = ErrConfig
+	}
+	if m.cfg.Share != "" {
+		go m.restore()
+	}
+	context.AfterFunc(ctx, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.idle != nil {
+			m.idle.Stop()
+			m.idle = nil
+		}
+		if m.server != nil {
+			m.server.Close()
+		}
+	})
+	return m
+}
+
+func (cfg config) valid() bool {
+	if cfg.Share != "" && !privateAddress(cfg.Share) {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, d := range cfg.Devices {
+		if seen[d.ID] || len(d.ID) < 26 || len(d.ID) > 64 || !sshName.MatchString(d.ID) || d.Name == "" || !validName(d.Name) {
+			return false
+		}
+		seen[d.ID] = true
+		if d.Direct {
+			if !privateAddress(d.Address) {
+				return false
+			}
+		} else if _, err := sshArgs(d.Address, 0); err != nil {
+			return false
+		}
+	}
+	return len(cfg.Devices) <= 32
+}
+
+func validName(name string) bool {
+	return utf8.RuneCountInString(name) <= 60 && strings.IndexFunc(name, unicode.IsControl) < 0
+}
+
+func (m *Monitor) Devices() []Device { return m.config().Devices }
+
+func (m *Monitor) config() config {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return config{Devices: slices.Clone(m.cfg.Devices), Share: m.cfg.Share}
+}
+
+// A device keeps its ID across edits, including changes to its endpoint.
+// Only the affected stream needs to restart after the edit succeeds.
+type endpointEdit struct {
+	id        string
+	wasDirect bool
+	link      string
+}
+
+func (m *Monitor) save(cfg config, edit endpointEdit) error {
+	if m.loadErr != nil || m.ctx.Err() != nil || !cfg.valid() {
+		return ErrConfig
+	}
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	tmp := m.path + ".tmp"
+	if err != nil || os.MkdirAll(filepath.Dir(m.path), 0700) != nil || os.WriteFile(tmp, data, 0600) != nil {
+		return ErrConfig
+	}
+	// Stage the file first. If the vault is locked, the device stays editable
+	// and a failed removal can be retried without losing the old link.
+	defer os.Remove(tmp)
+	key := "remote:" + edit.id
+	var previous []byte
+	if edit.wasDirect {
+		previous, err = m.vault.Get(key)
+		if err != nil {
+			return ErrVault
+		}
+	}
+	if edit.link != "" {
+		err = m.vault.Set(key, []byte(edit.link))
+	} else if edit.wasDirect {
+		err = m.vault.Delete(key)
+	}
+	if err != nil {
+		return ErrVault
+	}
+	if os.Rename(tmp, m.path) != nil {
+		if len(previous) > 0 {
+			err = m.vault.Set(key, previous)
+		} else if edit.link != "" {
+			err = m.vault.Delete(key)
+		}
+		if err != nil {
+			return ErrVault
+		}
+		return ErrConfig
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cfg = cfg
+	m.disconnectLocked(edit.id)
+	m.syncLocked()
+	m.notifyLocked()
+	return nil
+}
+
+func (m *Monitor) Save(d Device, link string) error {
+	m.edit.Lock()
+	defer m.edit.Unlock()
+	cfg := m.config()
+	index := slices.IndexFunc(cfg.Devices, func(old Device) bool { return d.ID == old.ID })
+	if d.ID != "" && index < 0 {
+		return ErrConfig
+	}
+	d.Address = strings.TrimSpace(d.Address)
+	d.Name = strings.TrimSpace(d.Name)
+	link = strings.TrimSpace(link)
+	if d.Direct {
+		if link != "" {
+			inv, err := parseLink(link)
+			if err != nil {
+				return err
+			}
+			d.Address = inv.address
+			if d.Address == cfg.Share {
+				return ErrDuplicate
+			}
+		} else if index < 0 || !cfg.Devices[index].Direct || d.Address != cfg.Devices[index].Address {
+			return ErrPair
+		}
+	} else if _, err := sshArgs(d.Address, 0); err != nil || link != "" {
+		return ErrAddress
+	}
+	if d.Name == "" || index >= 0 && d.Name == cfg.Devices[index].Name && d.Name == cfg.Devices[index].HostLabel() {
+		d.Name = d.HostLabel()
+	}
+	if !validName(d.Name) {
+		return ErrAddress
+	}
+	for _, old := range cfg.Devices {
+		if old.ID != d.ID && (strings.EqualFold(old.Name, d.Name) || old.Direct == d.Direct && strings.EqualFold(old.Address, d.Address)) {
+			return ErrDuplicate
+		}
+	}
+	var edit endpointEdit
+	if index < 0 {
+		if len(cfg.Devices) >= 32 {
+			return ErrConfig
+		}
+		d.ID = rand.Text()
+		cfg.Devices = append(cfg.Devices, d)
+		if link != "" {
+			edit = endpointEdit{id: d.ID, link: link}
+		}
+	} else {
+		old := cfg.Devices[index]
+		if old.Direct != d.Direct || old.Address != d.Address || link != "" {
+			edit = endpointEdit{id: d.ID, wasDirect: old.Direct, link: link}
+		}
+		cfg.Devices[index] = d
+	}
+	return m.save(cfg, edit)
+}
+
+func (m *Monitor) Remove(id string) error {
+	m.edit.Lock()
+	defer m.edit.Unlock()
+	cfg := m.config()
+	i := slices.IndexFunc(cfg.Devices, func(d Device) bool { return d.ID == id })
+	if i < 0 {
+		return ErrConfig
+	}
+	d := cfg.Devices[i]
+	cfg.Devices = slices.Delete(cfg.Devices, i, i+1)
+	return m.save(cfg, endpointEdit{id: d.ID, wasDirect: d.Direct})
+}
+
+func (m *Monitor) restore() {
+	// At login the tunnel interface may come up after the app.
+	for m.ctx.Err() == nil && m.RetryShare() == ErrBind {
+		select {
+		case <-m.ctx.Done():
+			return
+		case <-time.After(15 * time.Second):
+		}
+	}
+}
+
+func (m *Monitor) RetryShare() error {
+	m.edit.Lock()
+	defer m.edit.Unlock()
+	m.mu.Lock()
+	address, running := m.cfg.Share, m.server != nil
+	m.mu.Unlock()
+	if address == "" || running {
+		return nil
+	}
+	data, err := m.vault.Get(shareKey)
+	var id identity
+	if err != nil || json.Unmarshal(data, &id) != nil || len(id.Seed) != 32 {
+		err = ErrVault
+	} else {
+		_, err = parseLink(id.link(address))
+		if err == nil {
+			err = m.listen(address, id)
+		}
+	}
+	m.mu.Lock()
+	if err == nil || m.shareErr != err {
+		m.shareErr = err
+		m.notifyLocked()
+	}
+	m.mu.Unlock()
+	return err
+}
+
+func (m *Monitor) listen(address string, id identity) error {
+	l, err := net.Listen("tcp", net.JoinHostPort(address, sharePort))
+	if err != nil {
+		return ErrBind
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.ctx.Err() != nil {
+		l.Close()
+		return ErrBind
+	}
+	m.server = serve(l, id, m.latest)
+	m.link = id.link(address)
+	m.shareErr = nil
+	return nil
+}
+
+func (m *Monitor) Link() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.link
+}
+
+// Stopping sharing revokes every outstanding invitation, including on restart.
+func (m *Monitor) Share(address string) error {
+	m.edit.Lock()
+	defer m.edit.Unlock()
+	cfg := m.config()
+	if address == "" {
+		// Stop the listener even if persistence has become unavailable.
+		m.stopSharing()
+		cfg.Share = ""
+		err := m.save(cfg, endpointEdit{})
+		vaultErr := m.vault.Delete(shareKey)
+		if err != nil {
+			return err
+		}
+		if vaultErr != nil {
+			return ErrVault
+		}
+		return nil
+	}
+	m.mu.Lock()
+	loadErr := m.loadErr
+	m.mu.Unlock()
+	if loadErr != nil {
+		return loadErr
+	}
+	if cfg.Share != "" || !slices.ContainsFunc(Addresses(), func(a Address) bool { return a.IP == address }) {
+		return ErrBind
+	}
+	id, err := newIdentity(address)
+	if err != nil {
+		return ErrVault
+	}
+	data, err := json.Marshal(id)
+	if err != nil || m.vault.Set(shareKey, data) != nil {
+		return ErrVault
+	}
+	cfg.Share = address
+	if err = m.listen(address, id); err == nil {
+		if err = m.save(cfg, endpointEdit{}); err == nil {
+			return nil
+		}
+		m.stopSharing()
+	}
+	_ = m.vault.Delete(shareKey)
+	return err
+}
+
+func (m *Monitor) stopSharing() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.server != nil {
+		m.server.Close()
+	}
+	m.server, m.link, m.shareErr = nil, "", nil
+	m.notifyLocked()
+}
+
+// The first reading and availability changes shouldn't wait on the local
+// dashboard's tick. Regular samples keep using that shared rendering cadence.
+func (m *Monitor) Changes() <-chan struct{} { return m.changes }
+
+func (m *Monitor) notifyLocked() {
+	select {
+	case m.changes <- struct{}{}:
+	default:
+	}
+}
+
+// Preview keeps connections shared while the quick view is open. Closing the
+// popover releases its interest without disturbing the main window or pins.
+func (m *Monitor) Preview() func() {
+	m.mu.Lock()
+	m.previews++
+	m.syncLocked()
+	m.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			m.previews--
+			m.releaseLocked()
+		})
+	}
+}
+
+func (m *Monitor) Watch(on bool, refresh domain.RefreshSeconds) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if on && m.refresh.Seconds() != refresh.Seconds() {
+		m.stopLocked()
+	}
+	if !on && m.watching {
+		m.watching = false
+		m.releaseLocked()
+		return
+	}
+	m.watching = on
+	if on {
+		m.refresh = refresh
+	}
+	m.syncLocked()
+}
+
+// Pin keeps just the requested menu bar source alive after the window closes.
+// The full device view and the menu bar share a single connection per host.
+func (m *Monitor) Pin(id string, refresh domain.RefreshSeconds) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.refresh.Seconds() != refresh.Seconds() {
+		m.stopLocked()
+	}
+	m.refresh, m.pinned = refresh, id
+	m.syncLocked()
+}
+
+// Pause only outbound monitoring. Other computers may still be observing
+// this computer through an explicitly enabled share.
+func (m *Monitor) Pause(paused bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.paused == paused {
+		return
+	}
+	m.paused = paused
+	if !paused && m.shareErr == ErrVault && m.cfg.Share != "" && m.server == nil {
+		go m.restore()
+	}
+	if paused && m.idle != nil {
+		m.idle.Stop()
+		m.idle = nil
+	}
+	m.syncLocked()
+	m.notifyLocked()
+}
+
+func (m *Monitor) stopLocked() {
+	for _, c := range m.active {
+		c.cancel()
+	}
+	clear(m.active)
+	m.total = nil
+}
+
+func (m *Monitor) allLocked() bool {
+	return m.watching || m.previews > 0 || m.pinned == TotalID || m.pinned == OverviewID
+}
+
+// Briefly retain the same streams while moving between the popover, main
+// dashboard and settings. An explicit pause or removal always wins.
+func (m *Monitor) releaseLocked() {
+	if m.allLocked() || len(m.active) == 0 || m.ctx.Err() != nil {
+		return
+	}
+	if m.idle != nil {
+		m.idle.Stop()
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(4*time.Second, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.idle != timer {
+			return
+		}
+		m.idle = nil
+		m.syncLocked()
+	})
+	m.idle = timer
+}
+
+func (m *Monitor) syncLocked() {
+	all := m.allLocked()
+	if all && m.idle != nil {
+		m.idle.Stop()
+		m.idle = nil
+	}
+	if m.paused || m.ctx.Err() != nil {
+		m.stopLocked()
+		return
+	}
+	all = all || m.idle != nil
+	if !all && m.pinned == "" {
+		m.stopLocked()
+		return
+	}
+	wanted := func(d Device) bool { return !d.Paused && (all || d.ID == m.pinned) }
+	for id := range m.active {
+		if !slices.ContainsFunc(m.cfg.Devices, func(d Device) bool { return d.ID == id && wanted(d) }) {
+			m.disconnectLocked(id)
+		}
+	}
+	for _, d := range m.cfg.Devices {
+		if !wanted(d) || m.active[d.ID] != nil {
+			continue
+		}
+		ctx, cancel := context.WithCancel(m.ctx)
+		c := &connection{cancel: cancel}
+		m.active[d.ID] = c
+		refresh := m.refresh
+		m.wg.Add(1)
+		go func() {
+			defer m.wg.Done()
+			m.run(ctx, d, c, refresh)
+		}()
+	}
+}
+
+// Wait blocks until active remote stream workers exit or ctx expires.
+func (m *Monitor) Wait(ctx context.Context) {
+	done := make(chan struct{})
+	go func() {
+		m.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
+func (m *Monitor) disconnectLocked(id string) {
+	if c := m.active[id]; c != nil {
+		c.cancel()
+		delete(m.active, id)
+		m.total = nil
+	}
+}
+
+func (m *Monitor) Retry(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.disconnectLocked(id)
+	m.syncLocked()
+	m.notifyLocked()
+}
+
+func (m *Monitor) run(ctx context.Context, d Device, c *connection, refresh domain.RefreshSeconds) {
+	local := bootID()
+	wait := 3 * time.Second
+	receive := func(v sample) error {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if v.Boot != "" && strings.EqualFold(v.Boot, local) {
+			return ErrDuplicate
+		}
+		now := time.Now()
+		if len(c.points) > 0 && (c.err != nil || !strings.EqualFold(c.boot, v.Boot)) {
+			c.points, m.total = nil, nil
+		}
+		if len(c.points) == 0 {
+			m.notifyLocked()
+		}
+		c.err = nil
+		c.boot, c.os = strings.ToLower(v.Boot), v.OS
+		c.points = appendPoint(c.points, v.point(now, refresh))
+		wait = 3 * time.Second
+		return nil
+	}
+	stream := func() error { return sshStream(ctx, d.Address, refresh, receive) }
+	if d.Direct {
+		m.edit.Lock()
+		if ctx.Err() != nil {
+			m.edit.Unlock()
+			return
+		}
+		data, err := m.vault.Get("remote:" + d.ID)
+		m.edit.Unlock()
+		if ctx.Err() != nil {
+			return
+		}
+		inv, parseErr := parseLink(string(data))
+		if err != nil || parseErr != nil || inv.address != d.Address {
+			m.mu.Lock()
+			c.err = ErrPair
+			if err != nil {
+				c.err = ErrVault
+			}
+			m.notifyLocked()
+			m.mu.Unlock()
+			return
+		}
+		stream = func() error { return inv.stream(ctx, refresh, receive) }
+	}
+	for ctx.Err() == nil {
+		err := stream()
+		if ctx.Err() != nil {
+			return
+		}
+		m.mu.Lock()
+		if c.err != err {
+			m.notifyLocked()
+		}
+		c.err = err
+		m.mu.Unlock()
+		switch err {
+		case ErrPair, ErrDuplicate, ErrTrust, ErrAuth, ErrSSH, ErrAddress:
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, time.Minute)
+	}
+}

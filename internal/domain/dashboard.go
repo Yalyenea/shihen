@@ -9,6 +9,7 @@ import (
 type Range int
 
 const (
+	AllTime     Range = -3
 	Last24Hours Range = -2
 	Custom      Range = -1
 	Today       Range = 1
@@ -35,6 +36,9 @@ func ResolveWindow(now time.Time, r Range, customFromMS, customToMS int64) Windo
 			to = customToMS
 		}
 		return Window{Range: Custom, FromMS: customFromMS, ToMS: to, Location: now.Location()}
+	}
+	if r == AllTime {
+		return Window{Range: r, ToMS: now.UnixMilli(), Location: now.Location()}
 	}
 	if r == Last24Hours {
 		return Window{Range: r, FromMS: now.Add(-24 * time.Hour).UnixMilli(), ToMS: now.UnixMilli(), Location: now.Location()}
@@ -109,6 +113,7 @@ const AIUsageInterval = 30 * time.Minute
 
 // AIBucket aggregates AI token and request totals for one time slot.
 type AIBucket struct {
+	DailyTokens   int64 `json:",omitempty"`
 	InputTokens   int64
 	CachedTokens  int64
 	OutputTokens  int64
@@ -131,16 +136,16 @@ type Bucket struct {
 
 // AITotal aggregates AI usage metrics per AIGroup across the selected Window.
 type AITotal struct {
+	DailyTokens int64 `json:",omitempty"`
 	AIGroup
-	InputTokens        *int64
-	OutputTokens       *int64
-	CachedTokens       *int64
-	CacheWriteTokens   *int64
-	ReasoningTokens    *int64 // Included in OutputTokens when reported.
-	Requests           *int64
-	Sessions           *int64
-	PartialRequests    bool
-	EstimatedUSDMicros *int64
+	InputTokens      *int64
+	OutputTokens     *int64
+	CachedTokens     *int64
+	CacheWriteTokens *int64
+	ReasoningTokens  *int64 // Included in OutputTokens when reported.
+	Requests         *int64
+	Sessions         *int64
+	PartialRequests  bool
 }
 
 // History is read-only and shared by all snapshots of one query revision.

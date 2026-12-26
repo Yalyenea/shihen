@@ -3,3 +3,5 @@
 package main
 
 func migrateLoginItem() error { return nil }
+
+func lockedAtLaunch() bool { return false }

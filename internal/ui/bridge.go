@@ -13,6 +13,7 @@ import (
 
 	"shihen/internal/domain"
 	"shihen/internal/locales"
+	"shihen/internal/remote"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -59,7 +60,7 @@ func (st *appState) disabled() domain.ResourceMask {
 	return st.recording.Get().Disabled(st.keyboard.Get(), st.aiEnabled.Get())
 }
 
-func pageEnabled(page string, off domain.ResourceMask) bool {
+func (st *appState) pageEnabled(page string, off domain.ResourceMask) bool {
 	switch page {
 	case PageApps:
 		return off&domain.ActivityMonitor == 0
@@ -68,26 +69,30 @@ func pageEnabled(page string, off domain.ResourceMask) bool {
 	case PageAI:
 		return off&domain.AIMonitor == 0
 	case PageSystem:
-		return off&domain.SystemMetrics != domain.SystemMetrics
+		return st.host.Devices != nil || off&domain.SystemMetrics != domain.SystemMetrics
 	}
 	return true
 }
 
-func navItems(off domain.ResourceMask) []navItem {
+func (st *appState) navItems(off domain.ResourceMask) []navItem {
 	items := []navItem{
-		{ID: PageOverview, Label: locales.Overview(), Shortcut: ui.ShortcutText(ui.Cmd, ui.Key1), Icon: icoOverview},
+		{ID: PageOverview, Label: locales.Overview(), Shortcut: ui.ShortcutText(ui.Cmd, ui.Key1)},
 		{ID: PageSystem, Label: locales.System(), Shortcut: ui.ShortcutText(ui.Cmd, ui.Key2), Icon: icoSystem},
 		{ID: PageApps, Label: locales.Apps(), Shortcut: ui.ShortcutText(ui.Cmd, ui.Key3), Icon: icoApps},
 		{ID: PageKeys, Label: locales.Keyboard(), Shortcut: ui.ShortcutText(ui.Cmd, ui.Key4), Icon: icoKeys},
 		{ID: PageAI, Label: "AI", Shortcut: ui.ShortcutText(ui.Cmd, ui.Key5), Icon: icoAI},
 		{ID: PageSettings, Label: locales.Settings(), Shortcut: ui.ShortcutText(ui.Cmd, ui.Key6), Icon: icoSettings},
 	}
-	return slices.DeleteFunc(items, func(n navItem) bool { return !pageEnabled(n.ID, off) })
+	return slices.DeleteFunc(items, func(n navItem) bool { return !st.pageEnabled(n.ID, off) })
 }
 
 // HostActions connects the pure UI package to OS/host actions owned by cmd/shihen.
 // Zero values are valid for headless tests via Root(dash).
 type HostActions struct {
+	Devices              *remote.Monitor
+	TraySelection        *ui.Signal[TrayConfig]
+	DeviceRevision       *ui.Signal[int]
+	CopyLink             func(string)
 	Backups              *BackupHost
 	Screenshot           *ScreenshotHost
 	Accounts             domain.AccountManager
@@ -121,12 +126,19 @@ type HostActions struct {
 	Temperatures         func(domain.ResourceMask) domain.Temperatures
 	PickDiskFolder       func() (string, error)
 	RevealDiskItem       func(string)
+	FileIcon             func(string, int) ([]byte, error)
 	ExportData           func(format string, win domain.Window) (string, error)
 	NavSignal            *ui.Signal[Destination]
 }
 
 // appState owns reactive UI signals for a mounted window.
 type appState struct {
+	devices         *ui.Signal[*remote.View]
+	deviceHealth    *ui.Memo[deviceProblem]
+	revealDevice    *ui.Signal[string]
+	deviceJump      *ui.Signal[Destination]
+	deviceList      *ui.Memo[[]remote.Device]
+	addingDevice    bool
 	temperatures    *ui.Signal[domain.Temperatures]
 	scroll          ui.Element
 	ranking         ui.Element
@@ -148,6 +160,7 @@ type appState struct {
 // MyGo rebuilds the native view on a locale change. Keep window preferences,
 // navigation and the latest snapshot outside that view's subscription lifetime.
 type windowState struct {
+	deviceID     *ui.Signal[string]
 	storageBusy  atomic.Bool
 	drive        driveReading
 	recording    *ui.Signal[domain.HistorySettings]
@@ -219,6 +232,7 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		retention = *host.RetentionDays
 	}
 	state := &windowState{
+		deviceID:       ui.NewSignal(""),
 		recording:      ui.NewSignal(host.HistorySettings),
 		aiSettings:     host.AISettings,
 		aiEnabled:      ui.NewSignal(!host.AISettings.Disabled),
@@ -255,6 +269,9 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		statsFailed:    ui.NewSignal(false),
 		loginError:     ui.NewSignal(""),
 		settingsNotice: ui.NewSignal(""),
+	}
+	if host.TraySelection != nil {
+		state.trayCfg = host.TraySelection
 	}
 	state.setSeparateRanges(host.SeparateRanges)
 	return state
@@ -322,6 +339,8 @@ func formatRangeLabel(r domain.Range, from, to int64) string {
 		return locales.WeeksTwo()
 	case domain.Days30:
 		return locales.DaysThirty()
+	case domain.AllTime:
+		return locales.AllTime()
 	case domain.Days90:
 		return locales.DaysNinety()
 	case domain.Custom:
@@ -356,6 +375,7 @@ func (st *appState) setSidebarOpen(on bool) {
 // Destination carries the clicked metric even when CPU and GPU share a tab.
 type Destination struct {
 	Page        string
+	DeviceID    string
 	SettingsTab string
 	Metric      domain.ResourceMask
 	App, AppID  string
@@ -366,6 +386,18 @@ func (st *appState) openDestination(target Destination) {
 	st.scroll.ScrollTo(0, 0)
 	if target.Page == PageSettings && target.SettingsTab != "" {
 		st.openSettings(target.SettingsTab)
+		return
+	}
+	if target.Page == PageSystem && target.DeviceID != "" {
+		id := target.DeviceID
+		if id == remote.OverviewID {
+			id = ""
+		}
+		st.deviceID.Set(id)
+		st.openLiveSystem(sysTabDevices)
+		if st.deviceJump != nil {
+			st.deviceJump.Set(target)
+		}
 		return
 	}
 	if target.Page == PageAI {
@@ -699,14 +731,4 @@ func permissionName(p domain.Permission) string {
 		return locales.SessionRead()
 	}
 	return string(p)
-}
-
-func keyboardPermissionAction(p domain.Permission) string {
-	switch p {
-	case domain.InputMonitoring:
-		return locales.InputGuide()
-	case domain.KeyboardDevice:
-		return locales.KeyboardGuide()
-	}
-	return ""
 }

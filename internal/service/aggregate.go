@@ -103,6 +103,13 @@ func (a *aggregate) ingest(source string, ev domain.Event) {
 		a.attributeLoad(*ev.AppResources)
 		a.appResources(*ev.AppResources)
 	case ev.AI != nil:
+		if source == "ai:claude" {
+			for _, d := range ev.AI.Daily {
+				if d.StartMS >= a.cutoff {
+					a.batch.AI.Daily = append(a.batch.AI.Daily, d)
+				}
+			}
+		}
 		for _, u := range ev.AI.Usage {
 			if a.cutoff > 0 && u.AtMS < a.cutoff {
 				continue
@@ -324,7 +331,7 @@ func (a *aggregate) appResources(f domain.AppResourceFrame) {
 
 func (a *aggregate) pending() bool {
 	b := a.batch
-	return len(b.Anomalies)+len(b.Sessions)+len(b.Keys)+len(b.System)+len(b.AppResources)+len(b.AI.Usage)+len(b.AI.Quotas)+len(b.AI.Cursors)+len(b.AI.ReplacedCodexIDs) > 0
+	return len(b.Anomalies)+len(b.Sessions)+len(b.Keys)+len(b.System)+len(b.AppResources)+len(b.AI.Usage)+len(b.AI.Quotas)+len(b.AI.Daily)+len(b.AI.Cursors)+len(b.AI.ReplacedCodexIDs) > 0
 }
 
 func (a *aggregate) clearKeyboardStatus() {

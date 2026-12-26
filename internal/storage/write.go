@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"shihen/internal/domain"
@@ -27,6 +28,9 @@ func (s *store) Write(ctx context.Context, b domain.Batch) error {
 	}
 	for _, k := range b.Keys {
 		s.invalidateDays(k.MinuteMS)
+	}
+	for _, d := range b.AI.Daily {
+		s.invalidateDays(d.StartMS - (24 * time.Hour).Milliseconds())
 	}
 	for _, u := range b.AI.Usage {
 		s.invalidateDays(u.AtMS)
@@ -159,12 +163,27 @@ func writeAppResources(tx *sqlite.Tx, block []domain.AppResourceMinute) error {
 
 func (s *store) writeAI(tx *sqlite.Tx, page domain.AIPage) error {
 	var cleared int64
-	if len(page.Usage)+len(page.Quotas) > 0 {
+	if len(page.Daily)+len(page.Usage)+len(page.Quotas) > 0 {
 		rows, err := tx.Query("SELECT cleared_ms FROM ai_history WHERE id=1")
 		if err != nil {
 			return err
 		}
 		cleared = rows.Values[0][0].(int64)
+	}
+	for _, d := range page.Daily {
+		if cleared > 0 && d.StartMS <= cleared {
+			continue
+		}
+		// Calendar dates shift across timezones; drop overlapping spans for the
+		// same model so a timezone change replaces rather than double-counts.
+		if _, err := tx.Execute(`DELETE FROM ai_daily WHERE model=? AND start_ms<? AND end_ms>? AND start_ms!=?`,
+			d.Model, d.EndMS, d.StartMS, d.StartMS); err != nil {
+			return err
+		}
+		if _, err := tx.Execute(`INSERT INTO ai_daily(start_ms,end_ms,model,tokens) VALUES(?,?,?,?)
+ ON CONFLICT(start_ms,model) DO UPDATE SET tokens=excluded.tokens,end_ms=excluded.end_ms WHERE tokens!=excluded.tokens OR end_ms!=excluded.end_ms`, d.StartMS, d.EndMS, d.Model, d.Tokens); err != nil {
+			return err
+		}
 	}
 	for _, id := range page.ReplacedCodexIDs {
 		if _, err := tx.Execute("DELETE FROM ai_usage WHERE substr(event_id,1,8)=substr(unhex(?1),1,8) AND source='ai:codex' AND event_id=unhex(?1)", id); err != nil {
@@ -209,10 +228,10 @@ func (s *store) writeAI(tx *sqlite.Tx, page domain.AIPage) error {
 			}
 		}
 		_, err = tx.Execute(`INSERT OR REPLACE INTO ai_usage(rowid,source,event_id,at_ms,series,
- input_tokens,output_tokens,cached_tokens,requests,reasoning_tokens,cache_write_tokens,estimated_usd_micros)
- VALUES(?12,?1,CASE WHEN length(?2)=64 AND lower(hex(unhex(?2)))=?2 THEN unhex(?2) ELSE ?2 END,?3,
- ?4,?5,?6,?7,?8,?9,?10,?11)`, u.Source, u.EventID, u.AtMS, keys.Values[0][0],
-			value(u.InputTokens), value(u.OutputTokens), value(u.CachedTokens), value(u.Requests), value(u.ReasoningTokens), value(u.CacheWriteTokens), value(u.EstimatedUSDMicros), rowID)
+ input_tokens,output_tokens,cached_tokens,requests,reasoning_tokens,cache_write_tokens)
+ VALUES(?11,?1,CASE WHEN length(?2)=64 AND lower(hex(unhex(?2)))=?2 THEN unhex(?2) ELSE ?2 END,?3,
+ ?4,?5,?6,?7,?8,?9,?10)`, u.Source, u.EventID, u.AtMS, keys.Values[0][0],
+			value(u.InputTokens), value(u.OutputTokens), value(u.CachedTokens), value(u.Requests), value(u.ReasoningTokens), value(u.CacheWriteTokens), rowID)
 		if err != nil {
 			return err
 		}

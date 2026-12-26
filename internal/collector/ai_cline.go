@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -64,7 +63,7 @@ func newUsageDocuments(agent string, sources func(string) []usageDocument) sourc
 		docs := sources(home)
 		h := health{}
 		return poll(ctx, 15*time.Second, func() error {
-			from := startDay(time.Now()).AddDate(0, 0, -89)
+			from := usageStart
 			st := status(id, "usage", domain.Unsupported)
 			st.Detail = "no_sessions"
 			for _, doc := range docs {
@@ -141,7 +140,7 @@ func (s *scanner) readDocuments(ctx context.Context, d usageDocument, from time.
 		key := c.hash(s.source, path)
 		cur := s.cursors[key]
 		c.File = c.hash(strconv.FormatInt(info.ModTime().UnixNano(), 10))
-		c.UsageVersion = 1
+		c.UsageVersion = 2
 		generation, err := json.Marshal(c)
 		if err != nil {
 			return err
@@ -199,7 +198,6 @@ func (d usageDocument) read(root *os.Root, rel string, info os.FileInfo, c *chec
 
 type clineMetrics struct {
 	InputTokens, OutputTokens, CacheReadTokens, CacheWriteTokens int64
-	Cost                                                         *float64
 }
 
 func (m clineMetrics) usage(c *checkpoint, id, provider, model string, ts int64, from time.Time) *domain.Usage {
@@ -216,9 +214,6 @@ func (m clineMetrics) usage(c *checkpoint, id, provider, model string, ts int64,
 	u := c.usage("cline", modelName(provider), model, c.hash(c.Session, id), time.UnixMilli(ts), t)
 	if m.CacheWriteTokens > 0 {
 		u.CacheWriteTokens = new(m.CacheWriteTokens)
-	}
-	if m.Cost != nil && *m.Cost > 0 && *m.Cost < math.MaxInt64/1e6 {
-		u.EstimatedUSDMicros = new(int64(math.Round(*m.Cost * 1e6)))
 	}
 	return &u
 }
@@ -279,12 +274,11 @@ func clineLegacy(dec *json.Decoder, c *checkpoint, from time.Time) ([]domain.Usa
 		}
 		var p struct {
 			TokensIn, TokensOut, CacheReads, CacheWrites int64
-			Cost                                         *float64
 		}
 		if json.Unmarshal([]byte(event.Text), &p) != nil || p.TokensIn < 0 || p.TokensIn > 1e12 || p.CacheReads < 0 || p.CacheReads > 1e12 || p.CacheWrites < 0 || p.CacheWrites > 1e12 {
 			continue
 		}
-		m := clineMetrics{p.TokensIn + p.CacheReads + p.CacheWrites, p.TokensOut, p.CacheReads, p.CacheWrites, p.Cost}
+		m := clineMetrics{p.TokensIn + p.CacheReads + p.CacheWrites, p.TokensOut, p.CacheReads, p.CacheWrites}
 		if u := m.usage(c, strconv.FormatInt(event.TS, 10), event.ModelInfo.ProviderID, event.ModelInfo.ModelID, event.TS, from); u != nil {
 			u.Requests = new(int64(1))
 			rows = append(rows, *u)

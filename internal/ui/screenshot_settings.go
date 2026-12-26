@@ -55,7 +55,6 @@ func screenshotSettings(st *appState) {
 						rec.Style(s.Width(170)).OnChange(apply)
 					})
 				}
-				ui.Text(locales.ShotHelp()).Style(stMuted, s.Width(s.Fill))
 			})
 		})
 		st.settingsGroup(locales.ShotExample(), func() { screenshotExample(mode) })
