@@ -155,7 +155,14 @@ func TestFlyoutSourceSwitch(t *testing.T) {
 	cfg := DefaultTrayConfig()
 	cfg.ShowNet = true
 	cfg.Order = trayOrder{domain.Network, domain.CPU, domain.Memory, domain.GPU, domain.Disk, domain.AIMonitor}
-	tt := ui.NewTester(DeviceFlyout(local, 0, cfg, nil, func(d Destination) { target = d }, nil, nil, m, func(key string) { selected = key; m.Pin(key, 2) }), 348, 900)
+	tt := ui.NewTester(DeviceFlyout(local, 0, cfg, nil, func(d Destination) { target = d }, nil, nil, m, func(edit func(*TrayConfig)) {
+		prev := cfg.DeviceID
+		edit(&cfg)
+		if cfg.DeviceID != prev {
+			selected = cfg.DeviceID
+			m.Pin(cfg.DeviceID, 2)
+		}
+	}), 348, 900)
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
@@ -164,6 +171,10 @@ func TestFlyoutSourceSwitch(t *testing.T) {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
+	}
+	click(locales.SortBy(locales.ShortMemory()))
+	if cfg.RankBy != domain.Memory {
+		t.Fatalf("expected flyout rank persisted as Memory, got %v", cfg.RankBy)
 	}
 	prefix := "菜单栏 · "
 	if runtime.GOOS != "darwin" {

@@ -45,9 +45,13 @@ var stFlyoutRow = s.Of(
 
 // Flyout returns the borderless native view for the menu bar popover panel.
 func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, onOpenMain func(), onNavigate func(Destination), onQuit func(), shot *ScreenshotHost) func() {
+	return flyoutView(snap, off, cfg, onOpenMain, onNavigate, onQuit, shot, nil)
+}
+
+func flyoutView(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, onOpenMain func(), onNavigate func(Destination), onQuit func(), shot *ScreenshotHost, onRank func(domain.ResourceMask)) func() {
 	return func() {
 		flyoutFrame(snap, func() string { return cfg.DeviceID }, onOpenMain, onNavigate, onQuit, shot, func(shoot *screenshots, jump func(Destination)) {
-			flyoutReadings(snap, off, cfg, shoot, jump)
+			flyoutReadings(snap, off, cfg, shoot, jump, onRank)
 		})
 	}
 }
@@ -130,7 +134,7 @@ func flyoutFrame(snap *ui.Signal[*domain.Snapshot], source func() string, onOpen
 	})
 }
 
-func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, shoot *screenshots, jump func(Destination)) {
+func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, shoot *screenshots, jump func(Destination), onRank func(domain.ResourceMask)) {
 	cfg = cfg.normalized()
 	if n := bits.OnesCount16(uint16((domain.CPU | domain.Memory | domain.GPU) &^ off)); n > 0 {
 		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(n, s.Fr(1))), s.Gap(6)).Children(func() {
@@ -210,7 +214,7 @@ func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, 
 		})
 	}
 	if metrics := cfg.trayMetrics(off); len(metrics) > 0 {
-		flyoutApps(shoot, snap, metrics, cfg, jump)
+		flyoutApps(shoot, snap, metrics, cfg, jump, onRank)
 	}
 	if off&domain.ActivityMonitor == 0 {
 		ui.Dynamic(func() {
@@ -273,7 +277,7 @@ func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, 
 	}
 }
 
-func flyoutApps(shoot *screenshots, snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, cfg TrayConfig, jump func(Destination)) {
+func flyoutApps(shoot *screenshots, snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, cfg TrayConfig, jump func(Destination), onRank func(domain.ResourceMask)) {
 	sortBy := ui.NewSignal(cfg.rankIndex(metrics))
 	expanded := ui.NewSignal(false)
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2)).Children(func() {
@@ -288,7 +292,14 @@ func flyoutApps(shoot *screenshots, snap *ui.Signal[*domain.Snapshot], metrics [
 			ui.Text(m.label).Style(
 				stRangeTab, s.Padding(4, 7),
 				s.When(func() bool { return sortBy.Get() == i }, stRangeTabActive),
-			).Label(locales.SortBy(m.label)).Tooltip(m.hint).OnClick(func() { sortBy.Set(i) })
+			).Label(locales.SortBy(m.label)).Tooltip(m.hint).OnClick(func() {
+				if sortBy.Peek() != i {
+					sortBy.Set(i)
+					if onRank != nil {
+						onRank(m.kind)
+					}
+				}
+			})
 		}
 	})
 	ui.DynamicOn(expanded.Get, func(open bool) {

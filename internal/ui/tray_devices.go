@@ -320,29 +320,37 @@ func (st *appState) pinDevice(id string) {
 	})
 }
 
-func DeviceFlyout(local *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, open func(), navigate func(Destination), quit func(), shot *ScreenshotHost, m *remote.Monitor, choose func(string)) func() {
+func DeviceFlyout(local *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, open func(), navigate func(Destination), quit func(), shot *ScreenshotHost, m *remote.Monitor, update func(func(*TrayConfig))) func() {
+	onRank := func(kind domain.ResourceMask) {
+		// Keep local cfg in sync so switching devices and returning within the
+		// same popover reopens on the last selected ranking metric.
+		cfg.RankBy = kind
+		if update != nil {
+			update(func(c *TrayConfig) { c.RankBy = kind })
+		}
+	}
 	if m == nil {
-		return Flyout(local, off, cfg, open, navigate, quit, shot)
+		return flyoutView(local, off, cfg, open, navigate, quit, shot, onRank)
 	}
 	selected := ui.NewSignal(cfg.DeviceID)
 	return func() {
 		options := trayDeviceOptions(m.Devices())
 		if len(options) == 0 {
-			Flyout(local, off, cfg, open, navigate, quit, shot)()
+			flyoutView(local, off, cfg, open, navigate, quit, shot, onRank)()
 			return
 		}
 		ui.OnCleanup(m.Preview())
 		flyoutFrame(local, selected.Peek, open, navigate, quit, shot, func(shoot *screenshots, jump func(Destination)) {
 			trayPicker(options, selected.Get, func(key string) {
 				if key != selected.Peek() {
-					if choose != nil {
-						choose(key)
+					if update != nil {
+						update(func(c *TrayConfig) { c.DeviceID = key })
 					}
 					selected.Set(key)
 				}
 			}, true)
 			ui.Show(func() bool { return selected.Get() == "" }, func() {
-				flyoutReadings(local, off, cfg, shoot, jump)
+				flyoutReadings(local, off, cfg, shoot, jump, onRank)
 			}, func() {
 				view := ui.NewSignal(new(remote.View))
 				frame := ui.NewSignal[*domain.Snapshot](nil)
@@ -366,7 +374,7 @@ func DeviceFlyout(local *ui.Signal[*domain.Snapshot], off domain.ResourceMask, c
 				}, func() {
 					next := cfg
 					next.DeviceID = selected.Peek()
-					flyoutReadings(frame, traySourceOff(next, off), next, shoot, jump)
+					flyoutReadings(frame, traySourceOff(next, off), next, shoot, jump, nil)
 					current := func() remote.Row { return deviceRow(view.Get(), selected.Get()) }
 					ui.Show(func() bool { return current().Latest() == nil }, func() {
 						ui.Text(func() string { return deviceStatus(current()) }).Style(stMuted, s.Padding(0, 6))

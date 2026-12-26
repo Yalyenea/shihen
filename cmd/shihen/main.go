@@ -59,7 +59,7 @@ func main() {
 		flyoutSnap          *ui.Signal[*domain.Snapshot]
 		devices             *remote.Monitor
 		traySelection       *ui.Signal[shihenui.TrayConfig]
-		selectTrayDevice    func(string)
+		updateTrayCfg       func(func(*shihenui.TrayConfig))
 		eng                 *service.Engine
 		dbPath              string
 		lastTrayKey         string
@@ -170,7 +170,7 @@ func main() {
 		panelSnap := ui.NewSignalFunc[*domain.Snapshot](snap, nil)
 		const panelWidth = 348
 		onResize := prepareTrayFlyout(panelWidth)
-		content := shihenui.DeviceFlyout(panelSnap, off, cfg, showMain, navigateMain, mygo.App.Quit, screenshot(&flyout), devices, selectTrayDevice)
+		content := shihenui.DeviceFlyout(panelSnap, off, cfg, showMain, navigateMain, mygo.App.Quit, screenshot(&flyout), devices, updateTrayCfg)
 		panel := mygo.NewFlyout(mygo.FlyoutOptions{
 			Tray:       tr,
 			Placement:  mygo.PlacementBottom,
@@ -508,11 +508,11 @@ func main() {
 			applyTray(snap, cfg)
 		}
 
-		selectTrayDevice = func(id string) {
+		updateTrayCfg = func(edit func(*shihenui.TrayConfig)) {
 			mu.Lock()
 			next, w := trayCfg, win
 			mu.Unlock()
-			next.DeviceID = id
+			edit(&next)
 			onTrayChange(next)
 			if w != nil {
 				w.Update(func() { traySelection.Set(next) })
