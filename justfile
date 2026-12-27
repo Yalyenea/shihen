@@ -70,3 +70,11 @@ install: sign
 [macos]
 open:
     open "$HOME/Applications/Shihen.app"
+
+# 在已连接的 Android 设备上运行开发版
+android:
+    {{mygo}} dev -platform android
+
+# 构建 arm64 Android 安装包
+android-build:
+    {{mygo}} build -platform android/arm64

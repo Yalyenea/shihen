@@ -7,6 +7,7 @@ import (
 
 	"shihen/internal/domain"
 	"shihen/internal/locales"
+	"shihen/internal/remote"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -117,7 +118,7 @@ func overviewLiveSystemStrip(st *appState, off domain.ResourceMask) {
 				st.openLiveSystem(SysTabOverview)
 			})
 		})
-		ui.Row().Style(s.Width(s.Fill), s.Margin(0, -10, 0, -10), s.Wrap(true)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Margin(0, -10, 0, -10), s.Align(s.Start), s.Wrap(true)).Children(func() {
 			item := func(kind domain.ResourceMask, label, tab string, icon *ui.SVG, color s.Color, width float32, value func(*domain.SystemPoint) string) {
 				if off&kind != 0 {
 					return
@@ -130,6 +131,16 @@ func overviewLiveSystemStrip(st *appState, off domain.ResourceMask) {
 						ui.Text(label).Style(stMicroLabel, s.When(hover.Get, s.TextColor(color)))
 					})
 					ui.Text(func() string { return value(latestSystem(st.snap.Get())) }).Style(stNum, s.SingleLine(true), s.When(hover.Get, s.TextColor(color)))
+					if st.host.Devices != nil && kind&(domain.CPU|domain.GPU|domain.Memory) != 0 {
+						temperatureCaption(func() string {
+							if !st.trayCfg.Get().ShowTemperatures || latestSystem(st.snap.Get()) == nil {
+								return ""
+							}
+							var info remote.DeviceInfo
+							info.SetTemperatures(st.temperatureSource().Temperatures(off))
+							return componentLabel(info, kind)
+						})
+					}
 				})
 			}
 			item(domain.CPU, "CPU", SysTabCompute, icoChip, cpuUsage.color, 86, func(pt *domain.SystemPoint) string { return fmtPct(ptCPU(pt)) })

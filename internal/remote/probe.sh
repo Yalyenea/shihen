@@ -1,6 +1,8 @@
 # Executed by sh over stdin. No files, elevated privileges or daemon.
 export LC_ALL=C
 interval=$1
+arch=$(uname -m | tr -cd '[:alnum:]_.-')
+kernel=$(uname -r | tr -cd '[:alnum:]_.+-')
 case "$(uname -s)" in
 Linux)
     boot=$(cat /proc/sys/kernel/random/boot_id)
@@ -16,7 +18,7 @@ Linux)
     if command -v nvidia-smi >/dev/null 2>&1; then gpu=nvidia-smi; fi
     delay=0.15
     while :; do
-        printf '{"OS":"linux","Boot":"%s",' "$boot"
+        printf '{"OS":"linux","Info":{"Arch":"%s","Kernel":"Linux %s"},"Boot":"%s",' "$arch" "$kernel" "$boot"
         awk -v drives=" $drives " -v ports=" $ports " '
             $1=="cpu" {busy=$2+$3+$4+$7+$8+$9; idle=$5+$6}
             $1~/^cpu[0-9]+$/ {cores++}
@@ -57,7 +59,7 @@ Darwin)
         samples=0 total=0
         if [ -n "$ready" ]; then target=$interval; fi
         ready=1
-        printf '{"OS":"darwin","Boot":"%s","CPUCores":%s,"CPUPct":%d,"Load1":%s,"Clock":%s,' "$boot" "$cores" "$((100-idle))" "$load" "$(date +%s)"
+        printf '{"OS":"darwin","Info":{"Arch":"%s","Kernel":"Darwin %s"},"Boot":"%s","CPUCores":%s,"CPUPct":%d,"Load1":%s,"Clock":%s,' "$arch" "$kernel" "$boot" "$cores" "$((100-idle))" "$load" "$(date +%s)"
         vm_stat | awk -v total="$mem" '
             /page size of/ {size=$8}
             /^Anonymous pages:/ {app=$NF+0}

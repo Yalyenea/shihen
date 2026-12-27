@@ -16,7 +16,7 @@ import (
 func desktopTrayPreview(st *appState) {
 	ui.Dynamic(func() {
 		cfg := st.trayCfg.Get().Visible(st.disabled())
-		title, tip := DesktopTrayText("Shihen", st.snap.Get(), cfg)
+		title, tip := DesktopTrayText("Shihen", cfg.TrayFrame(st.snap.Get(), st.temperatureSource(), st.disabled()), cfg)
 		line := func(label, text string) {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Padding(6, 0)).Children(func() {
 				ui.Text(label).Style(stBody, s.FontWeight(s.Medium))
@@ -57,6 +57,12 @@ func trayMetricChoices(st *appState) {
 					label := labels[kind]
 					ui.Text(label).Style(stRangeTab, s.Padding(5, 8), s.When(*cfg.metricFlag(kind), stRangeTabActive)).Label(locales.MetricLabel(label)).OnClick(func() {
 						st.updateTray(func(c *TrayConfig) { v := c.metricFlag(kind); *v = !*v })
+					})
+				}
+				if off&domain.Thermal == 0 {
+					label := locales.DriveTemp()
+					ui.Text(label).Style(stRangeTab, s.Padding(5, 8), s.When(cfg.TrayTemperatures, stRangeTabActive)).Label(locales.MetricLabel(label)).OnClick(func() {
+						st.updateTray(func(c *TrayConfig) { c.TrayTemperatures = !c.TrayTemperatures })
 					})
 				}
 			})

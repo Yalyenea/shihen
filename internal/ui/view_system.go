@@ -61,24 +61,34 @@ func sysTabItems(off domain.ResourceMask) []sysTabItem {
 	return tabs
 }
 
-func viewSystem(st *appState, off domain.ResourceMask) {
-	open := ui.NewSet[string]()
+func (st *appState) systemTabs(off domain.ResourceMask) []sysTabItem {
 	tabs := sysTabItems(off)
 	if st.host.Devices != nil {
 		tabs = append(tabs, sysTabItem{sysTabDevices, locales.Devices()})
 	}
+	return tabs
+}
+
+func (st *appState) activeSystemTab(tabs []sysTabItem) string {
+	id := st.sysTab.Get()
+	for _, tab := range tabs {
+		if tab.ID == id {
+			return id
+		}
+	}
+	if len(tabs) > 0 {
+		return tabs[0].ID
+	}
+	return ""
+}
+
+func viewSystem(st *appState, off domain.ResourceMask) {
+	open := ui.NewSet[string]()
+	tabs := st.systemTabs(off)
 	if len(tabs) == 0 {
 		return
 	}
-	active := func() string {
-		id := st.sysTab.Get()
-		for _, tab := range tabs {
-			if tab.ID == id {
-				return id
-			}
-		}
-		return tabs[0].ID
-	}
+	active := func() string { return st.activeSystemTab(tabs) }
 	st.watchTemperatures(off, active)
 	size := ui.Current().Size()
 	width := settingsWidth(st)
@@ -1333,6 +1343,8 @@ func sysViewNet(st *appState, off domain.ResourceMask, open *ui.Set[string]) {
 				livePlot{height: s.Height(124), grid: true}.draw(st.snap, locales.NetCurve(), netDown, netUp)
 			})
 		})
+
+		ui.Show(func() bool { return st.sysMode.Get() == SysModeLive }, desktopAddresses)
 
 		if off&domain.ActivityMonitor != 0 {
 			return

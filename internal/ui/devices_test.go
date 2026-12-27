@@ -88,6 +88,53 @@ func TestRemoteOnlySystem(t *testing.T) {
 	if !tt.HasText("Add device") || tt.HasText("Performance") {
 		t.Fatal(tt.Texts())
 	}
+	tt.Key(ui.Cmd, ui.Key3)
+	if tt.HasText("Add device") {
+		t.Fatal("failed to leave the devices tab")
+	}
+	tt.Key(ui.Cmd, ui.KeyLeft)
+	if !tt.HasText("Add device") {
+		t.Fatal("back skipped the only available system tab", tt.Texts())
+	}
+}
+
+func TestDeviceDetailRefreshAndTotals(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	m := remote.New(t.Context(), filepath.Join(t.TempDir(), "devices.json"), nil, nil)
+	host := HostActions{Devices: m}
+	now := time.Now()
+	snap := ui.NewSignal(sampleSnapshot(now.UnixMilli()))
+	st := &appState{windowState: newWindowState(snap, DefaultTrayConfig(), nil, host), host: host}
+	st.page.Set(PageSystem)
+	st.sysTab.Set(sysTabDevices)
+	tt := ui.NewTester(func() { st.bindDevices(); viewDevices(st) }, 905, 745)
+	defer tt.Close()
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	next := sampleSnapshot(now.Add(time.Second).UnixMilli())
+	for i := range next.Recent {
+		next.Recent[i].CPUCores = 8
+	}
+	next.Recent[len(next.Recent)-1].BatteryPct = new(76.)
+	snap.Set(next)
+	tt.Frame()
+	if !tt.HasExactText("76%") {
+		t.Fatal("local device did not update without peers", tt.Texts())
+	}
+	if err := m.Save(remote.Device{Address: "desk"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	st.refreshDevices()
+	tt.Frame()
+	for _, label := range []string{"实时监控 · 本机", "设备信息", "实时监控 · 合计"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(label, err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	if st.deviceID.Peek() != remote.TotalID || !tt.HasExactText("性能总览 · CPU") {
+		t.Fatal("total must show live metrics even when device details are selected", tt.Texts())
+	}
 }
 
 func TestComparisonSeries(t *testing.T) {

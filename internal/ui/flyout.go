@@ -78,9 +78,19 @@ func DeviceFlyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cf
 					ui.Text(msg).Style(stMuted, s.TextColor(colRose), s.Width(s.Fill)).OnClick(func() { jump(Destination{Page: PageSettings, SettingsTab: settingsStorage}) })
 				}
 			})
-			flyoutReadings(snap, off, cfg, shoot, jump, func() {
+			localTemperatures := ui.NewMemo(func() remote.DeviceInfo {
+				var info remote.DeviceInfo
+				if cfg.QuickTemperatures && devices != nil && latestSystem(snap.Get()) != nil {
+					info.SetTemperatures(devices.Temperatures(off))
+				}
+				return info
+			})
+			flyoutReadings(snap, off, cfg, localTemperatures.Get, shoot, jump, func() {
 				if devices == nil || !cfg.showDeviceRows(devices.Devices()) {
 					return
+				}
+				if cfg.QuickTemperatures {
+					ui.OnCleanup(devices.RequestTemperatures())
 				}
 				ui.OnCleanup(devices.Preview(refresh, cfg.HiddenRows))
 				shoot.target(ui.Column()).Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
@@ -157,7 +167,7 @@ func (cfg TrayConfig) flyoutMetrics(off domain.ResourceMask) []flyoutMetric {
 	return metrics
 }
 
-func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, shoot *screenshots, jump func(Destination), devices func(), onRank func(domain.ResourceMask)) {
+func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, temperatures func() remote.DeviceInfo, shoot *screenshots, jump func(Destination), devices func(), onRank func(domain.ResourceMask)) {
 	cfg = cfg.normalized()
 	// Hiding a local reading must not change which app rankings can be used.
 	rankings := cfg.trayMetrics(off)
@@ -166,7 +176,11 @@ func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, 
 		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(len(metrics), s.Fr(1))), s.Gap(6)).Children(func() {
 			for _, metric := range metrics {
 				shoot.target(ui.Column()).Style(s.Padding(5, 6), s.Gap(3), s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(colHover))).Label(locales.QuickMetric(metric.label)).OnClick(func() { jump(Destination{Page: PageSystem, Metric: metric.kind}) }).Children(func() {
-					ui.Text(metric.label).Style(stMicroLabel)
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(3)).Children(func() {
+						ui.Text(metric.label).Style(stMicroLabel, s.MinWidth(0), s.SingleLine(true))
+						ui.Spacer()
+						temperatureCaption(func() string { return componentLabel(temperatures(), metric.kind) })
+					})
 					ui.Text(func() string { return fmtPct(metric.value(latestSystem(snap.Get()))) }).Style(stNum, s.FontSize(20), s.FontWeight(s.Semibold))
 					ui.Text(func() string {
 						return trayDetail(latestSystem(snap.Get()), metric.kind)

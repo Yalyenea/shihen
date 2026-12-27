@@ -21,6 +21,7 @@ type sourceStamp struct {
 type Row struct {
 	Device
 	OS     string
+	Info   DeviceInfo
 	Err    error
 	LastMS int64
 	Recent []domain.SystemPoint
@@ -68,8 +69,10 @@ func (m *Monitor) View(now time.Time, snap *domain.Snapshot) View {
 		v.Err = m.shareErr
 	}
 	v.Total.ID = TotalID
-	local := Row{Device: Device{ID: LocalID}, OS: runtime.GOOS}
-	if snap != nil {
+	local := Row{Device: Device{ID: LocalID}, OS: runtime.GOOS, Info: m.info}
+	if m.phone != nil {
+		local.Recent = slices.Clip(m.phone.points)
+	} else if snap != nil {
 		local.Recent = snap.Recent
 	}
 	if p := local.Latest(); p != nil {
@@ -83,7 +86,7 @@ func (m *Monitor) View(now time.Time, snap *domain.Snapshot) View {
 	for _, d := range m.cfg.Devices {
 		row := Row{Device: d}
 		if c := m.active[d.ID]; c != nil {
-			row.OS, row.Err = c.os, c.err
+			row.OS, row.Err, row.Info = c.os, c.err, c.info
 			if n := len(c.points); n > 0 {
 				last := c.points[n-1]
 				row.LastMS = last.AtMS

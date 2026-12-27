@@ -65,7 +65,7 @@ func (st *appState) validateShotShortcut(k, other ui.KeyShortcut) error {
 	if bits.OnesCount8(uint8(k.Mods)) > 1 {
 		return errors.New(locales.ShotLimit())
 	}
-	navigation := k.Mods == ui.Cmd && (k.Key >= ui.Key1 && k.Key <= ui.Key6 || k.Key == ui.KeyComma || k.Key == ui.KeyB)
+	navigation := k.Mods == ui.Cmd && (k.Key >= ui.Key1 && k.Key <= ui.Key6 || k.Key == ui.KeyComma || k.Key == ui.KeyB || k.Key == ui.KeyLeft || k.Key == ui.KeyRight)
 	if k == other || navigation {
 		return errors.New(locales.ShortcutUnavailable())
 	}

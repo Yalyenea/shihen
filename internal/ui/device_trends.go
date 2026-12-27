@@ -210,7 +210,7 @@ func deviceComparison(st *appState, rows []remote.Device, visibleRows func() int
 			})
 		})
 		height := s.Dynamic(func() s.Attr {
-			reserved := float32(290 + (min(len(rows), visibleRows())+1)*54)
+			reserved := float32(290 + (min(len(rows), visibleRows())+1)*st.deviceRowStep(width()))
 			if width() < 780 {
 				reserved -= 48
 			}

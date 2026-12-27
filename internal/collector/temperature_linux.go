@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"shihen/internal/domain"
+	"shihen/internal/sensors"
 )
 
 func Temperatures(off domain.ResourceMask) domain.Temperatures {
@@ -15,12 +16,12 @@ func hwmonTemperatures(root string, off domain.ResourceMask) (t domain.Temperatu
 	dirs, _ := filepath.Glob(filepath.Join(root, "hwmon*"))
 	for _, dir := range dirs {
 		var kind domain.ResourceMask
-		switch sysText(filepath.Join(dir, "name")) {
-		case "jc42", "spd5118":
+		switch sensors.HWMon[sysText(filepath.Join(dir, "name"))] {
+		case "Memory":
 			kind = domain.Memory
-		case "coretemp", "k10temp", "zenpower", "cpu_thermal", "x86_pkg_temp":
+		case "CPU":
 			kind = domain.CPU
-		case "amdgpu", "nouveau", "i915", "xe", "nvidia", "gpu_thermal":
+		case "GPU":
 			kind = domain.GPU
 		default:
 			continue

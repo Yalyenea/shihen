@@ -157,7 +157,7 @@ func TestShareEndpoint(t *testing.T) {
 	}
 	srv := serve(listener, id, func() (domain.SystemPoint, domain.ResourceMask) {
 		return domain.SystemPoint{AtMS: time.Now().UnixMilli(), CPUCores: 8, CPUPct: new(0.), MemUsed: new(int64(5)), MemTotal: new(int64(10)), RxBPS: new(45.), BatteryPct: new(75.)}, domain.Network | domain.Memory
-	})
+	}, nil)
 	defer srv.Close()
 	client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
 	defer client.CloseIdleConnections()
@@ -205,7 +205,7 @@ func TestInvalidConfigIsNotReplaced(t *testing.T) {
 func TestCanceledSSH(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := sshStream(ctx, "host", 1, nil); !errors.Is(err, context.Canceled) {
+	if err := sshStream(ctx, "host", 1, nil, nil); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
@@ -230,7 +230,9 @@ func TestTraySubscriptionSharesWorkers(t *testing.T) {
 	if len(m.active) != 2 || m.active[id] != initial || m.idle != nil {
 		t.Fatal("closing preview interrupted the open dashboard")
 	}
+	stopTemperatures := m.RequestTemperatures()
 	closePreview = m.Preview(3, nil)
+	stopTemperatures()
 	m.Watch(false, 0)
 	if len(m.active) != 2 || m.active[id] != initial || m.idle != nil {
 		t.Fatal("closing dashboard interrupted the open preview")

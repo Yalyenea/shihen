@@ -1,3 +1,5 @@
+//go:build !android && !ios
+
 package main
 
 import (
@@ -284,6 +286,8 @@ func main() {
 				}
 				return lastSnap.Recent[len(lastSnap.Recent)-1], prefs.disabled()
 			})
+			devices.SetTemperatureReader(collector.Temperatures)
+			go func() { devices.SetInfo(remote.DesktopInfo(bootCtx)) }()
 			var asleep bool
 			locked := lockedAtLaunch()
 			devices.Pause(locked)
@@ -371,6 +375,7 @@ func main() {
 			off := prefs.disabled()
 			mu.Unlock()
 			cfg = cfg.Visible(off)
+			snap = cfg.TrayFrame(snap, devices, off)
 			if runtime.GOOS != "darwin" {
 				// Keep the icon: Windows has no tray title and some Linux panels ignore it.
 				title, tip := shihenui.DesktopTrayText(appName, snap, cfg)
@@ -810,9 +815,12 @@ func main() {
 								return
 							}
 							mu.Lock()
-							w, fl, panel, snap := win, flyout, flyoutSnap, lastSnap
+							w, fl, panel, snap, cfg := win, flyout, flyoutSnap, lastSnap, trayCfg
 							mu.Unlock()
 							syncVisible()
+							if cfg.TrayTemperatures {
+								applyTray(snap, cfg)
+							}
 							if w != nil {
 								w.Update(func() { host.DeviceRevision.Set(host.DeviceRevision.Peek() + 1) })
 							}
@@ -1016,20 +1024,6 @@ func guidePermission(ctx context.Context, kind string) {
 	if _, err := permissionflow.Guide(ctx, p, permissionflow.GuideOptions{}); err != nil && ctx.Err() == nil {
 		log.Printf("guide %s: %v", p, err)
 	}
-}
-
-type deviceVault struct{ mygo.SecretsModule }
-
-func (v deviceVault) Get(id string) ([]byte, error) {
-	data, err := v.SecretsModule.Get(id)
-	if errors.Is(err, mygo.ErrSecretNotFound) {
-		return nil, nil
-	}
-	return data, err
-}
-
-func (v deviceVault) Set(id string, data []byte) error {
-	return v.SecretsModule.Set(id, data, mygo.SecretOptions{ThisDeviceOnly: runtime.GOOS == "windows"})
 }
 
 type appPrefs struct {

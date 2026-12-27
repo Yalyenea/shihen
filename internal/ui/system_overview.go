@@ -69,6 +69,15 @@ func drawSystemOverview(st *appState, snap *ui.Signal[*domain.Snapshot], off dom
 				if linked && (tab == SysTabCompute || tab == SysTabMem) {
 					st.temperature(name)
 				}
+				if !linked && (tab == SysTabCompute || tab == SysTabMem) {
+					kind := domain.CPU
+					if tab == SysTabMem {
+						kind = domain.Memory
+					} else if name == "GPU" {
+						kind = domain.GPU
+					}
+					temperatureCaption(func() string { return componentTemperature(st.previewRow(st.deviceID.Get()), kind) })
+				}
 				ui.Show(func() bool { return linked && !compact() }, func() {
 					ui.Icon(icoChevronRight).Style(stChevron, s.TextColor(colSubtle), s.When(hover.Get, s.TextColor(color)))
 				})

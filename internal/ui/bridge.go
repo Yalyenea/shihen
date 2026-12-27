@@ -160,26 +160,28 @@ type appState struct {
 // MyGo rebuilds the native view on a locale change. Keep window preferences,
 // navigation and the latest snapshot outside that view's subscription lifetime.
 type windowState struct {
-	deviceID     *ui.Signal[string]
-	storageBusy  atomic.Bool
-	drive        driveReading
-	recording    *ui.Signal[domain.HistorySettings]
-	aiSettings   domain.AISettings
-	aiEnabled    *ui.Signal[bool]
-	snap         *ui.Signal[*domain.Snapshot]
-	page         *ui.Signal[string]
-	settingsTab  *ui.Signal[string]
-	sysTab       *ui.Signal[string]
-	sysMode      *ui.Signal[string]
-	appFilter    appFilter
-	computeSort  *ui.Signal[string]
-	computeDesc  *ui.Signal[bool]
-	aiAgent      *ui.Signal[string]
-	showAccounts *ui.Signal[bool]
-	aiChartMode  *ui.Signal[string]
-	trayCfg      *ui.Signal[TrayConfig]
-	onTrayChange func(TrayConfig)
-	sidebarOpen  *ui.Signal[bool]
+	navigation     *ui.Signal[pageHistory]
+	showDeviceInfo *ui.Signal[bool]
+	deviceID       *ui.Signal[string]
+	storageBusy    atomic.Bool
+	drive          driveReading
+	recording      *ui.Signal[domain.HistorySettings]
+	aiSettings     domain.AISettings
+	aiEnabled      *ui.Signal[bool]
+	snap           *ui.Signal[*domain.Snapshot]
+	page           *ui.Signal[string]
+	settingsTab    *ui.Signal[string]
+	sysTab         *ui.Signal[string]
+	sysMode        *ui.Signal[string]
+	appFilter      appFilter
+	computeSort    *ui.Signal[string]
+	computeDesc    *ui.Signal[bool]
+	aiAgent        *ui.Signal[string]
+	showAccounts   *ui.Signal[bool]
+	aiChartMode    *ui.Signal[string]
+	trayCfg        *ui.Signal[TrayConfig]
+	onTrayChange   func(TrayConfig)
+	sidebarOpen    *ui.Signal[bool]
 	*rangeState
 	pageRanges     map[string]rangeSelection
 	exportRange    *rangeState
@@ -232,6 +234,8 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		retention = *host.RetentionDays
 	}
 	state := &windowState{
+		navigation:     ui.NewSignalFunc(pageHistory{index: -1}, nil),
+		showDeviceInfo: ui.NewSignal(false),
 		deviceID:       ui.NewSignal(""),
 		recording:      ui.NewSignal(host.HistorySettings),
 		aiSettings:     host.AISettings,
@@ -441,6 +445,9 @@ func (st *appState) openDestination(target Destination) {
 
 func (st *appState) openLiveSystem(tab string) {
 	st.sysMode.Set(SysModeLive)
+	if tab == sysTabDevices {
+		st.showDeviceInfo.Set(false)
+	}
 	st.sysTab.Set(tab)
 	st.page.Set(PageSystem)
 }

@@ -182,6 +182,20 @@ type AppActivity struct {
 	ActiveMS int64
 }
 
+// AppUsageWeek is a local, on-demand report from the phone's usage service.
+type AppUsageWeek struct {
+	Granted bool
+	Days    []AppUsageDay
+}
+
+type AppUsageDay struct {
+	Date     string
+	ActiveMS int64
+	Apps     []AppActivity
+	Partial  bool
+	Missing  bool
+}
+
 // ActivityDay is one local calendar day. Observed distinguishes measured zero from missing data.
 type ActivityDay struct {
 	StartMS, EndMS                 int64
@@ -193,7 +207,8 @@ type ActivityDay struct {
 
 // Snapshot is an immutable frame pushed from the service engine to the UI.
 type Snapshot struct {
-	HistoryRevision uint64 // advances only on a new history query, independently of live samples
+	Temperatures    Temperatures `json:"-"` // live tray rendering only
+	HistoryRevision uint64       // advances only on a new history query, independently of live samples
 	AsOfMS          int64
 	LastCommitMS    int64
 	Selected        Range

@@ -7,6 +7,7 @@ require (
 	github.com/egoist/mygo v1.0.0-beta.14
 	github.com/klauspost/compress v1.18.6
 	github.com/shirou/gopsutil/v4 v4.26.11
+	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/yusufpapurcu/wmi v1.2.4
 	golang.org/x/image v0.46.0
 	golang.org/x/sys v0.50.0

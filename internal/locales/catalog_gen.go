@@ -106,6 +106,102 @@ func (msgs Messages) DeviceOverview() string {
 	return Catalog.Format(msgs.locale, "deviceOverview", nil)
 }
 
+// ShowTemperatures says "预览显示温度"
+// in the language the app shows.
+func ShowTemperatures() string {
+	return Catalog.Say("showTemperatures", nil)
+}
+
+// ShowTemperatures says "预览显示温度"
+// in the language of msgs.
+func (msgs Messages) ShowTemperatures() string {
+	return Catalog.Format(msgs.locale, "showTemperatures", nil)
+}
+
+// QuickTemperatures says "速览显示温度"
+// in the language the app shows.
+func QuickTemperatures() string {
+	return Catalog.Say("quickTemperatures", nil)
+}
+
+// QuickTemperatures says "速览显示温度"
+// in the language of msgs.
+func (msgs Messages) QuickTemperatures() string {
+	return Catalog.Format(msgs.locale, "quickTemperatures", nil)
+}
+
+// UsagePermission says "允许访问使用情况后，可在本机查看最近 7 天的应用时长。应用名单和记录不会共享。"
+// in the language the app shows.
+func UsagePermission() string {
+	return Catalog.Say("usagePermission", nil)
+}
+
+// UsagePermission says "允许访问使用情况后，可在本机查看最近 7 天的应用时长。应用名单和记录不会共享。"
+// in the language of msgs.
+func (msgs Messages) UsagePermission() string {
+	return Catalog.Format(msgs.locale, "usagePermission", nil)
+}
+
+// UsageAllow says "授权查看使用情况"
+// in the language the app shows.
+func UsageAllow() string {
+	return Catalog.Say("usageAllow", nil)
+}
+
+// UsageAllow says "授权查看使用情况"
+// in the language of msgs.
+func (msgs Messages) UsageAllow() string {
+	return Catalog.Format(msgs.locale, "usageAllow", nil)
+}
+
+// UsageError says "无法读取使用情况"
+// in the language the app shows.
+func UsageError() string {
+	return Catalog.Say("usageError", nil)
+}
+
+// UsageError says "无法读取使用情况"
+// in the language of msgs.
+func (msgs Messages) UsageError() string {
+	return Catalog.Format(msgs.locale, "usageError", nil)
+}
+
+// UsageTotal says "应用总时长"
+// in the language the app shows.
+func UsageTotal() string {
+	return Catalog.Say("usageTotal", nil)
+}
+
+// UsageTotal says "应用总时长"
+// in the language of msgs.
+func (msgs Messages) UsageTotal() string {
+	return Catalog.Format(msgs.locale, "usageTotal", nil)
+}
+
+// UsagePartial says "记录不完整"
+// in the language the app shows.
+func UsagePartial() string {
+	return Catalog.Say("usagePartial", nil)
+}
+
+// UsagePartial says "记录不完整"
+// in the language of msgs.
+func (msgs Messages) UsagePartial() string {
+	return Catalog.Format(msgs.locale, "usagePartial", nil)
+}
+
+// UsageMissing says "当天没有可用的记录"
+// in the language the app shows.
+func UsageMissing() string {
+	return Catalog.Say("usageMissing", nil)
+}
+
+// UsageMissing says "当天没有可用的记录"
+// in the language of msgs.
+func (msgs Messages) UsageMissing() string {
+	return Catalog.Format(msgs.locale, "usageMissing", nil)
+}
+
 // DeviceCompare says "对比"
 // in the language the app shows.
 func DeviceCompare() string {
@@ -140,6 +236,294 @@ func Devices() string {
 // in the language of msgs.
 func (msgs Messages) Devices() string {
 	return Catalog.Format(msgs.locale, "devices", nil)
+}
+
+// SettingsSaveFailed says "无法保存设置"
+// in the language the app shows.
+func SettingsSaveFailed() string {
+	return Catalog.Say("settingsSaveFailed", nil)
+}
+
+// SettingsSaveFailed says "无法保存设置"
+// in the language of msgs.
+func (msgs Messages) SettingsSaveFailed() string {
+	return Catalog.Format(msgs.locale, "settingsSaveFailed", nil)
+}
+
+// NetworkAddresses says "IP 地址"
+// in the language the app shows.
+func NetworkAddresses() string {
+	return Catalog.Say("networkAddresses", nil)
+}
+
+// NetworkAddresses says "IP 地址"
+// in the language of msgs.
+func (msgs Messages) NetworkAddresses() string {
+	return Catalog.Format(msgs.locale, "networkAddresses", nil)
+}
+
+// NetworkGateway says "网关"
+// in the language the app shows.
+func NetworkGateway() string {
+	return Catalog.Say("networkGateway", nil)
+}
+
+// NetworkGateway says "网关"
+// in the language of msgs.
+func (msgs Messages) NetworkGateway() string {
+	return Catalog.Format(msgs.locale, "networkGateway", nil)
+}
+
+// CpuFrequency says "CPU 频率"
+// in the language the app shows.
+func CpuFrequency() string {
+	return Catalog.Say("cpuFrequency", nil)
+}
+
+// CpuFrequency says "CPU 频率"
+// in the language of msgs.
+func (msgs Messages) CpuFrequency() string {
+	return Catalog.Format(msgs.locale, "cpuFrequency", nil)
+}
+
+// DeviceInfo says "设备信息"
+// in the language the app shows.
+func DeviceInfo() string {
+	return Catalog.Say("deviceInfo", nil)
+}
+
+// DeviceInfo says "设备信息"
+// in the language of msgs.
+func (msgs Messages) DeviceInfo() string {
+	return Catalog.Format(msgs.locale, "deviceInfo", nil)
+}
+
+// DeviceModel says "型号"
+// in the language the app shows.
+func DeviceModel() string {
+	return Catalog.Say("deviceModel", nil)
+}
+
+// DeviceModel says "型号"
+// in the language of msgs.
+func (msgs Messages) DeviceModel() string {
+	return Catalog.Format(msgs.locale, "deviceModel", nil)
+}
+
+// DeviceKernel says "内核"
+// in the language the app shows.
+func DeviceKernel() string {
+	return Catalog.Say("deviceKernel", nil)
+}
+
+// DeviceKernel says "内核"
+// in the language of msgs.
+func (msgs Messages) DeviceKernel() string {
+	return Catalog.Format(msgs.locale, "deviceKernel", nil)
+}
+
+// DeviceArch says "架构"
+// in the language the app shows.
+func DeviceArch() string {
+	return Catalog.Say("deviceArch", nil)
+}
+
+// DeviceArch says "架构"
+// in the language of msgs.
+func (msgs Messages) DeviceArch() string {
+	return Catalog.Format(msgs.locale, "deviceArch", nil)
+}
+
+// DeviceDisplay says "显示器"
+// in the language the app shows.
+func DeviceDisplay() string {
+	return Catalog.Say("deviceDisplay", nil)
+}
+
+// DeviceDisplay says "显示器"
+// in the language of msgs.
+func (msgs Messages) DeviceDisplay() string {
+	return Catalog.Format(msgs.locale, "deviceDisplay", nil)
+}
+
+// DeviceUptime says "运行时间"
+// in the language the app shows.
+func DeviceUptime() string {
+	return Catalog.Say("deviceUptime", nil)
+}
+
+// DeviceUptime says "运行时间"
+// in the language of msgs.
+func (msgs Messages) DeviceUptime() string {
+	return Catalog.Format(msgs.locale, "deviceUptime", nil)
+}
+
+// DeviceDesktop says "桌面环境"
+// in the language the app shows.
+func DeviceDesktop() string {
+	return Catalog.Say("deviceDesktop", nil)
+}
+
+// DeviceDesktop says "桌面环境"
+// in the language of msgs.
+func (msgs Messages) DeviceDesktop() string {
+	return Catalog.Format(msgs.locale, "deviceDesktop", nil)
+}
+
+// DevicePackages says "软件包"
+// in the language the app shows.
+func DevicePackages() string {
+	return Catalog.Say("devicePackages", nil)
+}
+
+// DevicePackages says "软件包"
+// in the language of msgs.
+func (msgs Messages) DevicePackages() string {
+	return Catalog.Format(msgs.locale, "devicePackages", nil)
+}
+
+// DeviceLocale says "语言区域"
+// in the language the app shows.
+func DeviceLocale() string {
+	return Catalog.Say("deviceLocale", nil)
+}
+
+// DeviceLocale says "语言区域"
+// in the language of msgs.
+func (msgs Messages) DeviceLocale() string {
+	return Catalog.Format(msgs.locale, "deviceLocale", nil)
+}
+
+// DeviceConnection says "连接类型"
+// in the language the app shows.
+func DeviceConnection() string {
+	return Catalog.Say("deviceConnection", nil)
+}
+
+// DeviceConnection says "连接类型"
+// in the language of msgs.
+func (msgs Messages) DeviceConnection() string {
+	return Catalog.Format(msgs.locale, "deviceConnection", nil)
+}
+
+// DeviceCellular says "蜂窝网络"
+// in the language the app shows.
+func DeviceCellular() string {
+	return Catalog.Say("deviceCellular", nil)
+}
+
+// DeviceCellular says "蜂窝网络"
+// in the language of msgs.
+func (msgs Messages) DeviceCellular() string {
+	return Catalog.Format(msgs.locale, "deviceCellular", nil)
+}
+
+// DeviceBatteryTemp says "电池温度"
+// in the language the app shows.
+func DeviceBatteryTemp() string {
+	return Catalog.Say("deviceBatteryTemp", nil)
+}
+
+// DeviceBatteryTemp says "电池温度"
+// in the language of msgs.
+func (msgs Messages) DeviceBatteryTemp() string {
+	return Catalog.Format(msgs.locale, "deviceBatteryTemp", nil)
+}
+
+// DeviceBattery says "电池"
+// in the language the app shows.
+func DeviceBattery() string {
+	return Catalog.Say("deviceBattery", nil)
+}
+
+// DeviceBattery says "电池"
+// in the language of msgs.
+func (msgs Messages) DeviceBattery() string {
+	return Catalog.Format(msgs.locale, "deviceBattery", nil)
+}
+
+// DeviceAvailable says "可用存储"
+// in the language the app shows.
+func DeviceAvailable() string {
+	return Catalog.Say("deviceAvailable", nil)
+}
+
+// DeviceAvailable says "可用存储"
+// in the language of msgs.
+func (msgs Messages) DeviceAvailable() string {
+	return Catalog.Format(msgs.locale, "deviceAvailable", nil)
+}
+
+// DeviceSharePhone says "共享手机"
+// in the language the app shows.
+func DeviceSharePhone() string {
+	return Catalog.Say("deviceSharePhone", nil)
+}
+
+// DeviceSharePhone says "共享手机"
+// in the language of msgs.
+func (msgs Messages) DeviceSharePhone() string {
+	return Catalog.Format(msgs.locale, "deviceSharePhone", nil)
+}
+
+// DevicePhone says "本机"
+// in the language the app shows.
+func DevicePhone() string {
+	return Catalog.Say("devicePhone", nil)
+}
+
+// DevicePhone says "本机"
+// in the language of msgs.
+func (msgs Messages) DevicePhone() string {
+	return Catalog.Format(msgs.locale, "devicePhone", nil)
+}
+
+// DevicePhonePrivacy says "持有链接的人可以在 Shihen …"
+// in the language the app shows.
+func DevicePhonePrivacy() string {
+	return Catalog.Say("devicePhonePrivacy", nil)
+}
+
+// DevicePhonePrivacy says "持有链接的人可以在 Shihen …"
+// in the language of msgs.
+func (msgs Messages) DevicePhonePrivacy() string {
+	return Catalog.Format(msgs.locale, "devicePhonePrivacy", nil)
+}
+
+// DevicePhoneConfirm says "共享手机信息？"
+// in the language the app shows.
+func DevicePhoneConfirm() string {
+	return Catalog.Say("devicePhoneConfirm", nil)
+}
+
+// DevicePhoneConfirm says "共享手机信息？"
+// in the language of msgs.
+func (msgs Messages) DevicePhoneConfirm() string {
+	return Catalog.Format(msgs.locale, "devicePhoneConfirm", nil)
+}
+
+// DeviceStorage says "存储"
+// in the language the app shows.
+func DeviceStorage() string {
+	return Catalog.Say("deviceStorage", nil)
+}
+
+// DeviceStorage says "存储"
+// in the language of msgs.
+func (msgs Messages) DeviceStorage() string {
+	return Catalog.Format(msgs.locale, "deviceStorage", nil)
+}
+
+// DeviceCharge says "电量"
+// in the language the app shows.
+func DeviceCharge() string {
+	return Catalog.Say("deviceCharge", nil)
+}
+
+// DeviceCharge says "电量"
+// in the language of msgs.
+func (msgs Messages) DeviceCharge() string {
+	return Catalog.Format(msgs.locale, "deviceCharge", nil)
 }
 
 // RemoteDirect says "Shihen 直连"
@@ -418,13 +802,13 @@ func (msgs Messages) RemoteConfirm() string {
 	return Catalog.Format(msgs.locale, "remoteConfirm", nil)
 }
 
-// RemotePrivacy says "持有链接的人可以查看已开启的整机资源指标。链接持续有效，停止共享后失效。"
+// RemotePrivacy says "持有链接的人可以查看系统与硬件信息及已开启的整机资源指标。停止共享后链接失效。"
 // in the language the app shows.
 func RemotePrivacy() string {
 	return Catalog.Say("remotePrivacy", nil)
 }
 
-// RemotePrivacy says "持有链接的人可以查看已开启的整机资源指标。链接持续有效，停止共享后失效。"
+// RemotePrivacy says "持有链接的人可以查看系统与硬件信息及已开启的整机资源指标。停止共享后链接失效。"
 // in the language of msgs.
 func (msgs Messages) RemotePrivacy() string {
 	return Catalog.Format(msgs.locale, "remotePrivacy", nil)
@@ -440,6 +824,114 @@ func RemoteRevoke() string {
 // in the language of msgs.
 func (msgs Messages) RemoteRevoke() string {
 	return Catalog.Format(msgs.locale, "remoteRevoke", nil)
+}
+
+// RemoteQR says "显示二维码"
+// in the language the app shows.
+func RemoteQR() string {
+	return Catalog.Say("remoteQR", nil)
+}
+
+// RemoteQR says "显示二维码"
+// in the language of msgs.
+func (msgs Messages) RemoteQR() string {
+	return Catalog.Format(msgs.locale, "remoteQR", nil)
+}
+
+// RemoteHideQR says "收起二维码"
+// in the language the app shows.
+func RemoteHideQR() string {
+	return Catalog.Say("remoteHideQR", nil)
+}
+
+// RemoteHideQR says "收起二维码"
+// in the language of msgs.
+func (msgs Messages) RemoteHideQR() string {
+	return Catalog.Format(msgs.locale, "remoteHideQR", nil)
+}
+
+// RemoteQRFailed says "无法生成二维码"
+// in the language the app shows.
+func RemoteQRFailed() string {
+	return Catalog.Say("remoteQRFailed", nil)
+}
+
+// RemoteQRFailed says "无法生成二维码"
+// in the language of msgs.
+func (msgs Messages) RemoteQRFailed() string {
+	return Catalog.Format(msgs.locale, "remoteQRFailed", nil)
+}
+
+// RemoteScan says "扫码连接"
+// in the language the app shows.
+func RemoteScan() string {
+	return Catalog.Say("remoteScan", nil)
+}
+
+// RemoteScan says "扫码连接"
+// in the language of msgs.
+func (msgs Messages) RemoteScan() string {
+	return Catalog.Format(msgs.locale, "remoteScan", nil)
+}
+
+// RemotePaste says "粘贴链接"
+// in the language the app shows.
+func RemotePaste() string {
+	return Catalog.Say("remotePaste", nil)
+}
+
+// RemotePaste says "粘贴链接"
+// in the language of msgs.
+func (msgs Messages) RemotePaste() string {
+	return Catalog.Format(msgs.locale, "remotePaste", nil)
+}
+
+// RemoteCamera says "无法使用相机，请检查权限。"
+// in the language the app shows.
+func RemoteCamera() string {
+	return Catalog.Say("remoteCamera", nil)
+}
+
+// RemoteCamera says "无法使用相机，请检查权限。"
+// in the language of msgs.
+func (msgs Messages) RemoteCamera() string {
+	return Catalog.Format(msgs.locale, "remoteCamera", nil)
+}
+
+// RemoteInvalidName says "请检查设备名称，最多 60 个字符。"
+// in the language the app shows.
+func RemoteInvalidName() string {
+	return Catalog.Say("remoteInvalidName", nil)
+}
+
+// RemoteInvalidName says "请检查设备名称，最多 60 个字符。"
+// in the language of msgs.
+func (msgs Messages) RemoteInvalidName() string {
+	return Catalog.Format(msgs.locale, "remoteInvalidName", nil)
+}
+
+// RemotePreview says "配对地址"
+// in the language the app shows.
+func RemotePreview() string {
+	return Catalog.Say("remotePreview", nil)
+}
+
+// RemotePreview says "配对地址"
+// in the language of msgs.
+func (msgs Messages) RemotePreview() string {
+	return Catalog.Format(msgs.locale, "remotePreview", nil)
+}
+
+// RemoteConnect says "连接"
+// in the language the app shows.
+func RemoteConnect() string {
+	return Catalog.Say("remoteConnect", nil)
+}
+
+// RemoteConnect says "连接"
+// in the language of msgs.
+func (msgs Messages) RemoteConnect() string {
+	return Catalog.Format(msgs.locale, "remoteConnect", nil)
 }
 
 // RemoteCopy says "复制链接"
@@ -1472,6 +1964,30 @@ func FailedStartup() string {
 // in the language of msgs.
 func (msgs Messages) FailedStartup() string {
 	return Catalog.Format(msgs.locale, "failedStartup", nil)
+}
+
+// NavBack says "上一页"
+// in the language the app shows.
+func NavBack() string {
+	return Catalog.Say("navBack", nil)
+}
+
+// NavBack says "上一页"
+// in the language of msgs.
+func (msgs Messages) NavBack() string {
+	return Catalog.Format(msgs.locale, "navBack", nil)
+}
+
+// NavForward says "下一页"
+// in the language the app shows.
+func NavForward() string {
+	return Catalog.Say("navForward", nil)
+}
+
+// NavForward says "下一页"
+// in the language of msgs.
+func (msgs Messages) NavForward() string {
+	return Catalog.Format(msgs.locale, "navForward", nil)
 }
 
 // ToggleSidebar says "切换侧边栏"

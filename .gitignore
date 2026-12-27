@@ -12,6 +12,20 @@
 *.test
 *.out
 
+# Android builds, local SDK paths and signing credentials
+.gradle/
+.kotlin/
+.cxx/
+local.properties
+key.properties
+keystore.properties
+*.apk
+*.aab
+*.apks
+*.idsig
+*.jks
+*.keystore
+
 # Local runs, test reports and profiling
 .tmp/
 *.log

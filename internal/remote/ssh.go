@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"shihen/internal/domain"
+	"shihen/internal/sensors"
 )
 
 //go:embed probe.sh
@@ -29,9 +31,22 @@ func normalizeLF(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
 
 // Select by installed capabilities before sampling. On macOS the python3
 // executable can be an installer stub if developer tools are absent.
-var probe = `if [ -x /usr/bin/python3 ] && { [ "$(uname -s)" = Linux ] || xcode-select -p >/dev/null 2>&1; }; then
- exec /usr/bin/python3 -ISBu - "$1" <<'SHIHEN_PROBE'
-` + strings.TrimSuffix(normalizeLF(nativeProbe), "\n") + "\nSHIHEN_PROBE\nfi\n" + normalizeLF(shellProbe)
+func sshProbe(temperatures bool) string {
+	data, _ := json.Marshal(map[string]any{"apple": sensors.Apple, "hwmon": sensors.HWMon})
+	catalog := strings.ReplaceAll(string(data), "'", "'\\''")
+	// The script comes from a here-document. Keep stdin on fd 3 for
+	// temperature subscriptions, changing one byte without restarting SSH.
+	return `if [ -x /usr/bin/python3 ] && { [ "$(uname -s)" = Linux ] || xcode-select -p >/dev/null 2>&1; }; then
+ exec /usr/bin/python3 -ISBu - "$1" '` + catalog + `' ` + temperatureFlag(temperatures) + ` 3<&0 <<'SHIHEN_PROBE'
+` + strings.TrimSuffix(normalizeLF(nativeProbe), "\n") + "\nSHIHEN_PROBE\nelse\n" + normalizeLF(shellProbe) + "\nfi\n"
+}
+
+func temperatureFlag(on bool) string {
+	if on {
+		return "1"
+	}
+	return "0"
+}
 
 var (
 	ErrAddress   = errors.New("invalid address")
@@ -99,6 +114,7 @@ func sshArgs(address string, refresh domain.RefreshSeconds) ([]string, error) {
 
 type counters struct {
 	sample
+	TempControl         bool
 	Clock, Busy, Idle   float64
 	Read, Write, Rx, Tx *float64
 	End                 bool
@@ -136,7 +152,7 @@ func (b *logLimit) Write(p []byte) (int, error) {
 
 type receive func(sample) error
 
-func sshStream(parent context.Context, address string, refresh domain.RefreshSeconds, emit receive) error {
+func sshStream(parent context.Context, address string, refresh domain.RefreshSeconds, emit receive, temperatures func() bool) error {
 	args, err := sshArgs(address, refresh)
 	if err != nil {
 		return err
@@ -153,12 +169,16 @@ func sshStream(parent context.Context, address string, refresh domain.RefreshSec
 	}
 	var stderr logLimit
 	cmd.Stderr = &stderr
-	cmd.Stdin = strings.NewReader(probe)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return ErrOffline
 	}
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		return ErrOffline
+	}
+	defer input.Close()
 	if err := cmd.Start(); err != nil {
 		return ErrOffline
 	}
@@ -167,6 +187,12 @@ func sshStream(parent context.Context, address string, refresh domain.RefreshSec
 		timedOut.Store(true)
 		cancel()
 	})
+	requested := temperatures()
+	// A peer can close stdin during authentication. Read the exit status
+	// below to distinguish that from a transport failure.
+	if _, writeErr := io.WriteString(input, sshProbe(requested)); writeErr != nil {
+		input.Close()
+	}
 	scan := bufio.NewScanner(out)
 	var prev counters
 	for scan.Scan() {
@@ -174,6 +200,13 @@ func sshStream(parent context.Context, address string, refresh domain.RefreshSec
 		if json.Unmarshal(scan.Bytes(), &c) != nil || !c.End || c.Clock <= 0 || c.CPUCores <= 0 {
 			err = ErrProbe
 			break
+		}
+		if want := temperatures(); c.TempControl && want != requested {
+			if _, writeErr := io.WriteString(input, temperatureFlag(want)); writeErr != nil {
+				err = ErrOffline
+				break
+			}
+			requested = want
 		}
 		// Both platforms need a baseline for byte rates. The first iostat
 		// CPU value is a since-boot average, not a live measurement.

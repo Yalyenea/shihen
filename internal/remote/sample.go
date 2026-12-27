@@ -17,6 +17,7 @@ import (
 
 // Keep an explicit wire allowlist. In particular, never serialize a Snapshot.
 type sample struct {
+	Info                            DeviceInfo `json:",omitzero"`
 	Boot, OS                        string
 	CPUCores                        int
 	CPUPct, GPUPct, Load1           *float64
@@ -62,7 +63,7 @@ func localSample(p domain.SystemPoint, off domain.ResourceMask) sample {
 }
 
 func (v sample) valid() bool {
-	if len(v.Boot) > 64 || v.OS != "linux" && v.OS != "darwin" && v.OS != "windows" || v.CPUCores < 0 || v.CPUCores > 1<<20 {
+	if !v.Info.valid() || len(v.Boot) > 64 || v.OS != "linux" && v.OS != "darwin" && v.OS != "windows" && v.OS != "android" || v.CPUCores < 0 || v.CPUCores > 1<<20 {
 		return false
 	}
 	for _, n := range []*float64{v.CPUPct, v.GPUPct, v.Load1, v.ReadBPS, v.WriteBPS, v.RxBPS, v.TxBPS} {

@@ -157,6 +157,7 @@ func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask,
 			}
 		}
 	}
+	cfg.trayTemperatures(snap, func(r TrayRow) { fmt.Fprintf(&b, "\n%s", r.text()) })
 	if cfg.HideRanking {
 		return b.String()
 	}

@@ -34,7 +34,7 @@ func (st *appState) bindDevices() {
 		}
 		for i, r := range a.Rows {
 			n := b.Rows[i]
-			if r.Device != n.Device || r.LastMS != n.LastMS || r.OS != n.OS || r.Err != n.Err || len(r.Recent) != len(n.Recent) {
+			if r.Device != n.Device || r.LastMS != n.LastMS || r.OS != n.OS || r.Info != n.Info || r.Err != n.Err || len(r.Recent) != len(n.Recent) {
 				return false
 			}
 		}
@@ -54,14 +54,22 @@ func (st *appState) bindDevices() {
 		return result
 	}, slices.Equal[[]remote.Device])
 	hidden := ui.Current().WindowHidden()
+	onDevicePage := func() bool {
+		return st.page.Get() == PageSystem && st.activeSystemTab(st.systemTabs(st.disabled())) == sysTabDevices
+	}
+	ui.Show(func() bool {
+		if hidden.Get() || !st.trayCfg.Get().ShowTemperatures {
+			return false
+		}
+		return st.page.Get() == PageOverview || onDevicePage()
+	}, func() { ui.OnCleanup(m.RequestTemperatures()) })
 	type subscription struct {
 		active  bool
 		refresh domain.RefreshSeconds
 	}
 	ui.WatchFunc(func() subscription {
 		page := st.page.Get()
-		onlyDevices := st.disabled()&domain.SystemMetrics == domain.SystemMetrics
-		active := page == PageOverview || page == PageSystem && (st.sysTab.Get() == sysTabDevices || onlyDevices) ||
+		active := page == PageOverview || onDevicePage() ||
 			page == PageSettings && st.settingsTab.Get() == settingsDevices
 		return subscription{active && !hidden.Get(), st.recording.Get().Refresh}
 	}, func(s, _ subscription) {
@@ -78,7 +86,7 @@ func (st *appState) bindDevices() {
 		if st.host.DeviceRevision != nil {
 			st.host.DeviceRevision.Get()
 		}
-		if hasActiveDevices(st.deviceList.Get()) {
+		if onDevicePage() || hasActiveDevices(st.deviceList.Get()) {
 			st.snap.Get()
 		}
 		return true
@@ -113,6 +121,25 @@ func (st *appState) bindDevices() {
 func (st *appState) refreshDevices() {
 	v := st.host.Devices.View(time.Now(), st.snap.Peek())
 	st.devices.Set(&v)
+}
+
+// Sensor reads finish independently of the next system snapshot.
+func (st *appState) temperatureSource() *remote.Monitor {
+	if st.host.DeviceRevision != nil {
+		st.host.DeviceRevision.Get()
+	}
+	return st.host.Devices
+}
+
+func (st *appState) previewRow(id string) remote.Row {
+	r := deviceRow(st.devices.Get(), id)
+	if !st.trayCfg.Get().ShowTemperatures {
+		r.Info.SetTemperatures(domain.Temperatures{})
+		r.Info.BatteryTemp = nil
+	} else if id == remote.LocalID && st.host.Devices != nil {
+		r.Info.SetTemperatures(st.temperatureSource().Temperatures(st.disabled()))
+	}
+	return r
 }
 
 type deviceProblem struct{ id, summary string }
@@ -267,6 +294,8 @@ func deviceOS(os string) string {
 		return "Linux"
 	case "windows":
 		return "Windows"
+	case "android":
+		return "Android"
 	}
 	return ""
 }
@@ -283,10 +312,20 @@ func deviceRow(v *remote.View, id string) remote.Row {
 	return remote.Row{}
 }
 
+func (st *appState) deviceRowStep(width float32) int {
+	if st.trayCfg.Get().ShowTemperatures {
+		return 58
+	}
+	if width < 780 {
+		return 48
+	}
+	return 54
+}
+
 func viewDevices(st *appState) {
 	width := settingsWidth(st)
 	size := ui.Current().Size()
-	visibleRows := func() int { return max(4, min(9, int(size.Get().Height-408)/54)) }
+	visibleRows := func() int { return max(4, min(9, int(size.Get().Height-408)/st.deviceRowStep(width()))) }
 	compact := func() bool { return width() < 730 }
 	small := func() bool { return width() < 600 }
 	ui.Dynamic(func() {
@@ -297,8 +336,11 @@ func viewDevices(st *appState) {
 			if empty {
 				action = locales.RemoteAdd()
 			}
-			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(48, 0)).Children(func() {
-				ui.Text(action).Style(stActionBtn).OnClick(func() { st.addingDevice = empty; st.openSettings(settingsDevices) })
+			st.section().Style(s.Width(s.Fill), s.Gap(20)).Children(func() {
+				sectionHeader(locales.DeviceInfo(), func() {
+					ui.Text(action).Style(stActionBtn).OnClick(func() { st.addingDevice = empty; st.openSettings(settingsDevices) })
+				})
+				deviceInfo(func() remote.Row { return st.previewRow(remote.LocalID) }, false)
 			})
 			return
 		}
@@ -352,11 +394,7 @@ func viewDevices(st *appState) {
 			}
 			ui.Show(scrollable, func() {
 				ui.ScrollView().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr {
-					step := 54
-					if width() < 780 {
-						step = 48
-					}
-					return s.Height(float32(visibleRows()*step - 2))
+					return s.Height(float32(visibleRows()*st.deviceRowStep(width()) - 2))
 				})).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(body)
 				})
@@ -374,11 +412,12 @@ func viewDevices(st *appState) {
 }
 
 func deviceDetail(st *appState, id string) {
-	selected := func() remote.Row { return deviceRow(st.devices.Get(), id) }
+	selected := func() remote.Row { return st.previewRow(id) }
 	snap := ui.NewSignal[*domain.Snapshot](nil)
 	ui.Watch(func() *domain.SystemPoint { return selected().Latest() }, func(_, _ *domain.SystemPoint) {
 		snap.Set(&domain.Snapshot{Recent: deviceRow(st.devices.Peek(), id).Recent, AsOfMS: time.Now().UnixMilli()})
 	})
+	info := func() bool { return id != remote.TotalID && st.showDeviceInfo.Get() }
 	ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
 			ui.Row().Style(stInlineLink, s.Padding(4, 0), s.Gap(4), s.Align(s.Center), s.TextColor(colAccent)).Label(locales.DeviceCompareTitle()).OnClick(func() { st.deviceID.Set("") }).Children(func() {
@@ -401,9 +440,12 @@ func deviceDetail(st *appState, id string) {
 				}
 				return deviceOS(r.OS)
 			}).Style(stMuted, s.NoWrap(true))
+			if id != remote.TotalID {
+				pageTabs(st.showDeviceInfo, choice[bool]{false, locales.Live()}, choice[bool]{true, locales.DeviceInfo()})
+			}
 			ui.Spacer()
 			width := settingsWidth(st)
-			ui.Show(func() bool { return width() > 760 }, func() {
+			ui.Show(func() bool { return width() > 760 && !info() }, func() {
 				ui.Text(func() string {
 					p := selected().Latest()
 					if p == nil || p.DiskUsed == nil || p.DiskTotal == nil {
@@ -419,33 +461,37 @@ func deviceDetail(st *appState, id string) {
 				})
 			})
 		})
-		ui.DynamicOn(func() domain.ResourceMask {
-			p := selected().Latest()
-			var mask domain.ResourceMask
-			if p != nil {
-				if p.CPUCores > 0 {
-					mask |= domain.CPU
+		ui.Show(info, func() { deviceInfo(selected, false) }, func() {
+			ui.Show(func() bool { return selected().OS == "android" && selected().Latest() != nil }, func() { phoneVitals(selected) })
+			ui.DynamicOn(func() domain.ResourceMask { return deviceResources(selected().Latest()) }, func(mask domain.ResourceMask) {
+				if mask != 0 {
+					drawSystemOverview(st, snap, domain.SystemMetrics&^mask, false)
 				}
-				if p.GPUPct != nil {
-					mask |= domain.GPU
-				}
-				if p.MemUsed != nil {
-					mask |= domain.Memory
-				}
-				if p.ReadBPS != nil || p.WriteBPS != nil {
-					mask |= domain.Disk
-				}
-				if p.RxBPS != nil || p.TxBPS != nil {
-					mask |= domain.Network
-				}
-			}
-			return mask
-		}, func(mask domain.ResourceMask) {
-			if mask != 0 {
-				drawSystemOverview(st, snap, domain.SystemMetrics&^mask, false)
-			}
+			})
 		})
 	})
+}
+
+func deviceResources(p *domain.SystemPoint) domain.ResourceMask {
+	var mask domain.ResourceMask
+	if p != nil {
+		if p.CPUPct != nil {
+			mask |= domain.CPU
+		}
+		if p.GPUPct != nil {
+			mask |= domain.GPU
+		}
+		if p.MemUsed != nil {
+			mask |= domain.Memory
+		}
+		if p.ReadBPS != nil || p.WriteBPS != nil {
+			mask |= domain.Disk
+		}
+		if p.RxBPS != nil || p.TxBPS != nil {
+			mask |= domain.Network
+		}
+	}
+	return mask
 }
 
 func deviceMetrics() []choice[domain.ResourceMask] {
@@ -465,14 +511,14 @@ func deviceColor(index int) s.Color {
 }
 
 func deviceTableRow(st *appState, d remote.Device, color s.Color, cols s.Attr, width func() float32, hover *ui.Signal[string]) {
-	current := func() remote.Row { return deviceRow(st.devices.Get(), d.ID) }
+	current := func() remote.Row { return st.previewRow(d.ID) }
 	total := d.ID == remote.TotalID
 	compact := func() bool { return width() < 780 }
 	small := func() bool { return width() < 640 }
 	selected := func() bool { return st.deviceID.Get() == d.ID }
 	highlight := func() bool { return selected() || hover.Get() == d.ID }
 	name := deviceName(remote.Row{Device: d})
-	row := ui.Box().Style(s.Width(s.Fill), cols, s.Align(s.Center), s.Height(52), s.When(compact, s.Height(46)), s.Cursor(s.CursorPointer),
+	row := ui.Box().Style(s.Width(s.Fill), cols, s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Height(float32(st.deviceRowStep(width()) - 2)) }), s.Cursor(s.CursorPointer),
 		s.When(total, s.Margin(6, 0, 0, 0))).Label(locales.RemoteMonitoring(name))
 	if !total {
 		ui.Effect(func() {
@@ -511,6 +557,9 @@ func deviceTableRow(st *appState, d remote.Device, color s.Color, cols s.Attr, w
 					if r.Latest() == nil {
 						return deviceStatus(r)
 					}
+					if t := batteryTemperature(r); t != "" {
+						return t
+					}
 					info := deviceOS(r.OS)
 					if compact() {
 						info = ""
@@ -526,24 +575,24 @@ func deviceTableRow(st *appState, d remote.Device, color s.Color, cols s.Attr, w
 			})
 			ui.Show(func() bool { return highlight() && !small() }, func() { ui.Icon(icoChevronRight).Style(stChevron, s.TextColor(colAccent)) })
 		})
-		usage := func(read func(*domain.SystemPoint) *float64, mem bool) {
+		usage := func(read func(*domain.SystemPoint) *float64, kind domain.ResourceMask) {
 			value := func() *float64 { return read(current().Latest()) }
 			deviceMeter(value, color, 5, func() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Baseline), s.Gap(5)).Children(func() {
 					ui.Text(func() string { return fmtPct(value()) }).Style(stNum, s.FontWeight(s.Semibold), s.When(small, s.FontSize(12)), s.When(func() bool { return value() == nil }, s.TextColor(colSubtle)))
-					if mem {
+					if kind == domain.Memory {
 						ui.Show(func() bool { return !compact() }, func() {
 							ui.Spacer()
 							ui.Text(func() string { return trayDetail(current().Latest(), domain.Memory) }).Style(stSubtle, s.SingleLine(true), s.MinWidth(0))
 						})
 					}
 				})
-
+				componentCaption(current, kind, func() bool { return hasComponentTemperatures(current()) })
 			})
 		}
-		usage(ptCPU, false)
-		usage(ptMemPct, true)
-		usage(ptGPU, false)
+		usage(ptCPU, domain.CPU)
+		usage(ptMemPct, domain.Memory)
+		usage(ptGPU, domain.GPU)
 		rates := func(a, b string, first, second liveSeries) {
 			ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(4)).Children(func() {
 				line := func(prefix string, series liveSeries) {
@@ -611,6 +660,10 @@ func overviewDevices(st *appState, off domain.ResourceMask) {
 				viewAllLink(locales.DeviceOverview(), func() { st.deviceID.Set(""); st.openLiveSystem(sysTabDevices) })
 			})
 			width := settingsWidth(st)
+			shown := devices[:min(overviewLimit, len(devices))]
+			withTemps := ui.NewMemo(func() bool {
+				return slices.ContainsFunc(shown, func(d remote.Device) bool { return hasComponentTemperatures(st.previewRow(d.ID)) })
+			})
 			ui.Box().Style(s.Width(s.Fill), s.Gap(26), s.Dynamic(func() s.Attr {
 				columns := min(len(devices), overviewLimit)
 				if width() < 760 {
@@ -618,10 +671,10 @@ func overviewDevices(st *appState, off domain.ResourceMask) {
 				}
 				return s.Columns(s.Repeat(columns, s.Fr(1)))
 			})).Children(func() {
-				for i, d := range devices[:min(overviewLimit, len(devices))] {
+				for i, d := range shown {
 					name := deviceName(remote.Row{Device: d})
 					color := deviceColor(i)
-					current := func() remote.Row { return deviceRow(st.devices.Get(), d.ID) }
+					current := func() remote.Row { return st.previewRow(d.ID) }
 					hover := ui.NewSignal(false)
 					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Cursor(s.CursorPointer)).Label(locales.RemoteMonitoring(name)).OnHover(hover.Set).OnClick(func() {
 						st.deviceID.Set(d.ID)
@@ -632,6 +685,7 @@ func overviewDevices(st *appState, off domain.ResourceMask) {
 							ui.Text(name).Style(stNum, deviceText(name, st.devices.Peek()), s.FontWeight(s.Semibold), s.When(hover.Get, s.TextColor(colAccent))).Tooltip(name)
 							ui.Spacer()
 							ui.Show(func() bool { return current().Latest() == nil }, func() { ui.Text(func() string { return deviceStatus(current()) }).Style(stSubtle) })
+							temperatureCaption(func() string { return batteryTemperature(current()) })
 						})
 						ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(12)).Children(func() {
 							for _, metric := range deviceMetrics()[:3] {
@@ -648,6 +702,7 @@ func overviewDevices(st *appState, off domain.ResourceMask) {
 									}
 									ui.Text(label).Style(stSubtle, s.SingleLine(true))
 									ui.Text(func() string { return fmtShortPct(value()) }).Style(stNum)
+									componentCaption(current, metric.value, withTemps.Get)
 								})
 							}
 						})

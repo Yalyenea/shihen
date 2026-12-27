@@ -3,12 +3,35 @@
 import ctypes as c
 import json
 import os
+import select
 import sys
 import time
 
 interval = int(sys.argv[1])
+sensors = json.loads(sys.argv[2])
+want_temp = sys.argv[3] == "1"
 clock = time.monotonic
-point = dict(OS=sys.platform, CPUCores=os.cpu_count(), End=True)
+system = os.uname()
+info = dict(Kernel=system.sysname + " " + system.release, Arch=system.machine,
+            Shell=os.path.basename(os.getenv("SHELL", "")))
+point = dict(OS=sys.platform, CPUCores=os.cpu_count(), End=True, Info=info, TempControl=True)
+
+
+def record_temp(kind, value):
+    if 0 < value < 130:
+        name = kind + "Temp"
+        info[name] = max(info.get(name, 0), value)
+
+
+def field(path, prefix=""):
+    try:
+        with open(path, errors="replace") as src:
+            for line in src:
+                if line.startswith(prefix):
+                    return " ".join(line[len(prefix):].strip().strip('"').split())[:60]
+    except OSError:
+        pass
+    return ""
 
 
 def disk_space(root):
@@ -26,6 +49,14 @@ if sys.platform == "linux":
     with open("/proc/sys/kernel/random/boot_id") as src:
         point["Boot"] = src.read().strip()
 
+    info.update(System=field("/etc/os-release", "PRETTY_NAME="),
+                Model=field("/sys/class/dmi/id/product_name"),
+                CPU=field("/proc/cpuinfo", "model name").lstrip(": "),
+                Desktop=os.getenv("XDG_CURRENT_DESKTOP", ""))
+    boot_time = field("/proc/stat", "btime ")
+    if boot_time.isdecimal():
+        info["BootTime"] = int(boot_time)
+
     def physical(directory):
         try:
             names = os.listdir(directory)
@@ -36,6 +67,26 @@ if sys.platform == "linux":
 
     drives = physical("/sys/block")
     ports = physical("/sys/class/net")
+    def sensor_inputs():
+        import glob
+        inputs = []
+        for directory in glob.glob("/sys/class/hwmon/hwmon*"):
+            kind = sensors["hwmon"].get(field(directory + "/name"))
+            if kind:
+                pattern = "temp1_input" if kind == "GPU" else "temp*_input"
+                inputs.extend((kind, path) for path in glob.glob(directory + "/" + pattern))
+        return inputs
+
+    inputs = None
+    def temperatures():
+        global inputs
+        if inputs is None:
+            inputs = sensor_inputs()
+        for kind, path in inputs:
+            raw = field(path)
+            if raw.isdecimal():
+                record_temp(kind, int(raw)/1000)
+
     gpus = []
     if os.path.exists("/dev/nvidiactl"):
         try:
@@ -49,6 +100,14 @@ if sys.platform == "linux":
                 handle = c.c_void_p()
                 if nv.nvmlDeviceGetHandleByIndex_v2(i, c.byref(handle)) == 0:
                     gpus.append(handle)
+
+    if gpus and hasattr(nv, "nvmlDeviceGetName"):
+        name = c.create_string_buffer(96)
+        cards = []
+        for handle in gpus:
+            if nv.nvmlDeviceGetName(handle, name, len(name)) == 0:
+                cards.append(name.value.decode(errors="replace"))
+        info["GPU"] = " · ".join(cards)[:60]
 
     def sample():
         with open("/proc/stat") as src:
@@ -107,7 +166,65 @@ elif sys.platform == "darwin":
     boot = c.create_string_buffer(64)
     lib.sysctlbyname(b"kern.bootsessionuuid", boot, ref(c.c_size_t(len(boot))), None, 0)
     point.update(Boot=boot.value.decode(), MemTotal=total)
+    def sysctl(name):
+        buf = c.create_string_buffer(256)
+        if lib.sysctlbyname(name, buf, ref(c.c_size_t(len(buf))), None, 0) == 0:
+            return buf.value.decode(errors="replace")
+        return ""
+
+    info.update(System="macOS " + sysctl(b"kern.osproductversion"),
+                Model=sysctl(b"hw.model"), CPU=sysctl(b"machdep.cpu.brand_string"))
+    boot_time = (c.c_long * 2)()
+    if lib.sysctlbyname(b"kern.boottime", boot_time, ref(c.c_size_t(c.sizeof(boot_time))), None, 0) == 0:
+        info["BootTime"] = boot_time[0]
     io.IOServiceMatching.restype = ptr
+    sensor_keys = {}
+    if sensors:
+        brand = info["CPU"]
+        for model, keys in sensors["apple"].items():
+            base = brand == model
+            if base or brand.startswith(model + " ") or (model == "Intel" and model in brand):
+                sensor_keys = dict(CPU=keys["CPU"], Memory=keys["Memory"] if base else "",
+                                   GPU=keys["GPU"] + " " + keys["BaseGPU" if base else "OtherGPU"])
+                break
+
+    # Same read-only SMCKeyData_t layout and commands as temperature_darwin.go.
+    def smc_read(conn, key):
+        request, result = (c.c_ubyte * 80)(), (c.c_ubyte * 80)()
+        struct.pack_into("=I", request, 0, int.from_bytes(key.encode(), "big"))
+        def read(cmd):
+            size = c.c_size_t(80)
+            request[42] = cmd
+            return (io.IOConnectCallStructMethod(conn, 2, request, 80, result, ref(size)) == 0
+                    and size.value == 80 and result[40] == 0)
+        if not read(9):
+            return 0
+        request[28:32] = result[28:32]
+        fmt = bytes(result[32:36])[::-1]
+        if read(5):
+            if fmt == b"flt ":
+                return struct.unpack_from("=f", result, 48)[0]
+            if fmt == b"sp78":
+                return struct.unpack_from(">h", result, 48)[0]/256
+        return 0
+
+    def temperatures():
+        if not sensor_keys:
+            return
+        service = io.IOServiceGetMatchingService(0, ptr(io.IOServiceMatching(b"AppleSMC")))
+        if not service:
+            return
+        conn = uint()
+        status = io.IOServiceOpen(service, lib.mach_task_self(), 0, ref(conn))
+        io.IOObjectRelease(service)
+        if status == 0:
+            try:
+                for kind, names in sensor_keys.items():
+                    for name in names.split():
+                        record_temp(kind, smc_read(conn, name))
+            finally:
+                io.IOServiceClose(conn)
+
     io.IORegistryEntryCreateCFProperty.restype = ptr
     cf.CFStringCreateWithCString.restype = ptr
     cf.CFDictionaryGetValue.restype = ptr
@@ -181,12 +298,30 @@ elif sys.platform == "darwin":
 else:
     sys.exit(64)
 
+for key, text in info.items():
+    if isinstance(text, str):
+        clean = "".join(ch if ch.isprintable() else " " for ch in text)
+        info[key] = clean.encode("utf-8")[:256].decode("utf-8", "ignore").strip()
+
 defaults = point.copy()
 delay = .15
+next_temp = 0
 while True:
     point = defaults.copy()
     start = clock()
     sample()
+    if select.select([3], [], [], 0)[0]:
+        change = os.read(3, 4096)
+        if not change:
+            break
+        want_temp = change[-1:] == b"1"
+        next_temp = 0
+    if start >= next_temp:
+        for kind in ("CPU", "GPU", "Memory"):
+            info.pop(kind + "Temp", None)
+        if want_temp:
+            temperatures()
+        next_temp = start + 5
     point.update(Clock=start, Load1=round(os.getloadavg()[0], 2))
     print(json.dumps(point, separators=(",", ":")), flush=True)
     time.sleep(max(0, delay-(clock()-start)))

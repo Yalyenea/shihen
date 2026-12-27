@@ -25,22 +25,25 @@ const (
 
 // TrayConfig controls which metrics appear in the menu bar and how compactly they render.
 type TrayConfig struct {
-	Style        string              `json:"style"`
-	QuickHidden  domain.ResourceMask `json:"quick_hidden,omitempty"`
-	HideRanking  bool                `json:"hide_ranking,omitempty"`
-	DeviceHidden domain.ResourceMask `json:"device_hidden,omitempty"`
-	HiddenRows   []string            `json:"hidden_rows,omitempty"`
-	HideDevices  bool                `json:"hide_devices,omitempty"`
-	HideLabels   bool                `json:"hide_labels,omitempty"`
-	ShowCPU      bool                `json:"show_cpu"`
-	ShowMem      bool                `json:"show_mem"`
-	ShowGPU      bool                `json:"show_gpu"`
-	ShowNet      bool                `json:"show_net"`
-	ShowDisk     bool                `json:"show_disk"`
-	ShowAI       bool                `json:"show_ai"`
-	Order        trayOrder           `json:"metric_order,omitzero"`
-	RankBy       domain.ResourceMask `json:"rank_by,omitzero"`
-	Rows         int                 `json:"compact_rows,omitzero"`
+	Style             string              `json:"style"`
+	QuickHidden       domain.ResourceMask `json:"quick_hidden,omitempty"`
+	HideRanking       bool                `json:"hide_ranking,omitempty"`
+	DeviceHidden      domain.ResourceMask `json:"device_hidden,omitempty"`
+	HiddenRows        []string            `json:"hidden_rows,omitempty"`
+	HideDevices       bool                `json:"hide_devices,omitempty"`
+	HideLabels        bool                `json:"hide_labels,omitempty"`
+	ShowTemperatures  bool                `json:"show_temperatures,omitempty"`
+	QuickTemperatures bool                `json:"quick_temperatures,omitempty"`
+	TrayTemperatures  bool                `json:"tray_temperatures,omitempty"`
+	ShowCPU           bool                `json:"show_cpu"`
+	ShowMem           bool                `json:"show_mem"`
+	ShowGPU           bool                `json:"show_gpu"`
+	ShowNet           bool                `json:"show_net"`
+	ShowDisk          bool                `json:"show_disk"`
+	ShowAI            bool                `json:"show_ai"`
+	Order             trayOrder           `json:"metric_order,omitzero"`
+	RankBy            domain.ResourceMask `json:"rank_by,omitzero"`
+	Rows              int                 `json:"compact_rows,omitzero"`
 }
 
 // DefaultTrayConfig displays CPU and Memory together in the compact 2-row stacked style.
@@ -106,6 +109,7 @@ func (c TrayConfig) Visible(off domain.ResourceMask) TrayConfig {
 	c.ShowDisk = c.ShowDisk && off&domain.Disk == 0
 	c.ShowNet = c.ShowNet && off&domain.Network == 0
 	c.ShowAI = c.ShowAI && off&domain.AIMonitor == 0
+	c.TrayTemperatures = c.TrayTemperatures && off&domain.Thermal == 0
 	return c
 }
 
@@ -113,6 +117,9 @@ func (c TrayConfig) Visible(off domain.ResourceMask) TrayConfig {
 func (c TrayConfig) LiveMetrics(panel bool, peers []remote.Device) domain.ResourceMask {
 	var live domain.ResourceMask
 	if c.Style != TrayStyleIconOnly {
+		if c.TrayTemperatures {
+			live |= domain.Thermal
+		}
 		for _, kind := range c.order() {
 			if *c.metricFlag(kind) {
 				live |= kind
@@ -147,7 +154,7 @@ func (c TrayConfig) TrayQuery(panel bool, off domain.ResourceMask) domain.TrayQu
 
 // HasMetrics reports whether at least one status bar metric is enabled.
 func (c TrayConfig) HasMetrics() bool {
-	return c.hasPercentages() || c.ShowNet || c.ShowDisk
+	return c.hasPercentages() || c.ShowNet || c.ShowDisk || c.TrayTemperatures
 }
 
 func (c TrayConfig) hasPercentages() bool {
@@ -276,6 +283,31 @@ func (c *TrayConfig) metricFlag(kind domain.ResourceMask) *bool {
 	panic("invalid tray metric")
 }
 
+// TrayFrame is shared by the native tray and its settings preview. The
+// engine's snapshot is immutable and never records temperature history.
+func (cfg TrayConfig) TrayFrame(snap *domain.Snapshot, devices *remote.Monitor, off domain.ResourceMask) *domain.Snapshot {
+	if snap == nil || devices == nil || cfg.Style == TrayStyleIconOnly || !cfg.TrayTemperatures {
+		return snap
+	}
+	frame := *snap
+	frame.Temperatures = devices.Temperatures(off)
+	return &frame
+}
+
+func (cfg TrayConfig) trayTemperatures(snap *domain.Snapshot, add func(TrayRow)) {
+	if !cfg.TrayTemperatures {
+		return
+	}
+	for _, item := range []struct {
+		label string
+		temp  float64
+	}{{"CPU", snap.Temperatures.CPU}, {"MEM", snap.Temperatures.Memory}, {"GPU", snap.Temperatures.GPU}} {
+		if item.temp > 0 {
+			add(TrayRow{Label: item.label, Value: fmt.Sprintf("%.0f°C", item.temp)})
+		}
+	}
+}
+
 // BuildTrayColumns builds single or paired readings from the current Snapshot and TrayConfig.
 func BuildTrayColumns(snap *domain.Snapshot, cfg TrayConfig) []TrayColumn {
 	cfg = cfg.normalized()
@@ -342,6 +374,7 @@ func BuildTrayColumns(snap *domain.Snapshot, cfg TrayConfig) []TrayColumn {
 			cols = append(cols, col)
 		}
 	}
+	cfg.trayTemperatures(snap, percentage)
 	return cols
 }
 

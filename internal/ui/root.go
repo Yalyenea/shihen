@@ -128,6 +128,7 @@ func mountDashboard(c *ui.Context, dash domain.Dashboard, state *windowState, on
 	})
 	st.startBridge(c, onSnapshot)
 	st.bindDevices()
+	st.bindHistory(c)
 	st.shoot = bindScreenshot(host.Screenshot)
 
 	if st.host.NavSignal != nil {
@@ -197,8 +198,9 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 		b := bar.Get()
 		return size.Get().Width - b.Left - b.Right
 	}
-	compact := func() bool { return available() < 640 }
-	tight := func() bool { return available() < 500 }
+	compact := func() bool { return available() < 720 }
+	tight := func() bool { return available() < 565 }
+	iconsOnly := func() bool { return available() < 485 }
 
 	ui.Box().DragWindow().Style(s.Dynamic(func() s.Attr {
 		b := bar.Get()
@@ -207,7 +209,7 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 			s.Width(s.Fill),
 			s.Height(h),
 			s.NoShrink(true),
-			s.Columns(s.Tracks(s.Fr(1).Min(max(54, b.Left+48)), s.FitContent(), s.Fr(1).Min(b.Right+actionsWidth))),
+			s.Columns(s.Tracks(s.Fr(1).Min(max(112, b.Left+106)), s.FitContent(), s.Fr(1).Min(b.Right+actionsWidth))),
 			s.Align(s.Center),
 		)
 	})).Children(func() {
@@ -224,6 +226,7 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 			}).Children(func() {
 				ui.Icon(icoSidebar).Style(s.Width(17), s.Height(17))
 			})
+			historyButtons(st, tight)
 		})
 
 		ui.Box().Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -234,6 +237,7 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 							stTopTab, s.Align(s.Center), s.Gap(6),
 							s.When(compact, s.Padding(6, 6), s.FontSize(13)),
 							s.When(tight, s.Padding(6, 2), s.FontSize(12), s.Gap(4)),
+							s.When(iconsOnly, s.Padding(6, 5)),
 							s.When(func() bool { return st.page.Get() == item.ID }, stTopTabActive),
 						).Label(item.Label).Tooltip(item.Label + "  " + item.Shortcut).OnClick(func() {
 							st.navigate(item.ID)
@@ -241,7 +245,11 @@ func renderTopBar(st *appState, off domain.ResourceMask) {
 							if item.ID == PageOverview {
 								navigationLogo()
 							}
-							ui.Text(item.title()).Style(s.NoWrap(true))
+							ui.Show(func() bool { return item.Icon != nil && iconsOnly() }, func() {
+								ui.Icon(item.Icon).Style(s.Width(17), s.Height(17))
+							}, func() {
+								ui.Text(item.title()).Style(s.NoWrap(true))
+							})
 						})
 					}
 				})

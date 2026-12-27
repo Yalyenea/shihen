@@ -223,14 +223,14 @@ func TestScreenshotClearOfWindowControls(t *testing.T) {
 	tt := ui.NewTester(RootWithHost(d, host), 960, 680)
 	defer tt.Close()
 	tt.SetLocale("en")
-	waitForText(t, tt, "Screenshots…")
+	waitForText(t, tt, "Collection status")
 	for _, width := range []float32{960, 918, 744, 560} {
 		tt.Resize(width, 680)
 		tt.SetDark(width < 800)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Right: 138, Bottom: 52})
 		tt.Frame()
 		end := float32(0)
-		for _, label := range []string{"Toggle sidebar", "Overview", "System", "Apps", "Keyboard", "AI", "Settings", "Screenshots…", "Collection status"} {
+		for _, label := range []string{"Toggle sidebar", "Back", "Forward", "Overview", "System", "Apps", "Keyboard", "AI", "Settings", "Screenshots…", "Collection status"} {
 			r, ok := tt.Find(label)
 			if !ok || r.X < end || r.X+r.W > width-138 || r.W < 10 || r.Y+r.H > 52 {
 				t.Fatalf("width %v: %q %+v after %v, found=%v", width, label, r, end, ok)

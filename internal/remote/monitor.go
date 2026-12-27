@@ -9,9 +9,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -47,16 +49,21 @@ type config struct {
 }
 
 type Monitor struct {
-	ctx    context.Context
-	path   string
-	vault  Vault
-	latest latestFunc
+	ctx              context.Context
+	path             string
+	vault            Vault
+	latest           latestFunc
+	info             DeviceInfo
+	phone            *phoneState
+	sensors          temperatureSource
+	temperatureViews atomic.Int32
 
 	edit              sync.Mutex // serialize writes and vault operations without blocking the UI
 	mu                sync.Mutex
 	cfg               config
 	loadErr, shareErr error
 	server            *http.Server
+	cancelRestore     context.CancelFunc
 	link              string
 	watching          bool
 	paused            bool
@@ -73,6 +80,7 @@ type Monitor struct {
 type connection struct {
 	cancel   context.CancelFunc
 	boot, os string
+	info     DeviceInfo
 	points   []domain.SystemPoint
 	err      error
 }
@@ -80,7 +88,11 @@ type connection struct {
 const shareKey = "remote:share"
 
 func New(ctx context.Context, path string, vault Vault, latest latestFunc) *Monitor {
-	m := &Monitor{changes: make(chan struct{}, 1), ctx: ctx, path: path, vault: vault, latest: latest, active: make(map[string]*connection)}
+	return newMonitor(ctx, path, vault, latest, nil)
+}
+
+func newMonitor(ctx context.Context, path string, vault Vault, latest latestFunc, phone *phoneState) *Monitor {
+	m := &Monitor{phone: phone, paused: phone != nil, changes: make(chan struct{}, 1), ctx: ctx, path: path, vault: vault, latest: latest, active: make(map[string]*connection)}
 	data, err := os.ReadFile(path)
 	if err == nil {
 		var cfg config
@@ -92,8 +104,8 @@ func New(ctx context.Context, path string, vault Vault, latest latestFunc) *Moni
 	} else if !errors.Is(err, os.ErrNotExist) || path == "" {
 		m.loadErr = ErrConfig
 	}
-	if m.cfg.Share != "" {
-		go m.restore()
+	if m.cfg.Share != "" && phone == nil {
+		m.startRestoreLocked()
 	}
 	context.AfterFunc(ctx, func() {
 		m.mu.Lock()
@@ -194,7 +206,7 @@ func (m *Monitor) save(cfg config, edit endpointEdit) error {
 	m.cfg = cfg
 	m.disconnectLocked(edit.id)
 	m.syncLocked()
-	m.notifyLocked()
+	m.notify()
 	return nil
 }
 
@@ -269,24 +281,37 @@ func (m *Monitor) Remove(id string) error {
 	return m.save(cfg, endpointEdit{id: d.ID, wasDirect: d.Direct})
 }
 
-func (m *Monitor) restore() {
-	// At login the tunnel interface may come up after the app.
-	for m.ctx.Err() == nil && m.RetryShare() == ErrBind {
-		select {
-		case <-m.ctx.Done():
-			return
-		case <-time.After(15 * time.Second):
-		}
+// The tunnel may appear after login. A phone only retries during the
+// current foreground session, even if several resumes occur within 15s.
+func (m *Monitor) startRestoreLocked() {
+	if m.cancelRestore != nil {
+		m.cancelRestore()
 	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.cancelRestore = cancel
+	go func() {
+		defer cancel()
+		for ctx.Err() == nil && m.retryShare(ctx) == ErrBind {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(15 * time.Second):
+			}
+		}
+	}()
 }
 
 func (m *Monitor) RetryShare() error {
+	return m.retryShare(m.ctx)
+}
+
+func (m *Monitor) retryShare(ctx context.Context) error {
 	m.edit.Lock()
 	defer m.edit.Unlock()
 	m.mu.Lock()
-	address, running := m.cfg.Share, m.server != nil
+	address, running := m.cfg.Share, m.server != nil || m.phone != nil && m.paused
 	m.mu.Unlock()
-	if address == "" || running {
+	if ctx.Err() != nil || address == "" || running {
 		return nil
 	}
 	data, err := m.vault.Get(shareKey)
@@ -296,30 +321,35 @@ func (m *Monitor) RetryShare() error {
 	} else {
 		_, err = parseLink(id.link(address))
 		if err == nil {
-			err = m.listen(address, id)
+			err = m.listen(ctx, address, id)
 		}
 	}
 	m.mu.Lock()
+	if ctx.Err() != nil || m.phone != nil && m.paused {
+		m.mu.Unlock()
+		return context.Canceled
+	}
 	if err == nil || m.shareErr != err {
 		m.shareErr = err
-		m.notifyLocked()
+		m.notify()
 	}
 	m.mu.Unlock()
 	return err
 }
 
-func (m *Monitor) listen(address string, id identity) error {
-	l, err := net.Listen("tcp", net.JoinHostPort(address, sharePort))
+func (m *Monitor) listen(ctx context.Context, address string, id identity) error {
+	var lc net.ListenConfig
+	l, err := lc.Listen(ctx, "tcp", net.JoinHostPort(address, sharePort))
 	if err != nil {
 		return ErrBind
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.ctx.Err() != nil {
+	if ctx.Err() != nil || m.phone != nil && m.paused {
 		l.Close()
-		return ErrBind
+		return context.Canceled
 	}
-	m.server = serve(l, id, m.latest)
+	m.server = serve(l, id, m.latest, m.infoForShare)
 	m.link = id.link(address)
 	m.shareErr = nil
 	return nil
@@ -356,7 +386,7 @@ func (m *Monitor) Share(address string) error {
 	if loadErr != nil {
 		return loadErr
 	}
-	if cfg.Share != "" || !slices.ContainsFunc(Addresses(), func(a Address) bool { return a.IP == address }) {
+	if cfg.Share != "" || !slices.ContainsFunc(m.Addresses(), func(a Address) bool { return a.IP == address }) {
 		return ErrBind
 	}
 	id, err := newIdentity(address)
@@ -368,7 +398,7 @@ func (m *Monitor) Share(address string) error {
 		return ErrVault
 	}
 	cfg.Share = address
-	if err = m.listen(address, id); err == nil {
+	if err = m.listen(m.ctx, address, id); err == nil {
 		if err = m.save(cfg, endpointEdit{}); err == nil {
 			return nil
 		}
@@ -381,18 +411,26 @@ func (m *Monitor) Share(address string) error {
 func (m *Monitor) stopSharing() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.stopSharingLocked()
+}
+
+func (m *Monitor) stopSharingLocked() {
+	if m.cancelRestore != nil {
+		m.cancelRestore()
+		m.cancelRestore = nil
+	}
 	if m.server != nil {
 		m.server.Close()
 	}
 	m.server, m.link, m.shareErr = nil, "", nil
-	m.notifyLocked()
+	m.notify()
 }
 
 // The first reading and availability changes shouldn't wait on the local
 // dashboard's tick. Regular samples keep using that shared rendering cadence.
 func (m *Monitor) Changes() <-chan struct{} { return m.changes }
 
-func (m *Monitor) notifyLocked() {
+func (m *Monitor) notify() {
 	select {
 	case m.changes <- struct{}{}:
 	default:
@@ -429,7 +467,11 @@ func (m *Monitor) Watch(on bool, refresh domain.RefreshSeconds) {
 	defer m.mu.Unlock()
 	if !on && m.watching {
 		m.watching = false
-		m.releaseLocked()
+		if m.phone != nil || runtime.GOOS == "ios" {
+			m.syncLocked()
+		} else {
+			m.releaseLocked()
+		}
 		return
 	}
 	m.watching = on
@@ -446,8 +488,8 @@ func (m *Monitor) setRefreshLocked(refresh domain.RefreshSeconds) {
 	m.refresh = refresh
 }
 
-// Pause only outbound monitoring. Other computers may still be observing
-// this computer through an explicitly enabled share.
+// Desktops keep explicitly enabled shares live. Phones release the listener
+// as well as outbound connections whenever the app leaves the foreground.
 func (m *Monitor) Pause(paused bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -455,15 +497,20 @@ func (m *Monitor) Pause(paused bool) {
 		return
 	}
 	m.paused = paused
-	if !paused && m.shareErr == ErrVault && m.cfg.Share != "" && m.server == nil {
-		go m.restore()
+	if paused && m.phone != nil {
+		m.stopSharingLocked()
+		*m.phone = phoneState{}
+		m.info = DeviceInfo{}
+	}
+	if !paused && (m.phone != nil || m.shareErr == ErrVault) && m.cfg.Share != "" && m.server == nil {
+		m.startRestoreLocked()
 	}
 	if paused && m.idle != nil {
 		m.idle.Stop()
 		m.idle = nil
 	}
 	m.syncLocked()
-	m.notifyLocked()
+	m.notify()
 }
 
 func (m *Monitor) stopLocked() {
@@ -576,7 +623,7 @@ func (m *Monitor) Retry(id string) {
 	defer m.mu.Unlock()
 	m.disconnectLocked(id)
 	m.syncLocked()
-	m.notifyLocked()
+	m.notify()
 }
 
 func (m *Monitor) run(ctx context.Context, d Device, c *connection, refresh domain.RefreshSeconds) {
@@ -595,17 +642,21 @@ func (m *Monitor) run(ctx context.Context, d Device, c *connection, refresh doma
 		if len(c.points) > 0 && (c.err != nil || !strings.EqualFold(c.boot, v.Boot)) {
 			c.points, m.total = nil, nil
 		}
-		if len(c.points) == 0 {
-			m.notifyLocked()
+		if len(c.points) == 0 || runtime.GOOS == "ios" {
+			m.notify()
 		}
 		c.err = nil
-		c.boot, c.os = strings.ToLower(v.Boot), v.OS
+		c.boot, c.os, c.info = strings.ToLower(v.Boot), v.OS, v.Info
 		c.points = appendPoint(c.points, v.point(now, refresh))
 		wait = 3 * time.Second
 		return nil
 	}
-	stream := func() error { return sshStream(ctx, d.Address, refresh, receive) }
+	temperatures := func() bool { return m.temperatureViews.Load() > 0 }
+	backoff := time.Minute
+	stream := func() error { return sshStream(ctx, d.Address, refresh, receive, temperatures) }
 	if d.Direct {
+		// A phone stops its listener when the app isn't on screen.
+		backoff = 10 * time.Second
 		m.edit.Lock()
 		if ctx.Err() != nil {
 			m.edit.Unlock()
@@ -623,11 +674,13 @@ func (m *Monitor) run(ctx context.Context, d Device, c *connection, refresh doma
 			if err != nil {
 				c.err = ErrVault
 			}
-			m.notifyLocked()
+			m.notify()
 			m.mu.Unlock()
 			return
 		}
-		stream = func() error { return inv.stream(ctx, refresh, receive) }
+		stream = func() error {
+			return inv.stream(ctx, refresh, receive, temperatures)
+		}
 	}
 	for ctx.Err() == nil {
 		err := stream()
@@ -636,7 +689,7 @@ func (m *Monitor) run(ctx context.Context, d Device, c *connection, refresh doma
 		}
 		m.mu.Lock()
 		if c.err != err {
-			m.notifyLocked()
+			m.notify()
 		}
 		c.err = err
 		m.mu.Unlock()
@@ -649,6 +702,6 @@ func (m *Monitor) run(ctx context.Context, d Device, c *connection, refresh doma
 			return
 		case <-time.After(wait):
 		}
-		wait = min(wait*2, time.Minute)
+		wait = min(wait*2, backoff)
 	}
 }

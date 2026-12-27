@@ -29,6 +29,25 @@ func TestDesktopTrayText(t *testing.T) {
 	}
 }
 
+func TestTemperaturesAreOptional(t *testing.T) {
+	snap := sampleSnapshot(0)
+	snap.Temperatures = domain.Temperatures{CPU: 54.2, GPU: 44.8}
+	cfg := TrayConfig{Style: TrayStyleCompact, QuickTemperatures: true, ShowTemperatures: true}
+	if got := FormatTrayTitleWithConfig(snap, cfg); got != "" {
+		t.Fatal(got)
+	}
+	cfg.TrayTemperatures = true
+	if got := FormatTrayTitleWithConfig(snap, cfg); got != "CPU 54°C  GPU 45°C" {
+		t.Fatal(got)
+	}
+	if got := FormatTrayTitleWithConfig(snap, cfg.Visible(domain.Thermal)); got != "" {
+		t.Fatal(got)
+	}
+	if cfg.LiveMetrics(false, nil)&domain.Thermal == 0 {
+		t.Fatal("no tray sensor demand")
+	}
+}
+
 func TestTrayDemand(t *testing.T) {
 	cfg := DefaultTrayConfig()
 	cfg.HideDevices, cfg.HideRanking = true, true

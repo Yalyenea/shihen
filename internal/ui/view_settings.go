@@ -231,7 +231,7 @@ func menuBarPreview(st *appState) {
 		ui.Spacer()
 		ui.Dynamic(func() {
 			cfg := st.trayCfg.Get().Visible(st.disabled())
-			snap := st.snap.Get()
+			snap := cfg.TrayFrame(st.snap.Get(), st.temperatureSource(), st.disabled())
 			if cfg.Style == TrayStyleStacked && snap != nil && cfg.HasMetrics() {
 				for _, col := range BuildTrayColumns(snap, cfg) {
 					ui.Column().Style(s.Gap(1), s.Align(s.End)).Children(func() {
@@ -321,6 +321,12 @@ func menuBarSettings(st *appState) {
 			ui.Show(conflict, func() { ui.Text(locales.ShortcutUnavailable()).Style(stMuted, s.TextColor(colRose)) })
 		}
 		quickViewChoices(st)
+		settingRow(locales.QuickTemperatures(), func() {
+			show := ui.NewSignal(st.trayCfg.Peek().QuickTemperatures)
+			ui.Switch(show, "").Label(locales.QuickTemperatures()).OnChange(func() {
+				st.updateTray(func(c *TrayConfig) { c.QuickTemperatures = show.Peek() })
+			})
+		})
 		settingRow(locales.TrayShowDevices(), func() {
 			show := ui.NewSignal(!st.trayCfg.Peek().HideDevices)
 			ui.Switch(show, "").Label(locales.TrayShowDevices()).OnChange(func() {
@@ -349,6 +355,12 @@ func generalSettings(st *appState) {
 			choice[string]{ThemeModeSystem, locales.FollowSystem()}, choice[string]{ThemeModeLight, locales.Light()}, choice[string]{ThemeModeDark, locales.Dark()})
 		settingOptions(locales.Navigation(), st.sidebarOpen.Get, st.setSidebarOpen, locales.NavigationLabel,
 			choice[bool]{false, locales.TopBar()}, choice[bool]{true, locales.Sidebar()})
+		settingRow(locales.ShowTemperatures(), func() {
+			show := ui.NewSignal(st.trayCfg.Peek().ShowTemperatures)
+			ui.Switch(show, "").Label(locales.ShowTemperatures()).OnChange(func() {
+				st.updateTray(func(c *TrayConfig) { c.ShowTemperatures = show.Peek() })
+			})
+		})
 		settingRow(locales.SeparateRanges(), func() {
 			separate := ui.NewSignal(st.pageRanges != nil)
 			ui.Switch(separate, "").Label(locales.SeparateRanges()).OnChange(func() {

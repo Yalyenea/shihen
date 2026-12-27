@@ -9,6 +9,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/skip2/go-qrcode"
 )
 
 func (st *appState) revealDeviceRow(id string, row ui.Element) {
@@ -211,9 +212,18 @@ func deviceSharing(st *appState, busy *ui.Signal[bool], run func(func() error)) 
 			addresses := remote.Addresses()
 			if ip != "" {
 				copied := ui.NewSignal(false)
+				showQR := ui.NewSignal(false)
 				ui.Row().Style(s.Align(s.Center), s.Width(s.Fill), s.Gap(10), s.Wrap(true)).Children(func() {
 					ui.Text(label(addresses, ip)).Style(stNum)
 					ui.Spacer()
+					ui.Show(func() bool { return st.devices.Get().Sharing }, func() {
+						ui.Text(func() string {
+							if showQR.Get() {
+								return locales.RemoteHideQR()
+							}
+							return locales.RemoteQR()
+						}).Style(stActionBtn).Disabled(busy).OnClick(func() { showQR.Set(!showQR.Peek()) })
+					})
 					ui.Show(func() bool { return st.devices.Get().Sharing && st.host.CopyLink != nil }, func() {
 						ui.Text(func() string {
 							if copied.Get() {
@@ -229,6 +239,11 @@ func deviceSharing(st *appState, busy *ui.Signal[bool], run func(func() error)) 
 						ui.Text(locales.RemoteRetry()).Style(stInlineLink, s.TextColor(colAccent)).Disabled(busy).OnClick(func() { run(m.RetryShare) })
 					})
 					ui.Text(locales.RemoteStop()).Style(stDangerBtn).Disabled(busy).OnClick(func() { stop.Set(true) })
+				})
+				ui.Show(func() bool { return showQR.Get() && st.devices.Get().Sharing }, func() {
+					// A QR code carries the same long-lived secret as the link.
+					ui.OnCleanup(ui.Current().After(time.Minute, func() { showQR.Set(false) }))
+					pairingCode(m.Link())
 				})
 				return
 			}
@@ -250,4 +265,14 @@ func deviceSharing(st *appState, busy *ui.Signal[bool], run func(func() error)) 
 			ui.Text(func() string { return deviceError(st.devices.Get().Err) }).Style(stMuted, s.TextColor(colRose))
 		})
 	})
+}
+
+func pairingCode(link string) {
+	code, err := qrcode.New(link, qrcode.Medium)
+	if err != nil || link == "" {
+		ui.Text(locales.RemoteQRFailed()).Style(stMuted, s.TextColor(colRose))
+		return
+	}
+	image := ui.NewBitmap(code.Image(-3)).Pixelated()
+	ui.Image(image).Fit(ui.Contain).Style(s.Width(288), s.MaxWidth(s.Fill), s.Height(288), s.AlignSelf(s.Center))
 }
