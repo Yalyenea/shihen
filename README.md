@@ -192,6 +192,8 @@ Shihen 只统计工具记录的 Token。总量包括输入和输出，缓存读�
 
 使用 [go.mod](go.mod) 指定的 Go 工具链和 `just`。macOS 构建还需要 Xcode 的图标编译和代码签名工具。运行 `just` 可列出所有命令。
 
+仓库在 `.agents/skills/` 和 `.claude/skills/` 下提供 `mygo-skills`。开发助手可以通过它读取项目所用 MyGo 版本的界面、测试和维护指南。
+
 | 命令 | 用途 |
 | --- | --- |
 | `just test` | 运行 Go 测试 |
