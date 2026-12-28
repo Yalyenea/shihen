@@ -1,6 +1,22 @@
-# 更新日志
+# Changelog · 更新日志
+
+## Unreleased
+
+- The GitHub homepage now opens in English, with a link to the full Simplified Chinese guide. Both READMEs include light and dark screenshots in their respective languages.
+- GitHub 首页默认显示英文，可切换到完整的简体中文指南。两版 README 均配有对应语言的浅色和深色截图。
 
 ## [0.1.0] - 2026-12-29
+
+Shihen’s first public release supports macOS, Windows, Linux, and Android.
+
+- Open Quick View from the menu bar or system tray to check live load, top apps, token counts by tool, and remaining AI limits. Review app time, keyboard activity, system resources, and AI usage by date in the main window.
+- On Android, review seven days of app time and compare live readings from multiple computers.
+- Desktop builds check GitHub Releases and verify update signatures before installation. Choose manual checks or automatic downloads and installation in **Settings → General → Software updates**. Use the package manager for system packages.
+- Records stay on your device. Enable AI tools, account sync, and device sharing as needed.
+
+[Downloads](https://github.com/Yalyenea/shihen/releases/tag/v0.1.0) · [User guide](README.md) · [Database upgrades](README.md#files-and-database-upgrades)
+
+### 简体中文
 
 Shihen 首次公开发布，支持 macOS、Windows、Linux 和 Android。
 
@@ -9,7 +25,7 @@ Shihen 首次公开发布，支持 macOS、Windows、Linux 和 Android。
 - 桌面版通过 GitHub Releases 检查更新，安装前验证签名。在「设置 → 通用 → 软件更新」可以手动检查，或选择自动下载并安装。通过系统包管理器安装的版本由包管理器更新。
 - 统计记录保存在本机。AI 工具、账户同步和设备共享由你按需开启。
 
-[下载与安装](https://github.com/Yalyenea/shihen/releases/tag/v0.1.0) · [使用指南](https://github.com/Yalyenea/shihen#readme)
+[下载与安装](https://github.com/Yalyenea/shihen/releases/tag/v0.1.0) · [使用指南](README.zh-CN.md)
 
 ## 首发前的开发记录
 
@@ -162,4 +178,4 @@ Shihen 首次公开发布，支持 macOS、Windows、Linux 和 Android。
 
 从版本 7 升级时会添加查询索引、账户与账单表，并保留本机用量和额度历史。从更早版本升级时，版本 7 的迁移仍会移除旧的费用、消费积分字段以及仅含消费积分的记录。此前未记录的系统峰值无法恢复。
 
-旧版应用无法打开版本 17 数据库。如需回退，请退出 Shihen，将旧版应用与升级前的数据库副本配套使用。详见[本地数据与权限](README.md#本地数据与权限)。
+旧版应用无法打开版本 17 数据库。如需回退，请退出 Shihen，将旧版应用与升级前的数据库副本配套使用。详见[本地数据与权限](README.zh-CN.md#本地数据与权限)。

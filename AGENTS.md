@@ -1,25 +1,32 @@
-# Shihen 项目约定
+# Shihen project guidelines
 
-## 界面设计
+Use English by default for public-facing content on GitHub. Keep `README.md` in English and link to the Simplified Chinese version in `README.zh-CN.md`. Keep the two guides in sync.
 
-- 全项目采用沉浸式嵌入布局，不使用卡片。图表、指标、列表、详情和空状态直接呈现在同一页面背景上。
-- 用留白、对齐、字号、字重和色彩区分层级。不要用独立底色、描边、阴影、圆角外框或分隔线围出内容区，悬停时也不要让整块内容变成卡片。
-- 按钮、输入框、选中项和焦点等交互状态保留必要的视觉提示。图表和明细联动时，突出对应的数据或行。
-- 新增或调整界面时，检查浅色、深色和窄窗口下的阅读顺序、对齐与可点击性。
+## Interface design
 
-## 信息与文案
+- Place charts, metrics, lists, details, and empty states directly on the page background. Avoid cards throughout the app.
+- Establish hierarchy through spacing, alignment, type size, weight, and color. Avoid separate backgrounds, borders, shadows, rounded containers, and divider lines around sections, including on hover.
+- Keep buttons, inputs, selections, and keyboard focus easy to recognize. When a chart and its details are linked, highlight the corresponding data point or row.
+- Check reading order, alignment, and click targets in light and dark themes and in narrow windows whenever you add or change a view.
 
-- 页面默认只显示数据、必要的短标签和操作。中英文都省去常驻说明、统计口径、操作教学和重复标题。空状态用一句短提示或一个直接操作。
-- 悬停提示只补充有用的明细，不把删掉的说明搬进提示。权限申请、清空和覆盖等需要用户决定的操作，保留必要的影响说明。
-- 采集异常、权限缺失和额度刷新失败统一用窗口右上角的小红点提示。悬停查看原因，点击进入对应设置。总览和业务页不再重复展示错误横幅。
+## Content and copy
 
-## AI 用量
+- Show data, essential short labels, and actions by default. In both languages, omit standing explanations, calculation details, tutorials, and repeated headings. Give empty states one short message or one direct action.
+- Reserve tooltips for useful details. Avoid moving removed instructions into tooltips. Explain the consequences of decisions such as granting permissions, clearing data, or overwriting files.
+- Signal collection errors, missing permissions, and failed quota refreshes with the small red dot in the upper-right corner of the window. Show the cause on hover and open the relevant settings on click. Avoid duplicate error banners on Overview or other pages.
 
-- 本机用量只统计用量数据，不做价格换算，不采集、展示或导出预估费用。账户页单独显示服务商返回的实际余额、额度和账单。
-- 当前额度保留各周期读数。剩余额度趋势只显示 7 天周期，没有周额度数据时隐藏趋势图。
+## AI usage
 
-## 内存与存储
+- Track local usage in the units the tools report. Never convert it to prices or collect, display, or export estimated costs. Show actual balances, limits, and bills reported by providers separately on the Accounts page.
+- Keep current readings for every quota period. Plot remaining quota only for seven-day periods. Hide the trend when weekly data is unavailable.
 
-- 从界面实际支持的时间范围、统计口径和图表粒度倒推存储需求。只保留展示和正确统计所需的数据，避免按原始日志逐条长期保存重复读数。Codex 等工具的额度记录要保留各周期当前值、必要的起止读数、重置和缺测边界。
-- 高频历史要有明确的大小阈值，达到阈值后自动分批压缩，优先处理较早的数据。额度历史达到 1 MiB 后保留最近 48 小时原始读数，更早的每半小时只留首尾和重置边界。用相同时间范围对比压缩前后的页面读数、趋势和明细，覆盖自定义时间范围和跨周期场景。
-- 按需查询和渲染，限制缓存和队列大小，关闭页面后释放闲置资源。优化时分别实测后台、速览和主窗口的内存，分开核算数据库、临时日志和备份的占用。
+## Memory and storage
+
+- Derive storage needs from the date ranges, calculations, and chart resolution the UI supports. Retain only the data needed for display and accurate totals. Avoid keeping duplicate readings from every log entry indefinitely. For Codex and similar tools, preserve each quota period’s current value, necessary start and end readings, and the boundaries of resets and gaps.
+- Give frequently sampled history an explicit size threshold. Once it reaches that threshold, compact it automatically in batches, oldest first. At 1 MiB of quota history, keep raw readings for the last 48 hours. For older data, retain the first and last readings in each half hour and the readings on either side of a reset.
+- Compare displayed values, trends, and details before and after compaction over identical ranges. Include custom ranges and ranges that span quota periods.
+- Query and render on demand, bound caches and queues, and release idle resources when a view closes. Measure memory separately in the background, in Quick View, and in the main window. Account for database files, temporary journals, and backups separately.
+
+## Development
+
+- Build and test the mobile app on `hp` through Rex. The test phone is connected to `hp`.
