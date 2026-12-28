@@ -896,5 +896,7 @@
   "acctLinuxVaultHelp": "Saving keys requires libsecret and a running Secret Service. You can also use an environment variable.",
   "accountLinuxSecretError": "Cannot access the keyring. Check that libsecret is installed and Secret Service is running, then unlock the keyring.",
   "acctWindowsVaultHelp": "Keys are saved in Windows Credential Manager on this device.",
-  "accountWindowsSecretError": "Cannot access Windows Credential Manager. Check your user permissions."
+  "accountWindowsSecretError": "Cannot access Windows Credential Manager. Check your user permissions.",
+  "usageRefresh": "Usage refresh",
+  "usageDefault": "Default"
 }

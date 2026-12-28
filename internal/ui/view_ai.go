@@ -320,11 +320,11 @@ func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate, barsM
 		} else if mode == "tokens" {
 			name = locales.NoCacheReads()
 		}
-		lines := []trendLine{{name, colAccent, bars}}
+		lines := []trendLine{{name: name, color: colAccent, points: bars}}
 		if mode == "split" {
-			lines = []trendLine{{locales.AiNetInput(), colAccent, bars}, {locales.Output(), colTeal, make([]barDatum, len(slots))}}
+			lines = []trendLine{{name: locales.AiNetInput(), color: colAccent, points: bars}, {name: locales.Output(), color: colTeal, points: make([]barDatum, len(slots))}}
 			if includeCache {
-				lines = append(lines, trendLine{locales.CacheRead(), colAmber, make([]barDatum, len(slots))})
+				lines = append(lines, trendLine{name: locales.CacheRead(), color: colAmber, points: make([]barDatum, len(slots))})
 			}
 		}
 		for i, b := range slots {

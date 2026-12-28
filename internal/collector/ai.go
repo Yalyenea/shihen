@@ -2,6 +2,7 @@ package collector
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -25,6 +26,7 @@ import (
 var usageStart = time.UnixMilli(1)
 
 type scanner struct {
+	refresh                   usageRefresh
 	quotaRequests             <-chan struct{}
 	agent, source, home, salt string
 	piSessions                string
@@ -79,15 +81,66 @@ func configuredScanner(agent, home string, resume []domain.Cursor) *scanner {
 	return s
 }
 
+type usageRefresh chan time.Duration
+
+// The engine is the sole sender. Only the latest selection matters during a scan.
+func (changes usageRefresh) SetUsageRefresh(d time.Duration) {
+	select {
+	case <-changes:
+	default:
+	}
+	changes <- d
+}
+
+func (changes usageRefresh) ticker(interval time.Duration) *time.Ticker {
+	select {
+	case d := <-changes:
+		interval = cmp.Or(d, interval)
+	default:
+	}
+	return time.NewTicker(interval)
+}
+
+func (changes usageRefresh) poll(ctx context.Context, interval time.Duration, scan func() error) error {
+	tick := changes.ticker(interval)
+	defer tick.Stop()
+	if err := scan(); err != nil {
+		return err
+	}
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+			return nil
+		case d := <-changes:
+			tick.Reset(cmp.Or(d, interval))
+		case <-tick.C:
+			if err := scan(); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+type usageSource struct {
+	usageRefresh
+	source
+}
+
+func (changes usageRefresh) source(id string, run func(context.Context, []domain.Cursor, func(domain.Event) error) error) usageSource {
+	return usageSource{changes, source{id, run}}
+}
+
 type aiSource struct {
+	usageRefresh
 	agent    string
 	requests <-chan struct{}
 }
 
 func newAI(agent string) domain.Collector {
-	a := aiSource{agent: agent}
+	a := aiSource{agent: agent, usageRefresh: make(usageRefresh, 1)}
 	if quotaCLI[agent] == "" {
-		return source{a.ID(), a.Run}
+		return a.usageRefresh.source(a.ID(), a.Run)
 	}
 	return a
 }
@@ -110,6 +163,7 @@ func (a aiSource) Run(ctx context.Context, resume []domain.Cursor, emit func(dom
 	}
 	s := configuredScanner(agent, home, resume)
 	s.quotaRequests = a.requests
+	s.refresh = a.usageRefresh
 	if agent == "agy" {
 		return s.runAgy(ctx, home, emit)
 	}

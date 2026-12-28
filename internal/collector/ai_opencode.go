@@ -38,16 +38,17 @@ func (c openCodeCursor) hash(values ...string) string {
 }
 
 // newOpenCode reads assistant token accounting incrementally from ~/.local/share/opencode/opencode.db.
-func newOpenCode() source {
+func newOpenCode() usageSource {
 	return newMessageDB("opencode", func(home string) string {
 		return filepath.Join(home, ".local", "share", "opencode", "opencode.db")
 	})
 }
 
 // Kilo's CLI and local IDE sessions use OpenCode's message schema.
-func newMessageDB(agent string, path func(string) string) source {
+func newMessageDB(agent string, path func(string) string) usageSource {
 	id := "ai:" + agent
-	return source{id, func(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
+	refresh := make(usageRefresh, 1)
+	return refresh.source(id, func(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return waitStatus(ctx, emit, status(id, "usage", domain.Unsupported))
@@ -57,7 +58,7 @@ func newMessageDB(agent string, path func(string) string) source {
 		var seen dbStamp
 		h := health{}
 
-		return poll(ctx, 10*time.Second, func() error {
+		return refresh.poll(ctx, 10*time.Second, func() error {
 			info, err := os.Lstat(dbPath)
 			if err != nil {
 				seen = dbStamp{}
@@ -95,7 +96,7 @@ func newMessageDB(agent string, path func(string) string) source {
 			}
 			return h.report(emit, status(id, "usage", domain.Active))
 		})
-	}}
+	})
 }
 
 func restoreMessageCursor(agent string, resume []domain.Cursor) openCodeCursor {

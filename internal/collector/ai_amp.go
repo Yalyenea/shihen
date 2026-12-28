@@ -10,7 +10,7 @@ import (
 	"shihen/internal/domain"
 )
 
-func newAmp() source {
+func newAmp() usageSource {
 	return newUsageDocuments("amp", func(home string) []usageDocument {
 		data := os.Getenv("XDG_DATA_HOME")
 		if !filepath.IsAbs(data) {

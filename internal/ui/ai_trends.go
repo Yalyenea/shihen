@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"time"
@@ -33,7 +34,7 @@ func quotaReading(q domain.Quota) (float64, bool) {
 
 func quotaHistory(slots []domain.Bucket, agent string) ([]quotaTrack, map[quotaTrack][]barDatum) {
 	tracks := map[quotaTrack][]barDatum{}
-	resets := map[quotaTrack]int64{}
+	previous := map[quotaTrack]domain.Quota{}
 	var keys []quotaTrack
 	for i, b := range slots {
 		for _, q := range b.QuotaPoints {
@@ -51,15 +52,17 @@ func quotaHistory(slots []domain.Bucket, agent string) ([]quotaTrack, map[quotaT
 			}
 			d := barDatum{Value: v, HasData: true, Tip: percentTrend(v)}
 			d.Tip += "\n" + fmt.Sprintf(locales.QuotaSample(), time.UnixMilli(q.AtMS).Format("01/02 15:04"))
-			if at := resets[key]; at > 0 {
+			if prior := previous[key]; prior.ResetMS != nil {
+				at := *prior.ResetMS
+				before, _ := quotaReading(prior)
 				// Reset estimates can drift. Only break early if a new window
 				// also replenishes the balance, as in the quota ring comparison.
-				d.Break = q.AtMS >= at || (i > 0 && q.ResetMS != nil && *q.ResetMS > at+5000 && v > tracks[key][i-1].Value+5)
+				d.Break = q.AtMS >= at || (q.ResetMS != nil && *q.ResetMS > at+5000 && v > before+5)
 			}
 			if q.ResetMS != nil {
 				d.Tip += " · " + fmt.Sprintf(locales.QuotaResetAt(), time.UnixMilli(*q.ResetMS).Format("01/02 15:04"))
 			}
-			resets[key] = number(q.ResetMS)
+			previous[key] = q
 			tracks[key][i] = d
 		}
 	}
@@ -98,13 +101,33 @@ func (st *appState) quotaTrend(h *domain.History, agent string, selected *ui.Sig
 		names[k] = name
 	}
 	st.section().Style(s.Width(s.Fill), s.Gap(9)).Children(func() {
-		sectionHeader(locales.AiLimitTrend(), func() { ui.Text(trendCadence(h)).Style(stMuted) })
+		sectionHeader(locales.AiLimitTrend(), nil)
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4)).Children(func() {
 			for _, k := range keys {
 				ui.Text(names[k]).Label(locales.AiLimitTrack(names[k])).Style(stRangeTab, s.When(active == k, stRangeTabActive)).OnClick(func() { selected.Set(k) })
 			}
 		})
-		trendChart(locales.AiLimitTrend(), slots, []trendLine{{names[active], colTeal, tracks[active]}}, 100, percentTrend)
+		draw := func(buckets []domain.Bucket, points []barDatum) {
+			if len(points) == 0 {
+				return
+			}
+			trendChart(locales.AiLimitTrend(), buckets, []trendLine{{name: names[active], color: colTeal, points: points, curve: true}}, 100, percentTrend)
+		}
+		if !h.Window.Daily() {
+			draw(slots, tracks[active])
+			return
+		}
+		series := domain.Quota{Source: active.source, Provider: active.provider, Account: active.account, Scope: active.scope}
+		result := ui.NewAsync[struct{}](nil, func(ctx context.Context, _ struct{}) ([]domain.Bucket, error) {
+			return st.dash.ReadQuotaTrend(ctx, h.Window, series)
+		})
+		ui.Errored(func(_ error, _ func()) { ui.Text(locales.HistoryReadFailed()).Style(stMuted, s.TextColor(colRose)) }, func() {
+			ui.Dynamic(func() {
+				detail := result.Get()
+				_, points := quotaHistory(detail, agent)
+				draw(detail, points[active])
+			})
+		})
 	})
 }
 

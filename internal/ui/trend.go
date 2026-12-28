@@ -18,6 +18,7 @@ type trendLine struct {
 	name   string
 	color  s.Color
 	points []barDatum
+	curve  bool
 }
 
 // Each point represents one complete display bucket. Missing observations leave
@@ -54,10 +55,25 @@ func trendChart(label string, slots []domain.Bucket, lines []trendLine, ceiling 
 			ui.Spacer()
 			ui.Text(format(ceiling)).Style(stSubtle)
 		})
-		count := min(n, 5)
+		var indices []int
+		if lines[0].curve && slots[n-1].EndMS-slots[0].StartMS > 36*3600000 {
+			// Anchor dates at midnight even when each day has many readings.
+			for i := range slots {
+				if i == 0 || time.UnixMilli(slots[i].StartMS).YearDay() != time.UnixMilli(slots[i-1].StartMS).YearDay() {
+					indices = append(indices, i)
+				}
+			}
+		}
+		count := n
+		if len(indices) > 0 {
+			count = len(indices)
+		}
 		var ticks []chart.Tick
-		for j := range count {
-			i := j * (n - 1) / max(1, count-1)
+		for j := range min(count, 5) {
+			i := j * (count - 1) / max(1, min(count, 5)-1)
+			if len(indices) > 0 {
+				i = indices[i]
+			}
 			at := float32(i) / float32(max(1, n-1))
 			if n == 1 {
 				at = .5
@@ -86,27 +102,50 @@ func trendChart(label string, slots []domain.Bucket, lines []trendLine, ceiling 
 				}
 				for _, line := range lines {
 					path := new(ui.Path).Cap(ui.RoundCap)
-					connected := false
+					previous := -1
+					var prevX, prevY float32
+					var bridges ui.Path
+					if line.curve {
+						bridges.Dash(0, 3, 3)
+					}
 					for i, v := range line.points {
 						if !v.HasData {
-							connected = false
 							continue
 						}
+						connected := previous >= 0 && previous == i-1
 						px, py := x(i), r.Y+r.H*(1-float32(min(1, max(0, v.Value/ceiling))))
-						if connected && !v.Break {
+						switch {
+						case line.curve && previous >= 0:
+							// Keep interpolated values between samples. A reset jumps
+							// to the new level, while a dotted span marks missing data.
+							switch {
+							case v.Break:
+								bridges.MoveTo(prevX, prevY).LineTo(px, prevY).LineTo(px, py)
+								path.MoveTo(px, py)
+							case !connected:
+								bridges.MoveTo(prevX, prevY).LineTo(px, py)
+								path.MoveTo(px, py)
+							default:
+								dx := (px - prevX) / 3
+								scale := -r.H / float32(ceiling) / 3
+								path.CubeTo(prevX+dx, prevY+scale*trendSlope(line.points, i-1), px-dx, py-scale*trendSlope(line.points, i), px, py)
+							}
+						case connected && !v.Break:
 							path.LineTo(px, py)
-						} else {
+						default:
 							path.MoveTo(px, py)
 						}
+						previous, prevX, prevY = i, px, py
 						rad := float32(2.2)
 						if sel == i {
 							rad = 4
 						}
-						if n <= 64 || sel == i || !connected || i == n-1 || v.Break || !line.points[i+1].HasData {
+						if sel == i || !connected || i == n-1 || v.Break || !line.points[i+1].HasData || !line.curve && n <= 64 {
 							p.Fill(ui.Rect{X: px - rad, Y: py - rad, W: 2 * rad, H: 2 * rad}, line.color, rad)
 						}
-
-						connected = true
+					}
+					if line.curve {
+						p.StrokePath(&bridges, 1.3, p.Theme().Resolve(line.color).Alpha(.58))
 					}
 					p.StrokePath(path, 1.8, line.color)
 				}
@@ -139,6 +178,19 @@ func trendChart(label string, slots []domain.Bucket, lines []trendLine, ceiling 
 			ui.Effect(func() { hover.Get(); area.Repaint() })
 		}).Label(label).Style(s.Width(s.Fill), s.Height(137))
 	})
+}
+
+// Monotone cubic interpolation on equally spaced buckets. Flatten extrema
+// and reset boundaries so the curve cannot overshoot observed percentages.
+func trendSlope(points []barDatum, i int) float32 {
+	if i <= 0 || i+1 >= len(points) || points[i].Break || points[i+1].Break || !points[i-1].HasData || !points[i+1].HasData {
+		return 0
+	}
+	a, b := points[i].Value-points[i-1].Value, points[i+1].Value-points[i].Value
+	if a*b <= 0 {
+		return 0
+	}
+	return float32(2 * a * b / (a + b))
 }
 
 func trendSlots(h *domain.History) []domain.Bucket {

@@ -31,6 +31,7 @@ func trayTab(zh bool) string {
 
 type fakeDashboard struct {
 	domain.AppTrendReader
+	domain.QuotaTrendReader
 	mu            sync.Mutex
 	initial       *domain.Snapshot
 	selected      domain.Range
@@ -892,6 +893,7 @@ func TestAISettingsKeepAgentChoices(t *testing.T) {
 			t.Fatal("enabled by default", label)
 		}
 	}
+	click("用量刷新间隔 · 5 秒")
 	click("采集 Pi 用量")
 	if !cfg.Selected("pi") || cfg.Selected("qoder-cn") || cfg.Selected("qoder") {
 		t.Fatal(cfg)
@@ -911,7 +913,7 @@ func TestAISettingsKeepAgentChoices(t *testing.T) {
 		t.Fatal(cfg, tt.Texts())
 	}
 	click("Track Qoder usage")
-	if !cfg.Selected("qoder") {
+	if !cfg.Selected("qoder") || cfg.UsageRefresh() != 5*time.Second {
 		t.Fatal(cfg)
 	}
 }

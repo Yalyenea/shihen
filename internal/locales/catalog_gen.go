@@ -10809,3 +10809,27 @@ func AccountWindowsSecretError() string {
 func (msgs Messages) AccountWindowsSecretError() string {
 	return Catalog.Format(msgs.locale, "accountWindowsSecretError", nil)
 }
+
+// UsageRefresh says "用量刷新间隔"
+// in the language the app shows.
+func UsageRefresh() string {
+	return Catalog.Say("usageRefresh", nil)
+}
+
+// UsageRefresh says "用量刷新间隔"
+// in the language of msgs.
+func (msgs Messages) UsageRefresh() string {
+	return Catalog.Format(msgs.locale, "usageRefresh", nil)
+}
+
+// UsageDefault says "默认"
+// in the language the app shows.
+func UsageDefault() string {
+	return Catalog.Say("usageDefault", nil)
+}
+
+// UsageDefault says "默认"
+// in the language of msgs.
+func (msgs Messages) UsageDefault() string {
+	return Catalog.Format(msgs.locale, "usageDefault", nil)
+}

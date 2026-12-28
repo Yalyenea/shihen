@@ -22,7 +22,7 @@ type usageDocument struct {
 	parse   func(*json.Decoder, *checkpoint, time.Time) ([]domain.Usage, error)
 }
 
-func newCline() source {
+func newCline() usageSource {
 	return newUsageDocuments("cline", func(home string) []usageDocument {
 		sessions := strings.TrimSpace(os.Getenv("CLINE_SESSION_DATA_DIR"))
 		if sessions == "" {
@@ -52,9 +52,10 @@ func newCline() source {
 // Cline and Amp rewrite whole JSON snapshots rather than appending lines.
 // Persist just the file stamp and salt. A replay of a changed document
 // revises the same request IDs, including a partially completed last turn.
-func newUsageDocuments(agent string, sources func(string) []usageDocument) source {
+func newUsageDocuments(agent string, sources func(string) []usageDocument) usageSource {
 	id := "ai:" + agent
-	return source{id, func(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
+	refresh := make(usageRefresh, 1)
+	return refresh.source(id, func(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return waitStatus(ctx, emit, status(id, "usage", domain.Unsupported))
@@ -62,7 +63,7 @@ func newUsageDocuments(agent string, sources func(string) []usageDocument) sourc
 		s := newScanner(agent, home, resume)
 		docs := sources(home)
 		h := health{}
-		return poll(ctx, 15*time.Second, func() error {
+		return refresh.poll(ctx, 15*time.Second, func() error {
 			from := usageStart
 			st := status(id, "usage", domain.Unsupported)
 			st.Detail = "no_sessions"
@@ -87,7 +88,7 @@ func newUsageDocuments(agent string, sources func(string) []usageDocument) sourc
 			}
 			return h.report(emit, st)
 		})
-	}}
+	})
 }
 
 func (s *scanner) readDocuments(ctx context.Context, d usageDocument, from time.Time, emit func(domain.Event) error) (bool, error) {

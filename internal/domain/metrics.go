@@ -248,6 +248,10 @@ type AIPage struct {
 	Cursors          []Cursor
 }
 
+func (p AIPage) HasUsage() bool {
+	return len(p.Daily)+len(p.Usage)+len(p.ReplacedCodexIDs) > 0
+}
+
 // Session represents a continuous app_usage interval in SQLite.
 type Session struct {
 	SessionID  string

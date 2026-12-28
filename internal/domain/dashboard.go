@@ -154,9 +154,10 @@ type AITotal struct {
 	PartialRequests  bool
 }
 
-// TrayQuery limits the data loaded while the dashboard is closed.
+// TrayQuery requests quick view data and an independent menu bar token range.
 type TrayQuery struct {
 	Activity, AI, Quotas bool
+	TokenRange           Range
 }
 
 // History is read-only and shared by all snapshots of one query revision.
@@ -179,6 +180,9 @@ type History struct {
 	AISessions    map[string]int64 // Distinct sessions by agent across models.
 	Quotas        []Quota
 	LiveQuotas    []Quota `json:"-"`
+
+	TrayTokenRange Range `json:"-"`
+	TrayTokens     int64 `json:"-"`
 }
 
 // RecentSpan is the shared time axis for the live system readings.
@@ -239,9 +243,15 @@ type Snapshot struct {
 	RollingUp       bool
 }
 
+// QuotaTrendReader resolves one visible series independently of daily usage buckets.
+type QuotaTrendReader interface {
+	ReadQuotaTrend(context.Context, Window, Quota) ([]Bucket, error)
+}
+
 // Dashboard is the sole interface between the service engine and the native UI.
 type Dashboard interface {
 	AppTrendReader
+	QuotaTrendReader
 	Updates() <-chan *Snapshot
 	Select(Range)
 	SelectCustom(fromMS, toMS int64)

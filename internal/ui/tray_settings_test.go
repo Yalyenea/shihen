@@ -120,3 +120,58 @@ func TestCustomTrayMetrics(t *testing.T) {
 		panel.Close()
 	}
 }
+
+func TestTrayTokenSettings(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		cfg := TrayConfig{Style: TrayStyleStacked, ShowAI: true}
+		st := &appState{windowState: newWindowState(nil, cfg, func(c TrayConfig) { cfg = c }, HostActions{})}
+		tt := ui.NewTester(func() { menuBarSettings(st) }, 360, 810)
+		tt.SetLocale("zh-Hans")
+		tt.SetDark(dark)
+		tt.Frame()
+		click := func(name string) {
+			t.Helper()
+			if err := tt.Click(name); err != nil {
+				t.Fatal(name, err, tt.Texts())
+			}
+		}
+		click(locales.MetricLabel(locales.AiUsage()))
+		if !cfg.ShowAI || !cfg.ShowTokens || cfg.TokenRange != domain.Today {
+			t.Fatal(cfg)
+		}
+		snap := sampleSnapshot(0)
+		snap.History.TrayTokenRange, snap.History.TrayTokens = domain.Today, 1234567
+		st.snap.Set(snap)
+		tt.Frame()
+		if got := BuildTrayColumns(snap, cfg); len(got) != 1 || got[0].Bot.text() != "TOK 1.23M" {
+			t.Fatal(got)
+		}
+		if !strings.Contains(TrayTooltip("Shihen", snap, 0, cfg), "今天  1234567") {
+			t.Fatal("tooltip lacks exact total")
+		}
+		for _, o := range []choice[domain.Range]{{domain.Last24Hours, "24h"}, {domain.Today, "今天"}, {domain.Days7, "1w"}, {domain.Days30, "1m"}} {
+			click("总 Token · " + o.label)
+			if cfg.TrayQuery(false, 0).TokenRange != o.value {
+				t.Fatal(cfg)
+			}
+		}
+		if got := FormatTrayTitleWithConfig(snap, cfg); !strings.HasSuffix(got, "TOK —") {
+			t.Fatal("stale range", got)
+		}
+		if cfg.TrayQuery(false, domain.AIMonitor).TokenRange != 0 || cfg.Visible(domain.AIMonitor).HasMetrics() {
+			t.Fatal(cfg)
+		}
+		path := filepath.Join(t.TempDir(), "tray.json")
+		if err := SaveTrayConfig(path, cfg); err != nil || !reflect.DeepEqual(LoadTrayConfig(path), cfg) {
+			t.Fatal(err, cfg)
+		}
+		click(locales.StyleLabel(locales.IconOnly()))
+		if cfg.TrayQuery(false, 0).TokenRange != 0 || tt.HasExactText("1m") {
+			t.Fatal(cfg)
+		}
+		if len(tt.Untracked())+len(tt.StaticEffects()) != 0 {
+			t.Fatal(tt.Untracked(), tt.StaticEffects())
+		}
+		tt.Close()
+	}
+}

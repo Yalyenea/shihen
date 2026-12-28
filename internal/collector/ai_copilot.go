@@ -16,7 +16,7 @@ import (
 	"shihen/internal/domain"
 )
 
-func newCopilot() source { return newLedger("copilot", "COPILOT_HOME", scanCopilot) }
+func newCopilot() usageSource { return newLedger("copilot", "COPILOT_HOME", scanCopilot) }
 
 func scanCopilot(ctx context.Context, l *localLedger) error {
 	root := filepath.Join(l.home, "session-state")

@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -26,7 +27,7 @@ type quotaReply struct {
 func (s *scanner) pollUsage(ctx context.Context, home string, interval time.Duration, emit func(domain.Event) error, scan func() error) error {
 	cli := quotaCLI[s.agent]
 	if cli == "" {
-		return poll(ctx, interval, scan)
+		return s.refresh.poll(ctx, interval, scan)
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -74,7 +75,7 @@ func (s *scanner) pollUsage(ctx context.Context, home string, interval time.Dura
 		}
 		return scan()
 	}
-	tick := time.NewTicker(interval)
+	tick := s.refresh.ticker(interval)
 	defer tick.Stop()
 	if err := sample(); err != nil {
 		return err
@@ -83,6 +84,8 @@ func (s *scanner) pollUsage(ctx context.Context, home string, interval time.Dura
 		select {
 		case <-ctx.Done():
 			return nil
+		case d := <-s.refresh:
+			tick.Reset(cmp.Or(d, interval))
 		case <-tick.C:
 			if err := sample(); err != nil {
 				return err

@@ -44,6 +44,12 @@ type Collector interface {
 	Run(ctx context.Context, resume []Cursor, emit func(Event) error) error
 }
 
+// UsageCollector can reschedule local scans without restarting a session reader.
+type UsageCollector interface {
+	Collector
+	SetUsageRefresh(time.Duration)
+}
+
 // A quota collector can listen for manual refreshes during its current run.
 // A new channel is supplied after each restart or change of agent selection.
 type QuotaCollector interface {
@@ -77,8 +83,10 @@ type Store interface {
 	ReadAgentSpace(context.Context, int64) ([]AgentReading, error)
 	LastStorageAlerts(context.Context, int64) ([]AgentAlert, error)
 	ReadDashboard(context.Context, Window) (History, error)
+	ReadAITokens(context.Context, Window) (int64, error)
 	ReadTray(context.Context, Window, TrayQuery) (History, error)
 	AppTrendReader
+	QuotaTrendReader
 	LoadCursors(ctx context.Context, source string) ([]Cursor, error)
 	Write(ctx context.Context, batch Batch) error
 	ReadActivity(ctx context.Context, now time.Time) ([]ActivityDay, error)

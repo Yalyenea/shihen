@@ -65,6 +65,16 @@ func TestQuotaSizeRollup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	curve := func() []domain.Bucket {
+		t.Helper()
+		w := domain.Window{FromMS: start.Add(2 * time.Minute).UnixMilli(), ToMS: start.Add(9 * 24 * time.Hour).UnixMilli(), Location: loc}
+		slots, err := s.ReadQuotaTrend(ctx, w, point(1, 9))
+		if err != nil || len(slots) != 432 || slots[0].StartMS != w.FromMS || slots[431].EndMS != w.ToMS || len(slots[0].QuotaPoints) != 1 || slots[0].QuotaPoints[0].AtMS != point(29, 0).AtMS || len(slots[2].QuotaPoints) != 0 || len(slots[336].QuotaPoints) != 1 {
+			t.Fatal("unexpected quota series or gap", err, len(slots))
+		}
+		return slots
+	}
+	beforeCurve := curve()
 	before := read()
 	if _, err = s.db.Execute(ctx, "CREATE TEMP TRIGGER reject_trim BEFORE DELETE ON ai_quota BEGIN SELECT RAISE(ABORT,'reject'); END"); err != nil {
 		t.Fatal(err)
@@ -97,6 +107,9 @@ func TestQuotaSizeRollup(t *testing.T) {
 		t.Fatal("compaction did not settle")
 	}
 	finish()
+	if !reflect.DeepEqual(beforeCurve, curve()) {
+		t.Fatal("multi-day quota curve changed")
+	}
 	if after := read(); !reflect.DeepEqual(before, after) {
 		t.Fatal("chart or quota boundaries changed")
 	}

@@ -290,7 +290,7 @@ func menuBarSettings(st *appState) {
 			return st.trayCfg.Get().Style != TrayStyleIconOnly && (domain.AppMetrics|domain.AIMonitor)&^st.disabled() != 0
 		}, func() {
 			trayMetricChoices(st)
-			ui.Show(func() bool { return st.trayCfg.Get().Visible(st.disabled()).hasPercentages() }, func() {
+			ui.Show(func() bool { return st.trayCfg.Get().Visible(st.disabled()).hasMetricLabels() }, func() {
 				settingRow(locales.ShowMetricNames(), func() {
 					show := ui.NewSignal(!st.trayCfg.Peek().HideLabels)
 					ui.Switch(show, "").Label(locales.ShowMetricNames()).OnChange(func() {
@@ -438,6 +438,22 @@ func aiCollectionSettings(st *appState) {
 		})
 	})
 	ui.Show(st.aiEnabled, func() {
+		current := ui.NewSignal(int(st.aiSettings.UsageRefresh() / time.Second))
+		quickChoices(locales.UsageRefresh(), func() {
+			for _, n := range []int{0, 5, 15, 30, 60} {
+				label := locales.UsageDefault()
+				if n > 0 {
+					label = locales.IntervalSeconds(strconv.Itoa(n))
+				}
+				ui.Text(label).Style(stRangeTab, s.Padding(5, 6), s.NoWrap(true), s.When(func() bool { return current.Get() == n }, stRangeTabActive)).
+					Role(ui.RoleButton).Focusable().Label(locales.UsageRefresh() + " · " + label).OnClick(func() {
+					current.Set(n)
+					next := st.aiSettings
+					next.UsageRefreshSeconds = n
+					st.updateAI(next)
+				})
+			}
+		})
 		ui.Dynamic(func() {
 			filter := strings.ToLower(strings.TrimSpace(query.Get()))
 			count := 0

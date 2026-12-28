@@ -337,7 +337,7 @@ func (a *aggregate) appResources(f domain.AppResourceFrame) {
 
 func (a *aggregate) pending() bool {
 	b := a.batch
-	return len(b.AgentAlerts)+len(b.AgentReadings)+len(b.Anomalies)+len(b.Sessions)+len(b.Keys)+len(b.System)+len(b.AppResources)+len(b.AI.Usage)+len(b.AI.Quotas)+len(b.AI.Daily)+len(b.AI.Cursors)+len(b.AI.ReplacedCodexIDs) > 0
+	return len(b.AgentAlerts)+len(b.AgentReadings)+len(b.Anomalies)+len(b.Sessions)+len(b.Keys)+len(b.System)+len(b.AppResources)+len(b.AI.Quotas)+len(b.AI.Cursors) > 0 || b.AI.HasUsage()
 }
 
 func (a *aggregate) clearKeyboardStatus() {

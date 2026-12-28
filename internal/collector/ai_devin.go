@@ -44,8 +44,9 @@ func newDevinReader(resume []domain.Cursor) *devinReader {
 	return r
 }
 
-func newDevin() source {
-	return source{devinSource, func(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
+func newDevin() usageSource {
+	refresh := make(usageRefresh, 1)
+	return refresh.source(devinSource, func(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return waitStatus(ctx, emit, status(devinSource, "usage", domain.Unsupported))
@@ -63,14 +64,14 @@ func newDevin() source {
 		cli := filepath.Join(data, "devin", "cli")
 		reader := newDevinReader(resume)
 		h := health{}
-		return poll(ctx, 10*time.Second, func() error {
+		return refresh.poll(ctx, 10*time.Second, func() error {
 			st, err := reader.scan(ctx, cli, config, usageStart, emit)
 			if err != nil {
 				return err
 			}
 			return h.report(emit, st)
 		})
-	}}
+	})
 }
 
 // CLI logs can revise earlier nodes, and Desktop usage is cumulative. Rebuild

@@ -298,6 +298,64 @@ func (s *store) readSlots(ctx context.Context, periods []domain.Bucket, fromMS i
 	return nil
 }
 
+// Daily closing values hide consumption in windows that reset during the day.
+// Query only the selected track, at half-hour resolution up to a bounded plot size.
+func (s *store) ReadQuotaTrend(ctx context.Context, w domain.Window, series domain.Quota) ([]domain.Bucket, error) {
+	if w.Location == nil || w.ToMS <= w.FromMS {
+		return nil, fmt.Errorf("invalid quota window")
+	}
+	const limit = 768
+	half := domain.AIUsageInterval.Milliseconds()
+	span := w.ToMS - w.FromMS
+	step := (1 + (span-1)/(limit*half)) * half
+	slots := make([]domain.Bucket, 0, 1+span/step)
+	for start := w.FromMS; start < w.ToMS; {
+		end := min(w.ToMS, quotaSlot(time.UnixMilli(start).In(w.Location)).UnixMilli()+step)
+		slots = append(slots, domain.Bucket{StartMS: start, EndMS: end})
+		start = end
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for chunk := range slices.Chunk(slots, 256) {
+		sql, args := aiSlotBounds(chunk)
+		if err := s.readQuotaSlots(ctx, chunk, sql, args, &series); err != nil {
+			return nil, err
+		}
+	}
+	return slots, nil
+}
+
+func aiSlotBounds(slots []domain.Bucket) (string, []any) {
+	sql := `WITH slots(i,lo,hi) AS (VALUES ` + strings.TrimSuffix(strings.Repeat("(?,?,?),", len(slots)), ",") + ") "
+	args := make([]any, 0, len(slots)*3)
+	for i, b := range slots {
+		args = append(args, i, b.StartMS, b.EndMS)
+	}
+	return sql, args
+}
+
+func (s *store) readQuotaSlots(ctx context.Context, slots []domain.Bucket, sql string, args []any, series *domain.Quota) error {
+	// Keep series outside the lookup loop. A free join order can scan every sample per slot.
+	sql += `SELECT i,s.source,s.provider,s.account,s.scope,p.at_ms,
+ v.remaining,v.capacity,v.used_pct,v.reset_ms,v.unit,v.credits_left,v.credit_limit
+ FROM slots CROSS JOIN ai_quota_series s CROSS JOIN ai_quota p ON p.series=s.id AND p.at_ms=(
+ SELECT max(at_ms) FROM ai_quota WHERE series=s.id AND at_ms>=lo AND at_ms<hi)
+ JOIN ai_quota_state v ON v.id=p.state `
+	if series != nil {
+		sql += " WHERE s.source=? AND s.provider=? AND s.account=? AND s.scope=? "
+		args = append(args, series.Source, series.Provider, series.Account, series.Scope)
+	}
+	rows, err := s.db.Query(ctx, sql+" ORDER BY i,s.id", args...)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows.Values {
+		b := &slots[r[0].(int64)]
+		b.QuotaPoints = append(b.QuotaPoints, domain.Quota{Source: r[1].(string), Provider: r[2].(string), Account: r[3].(string), Scope: r[4].(string), AtMS: r[5].(int64), Remaining: optionalFloat(r[6]), Capacity: optionalFloat(r[7]), UsedPct: optionalFloat(r[8]), ResetMS: optional[int64](r[9]), Unit: optional[string](r[10]), CreditsLeft: optionalFloat(r[11]), CreditLimit: optionalFloat(r[12])})
+	}
+	return nil
+}
+
 // Short ranges expose half-hour points. Read them once and merge them into
 // the existing hourly summaries used by exports and the activity dashboard.
 func (s *store) readAIIntervals(ctx context.Context, h *domain.History, periods []domain.Bucket, cached int) error {
@@ -314,25 +372,11 @@ func (s *store) readAIIntervals(ctx context.Context, h *domain.History, periods 
 		slots = h.AIIntervals
 	}
 	for slots := range slices.Chunk(slots, 256) {
-		sql := `WITH slots(i,lo,hi) AS (VALUES ` + strings.TrimSuffix(strings.Repeat("(?,?,?),", len(slots)), ",") + ") "
-		args := make([]any, 0, len(slots)*3)
-		for i, b := range slots {
-			args = append(args, i, b.StartMS, b.EndMS)
-		}
-		// Keep series outside the lookup loop. A free join order can scan every sample per slot.
-		rows, err := s.db.Query(ctx, sql+`SELECT i,s.source,s.provider,s.account,s.scope,p.at_ms,
- v.remaining,v.capacity,v.used_pct,v.reset_ms,v.unit,v.credits_left,v.credit_limit
- FROM slots CROSS JOIN ai_quota_series s CROSS JOIN ai_quota p ON p.series=s.id AND p.at_ms=(
- SELECT max(at_ms) FROM ai_quota WHERE series=s.id AND at_ms>=lo AND at_ms<hi)
- JOIN ai_quota_state v ON v.id=p.state ORDER BY i,s.id`, args...)
-		if err != nil {
+		sql, args := aiSlotBounds(slots)
+		if err := s.readQuotaSlots(ctx, slots, sql, args, nil); err != nil {
 			return err
 		}
-		for _, r := range rows.Values {
-			b := &slots[r[0].(int64)]
-			b.QuotaPoints = append(b.QuotaPoints, domain.Quota{Source: r[1].(string), Provider: r[2].(string), Account: r[3].(string), Scope: r[4].(string), AtMS: r[5].(int64), Remaining: optionalFloat(r[6]), Capacity: optionalFloat(r[7]), UsedPct: optionalFloat(r[8]), ResetMS: optional[int64](r[9]), Unit: optional[string](r[10]), CreditsLeft: optionalFloat(r[11]), CreditLimit: optionalFloat(r[12])})
-		}
-		rows, err = s.db.Query(ctx, sql+`SELECT i,agent,coalesce(sum(input_tokens),0),coalesce(sum(cached_tokens),0),
+		rows, err := s.db.Query(ctx, sql+`SELECT i,agent,coalesce(sum(input_tokens),0),coalesce(sum(cached_tokens),0),
    coalesce(sum(output_tokens),0),coalesce(sum(requests),0),sum(events),sum(coalesce(counted,requests IS NOT NULL))
    FROM slots JOIN ai_usage ON at_ms>=lo AND at_ms<hi AND (last_ms IS NULL OR last_ms<?)
    JOIN ai_series ON series=ai_series.id GROUP BY i,agent`, append(args, h.Window.ToMS)...)
@@ -501,6 +545,21 @@ func flag(v any) *bool {
 	return &x
 }
 
+const usageBounds = ` WHERE at_ms>=?1 AND at_ms<?2 AND (last_ms IS NULL OR last_ms<?2) `
+
+// ReadAITokens skips series grouping, session counts and chart buckets.
+func (s *store) ReadAITokens(ctx context.Context, w domain.Window) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(ctx, `SELECT coalesce(sum(input_tokens),0)+coalesce(sum(output_tokens),0) FROM ai_usage`+usageBounds, w.FromMS, w.ToMS)
+	if err != nil {
+		return 0, err
+	}
+	total := rows.Values[0][0].(int64)
+	err = s.dailyTokens(ctx, w.FromMS, w.ToMS, func(_ int64, _ string, tokens int64) { total += tokens })
+	return total, err
+}
+
 func (s *store) readAI(ctx context.Context, h *domain.History) error {
 	// A sealed group's first and last events bound its contribution. Exclude
 	// groups split by a range edge rather than attributing the entire total.
@@ -512,8 +571,7 @@ func (s *store) readAI(ctx context.Context, h *domain.History) error {
 		return err
 	}
 	h.PartialAI = rows.Values[0][0].(int64) != 0
-	const usageInRange = ` FROM ai_usage JOIN ai_series ON series=ai_series.id
- WHERE at_ms>=?1 AND at_ms<?2 AND (last_ms IS NULL OR last_ms<?2) `
+	const usageInRange = ` FROM ai_usage JOIN ai_series ON series=ai_series.id` + usageBounds
 	rows, err = s.db.Query(ctx, `SELECT source,provider,account,agent,model,
   sum(input_tokens),sum(output_tokens),sum(cached_tokens),sum(requests),
   nullif(count(DISTINCT nullif(session_hash,'')),0),

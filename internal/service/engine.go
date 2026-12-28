@@ -84,7 +84,7 @@ type viewState struct {
 // SetView distinguishes a menu bar or quick view from the full dashboard.
 func (e *Engine) SetView(dashboard, panel bool, query domain.TrayQuery) {
 	e.mu.Lock()
-	next := viewState{}
+	next := viewState{query: domain.TrayQuery{TokenRange: query.TokenRange}}
 	if !dashboard {
 		next = viewState{trayOnly: true, panel: panel, query: query}
 	}
@@ -350,6 +350,7 @@ type runner struct {
 	dirty                      bool
 	activityDirty              bool
 	quotasDirty                bool
+	tokensDirty                bool
 	view                       viewState
 	retry                      time.Time
 	failures                   int
@@ -467,6 +468,9 @@ func (r *runner) startAI(ctx context.Context, c domain.Collector) {
 	}
 	child, cancel := context.WithCancel(ctx)
 	r.stopAI[id] = cancel
+	if src, ok := c.(domain.UsageCollector); ok {
+		src.SetUsageRefresh(r.ai.UsageRefresh())
+	}
 	if src, ok := c.(domain.QuotaCollector); ok {
 		p := &quotaPoll{request: make(chan struct{}, 1)}
 		r.quotaPolls[id] = p
@@ -496,6 +500,7 @@ func (r *runner) controls(ctx context.Context) {
 	selected, cFrom, cTo, keys := r.selected, r.customFromMS, r.customToMS, r.keyboard
 	idleMin, retDays := r.idleMinutes, r.retentionDays
 	view := r.requested
+	previousRefresh := r.ai.UsageRefresh()
 	r.ai = r.aiSettings
 	history := r.historySettings
 	history.ActivityOff = history.ActivityOff || history.MonitorOff&domain.ActivityMonitor != 0
@@ -575,6 +580,10 @@ func (r *runner) controls(ctx context.Context) {
 			r.Status = slices.DeleteFunc(r.Status, func(s domain.Status) bool { return s.Source == id })
 		} else if _, waiting := r.retryAt[id]; !waiting && r.stopAI[id] == nil {
 			r.startAI(ctx, c)
+		} else if previousRefresh != r.ai.UsageRefresh() {
+			if src, ok := c.(domain.UsageCollector); ok {
+				src.SetUsageRefresh(r.ai.UsageRefresh())
+			}
 		}
 	}
 	if keys != r.KeyboardEnabled {
@@ -830,6 +839,7 @@ func (r *runner) run(ctx context.Context) error {
 			}
 			if todayMS != r.dayStartMS {
 				r.dayStartMS = todayMS
+				r.tokensDirty = true
 				r.nextRollup = time.Time{}
 				r.activityDirty = true
 				if r.RetentionDays > 0 {
@@ -849,6 +859,11 @@ func (r *runner) run(ctx context.Context) error {
 			}
 			if r.recording.AutoRollup && r.retry.IsZero() && !now.Before(r.nextRollup) {
 				r.rollup(ctx, now)
+			}
+			// Publish newly scanned usage promptly on a custom cadence. Keep the
+			// regular write schedule when only unrelated telemetry is pending.
+			if r.ai.UsageRefresh() > 0 && r.batch.AI.HasUsage() && now.UnixMilli()-r.LastCommitMS >= (5*time.Second).Milliseconds() {
+				periodic = true
 			}
 			if !now.Before(next) || (r.LastCommitMS == 0 && r.pending()) {
 				periodic = true
@@ -878,8 +893,9 @@ func (r *runner) run(ctx context.Context) error {
 					r.refreshActivity(ctx)
 				}
 				q := r.view.query
-				if !r.view.trayOnly || q.Activity || q.AI || (q.Quotas && r.quotasDirty) {
-					if r.dirty || r.Selected == domain.Last24Hours {
+				refreshTokens := q.TokenRange != 0 && (r.tokensDirty || q.TokenRange == domain.Last24Hours)
+				if !r.view.trayOnly || q.Activity || q.AI || (q.Quotas && r.quotasDirty) || refreshTokens {
+					if r.dirty || r.Selected == domain.Last24Hours || refreshTokens {
 						r.refresh(ctx)
 					}
 					push = true
@@ -1011,7 +1027,9 @@ func (r *runner) commit() error {
 		r.nextAIRollup = now.Add(aiImportDelay)
 	}
 	b := &r.batch
-	if len(b.Sessions)+len(b.Keys)+len(b.AI.Daily)+len(b.AI.Usage)+len(b.AI.ReplacedCodexIDs) > 0 {
+	usageChanged := b.AI.HasUsage()
+	r.tokensDirty = r.tokensDirty || usageChanged
+	if len(b.Sessions)+len(b.Keys) > 0 || usageChanged {
 		r.activityDirty = true
 	}
 	if len(b.AI.Quotas) > 0 {
@@ -1027,7 +1045,8 @@ func (r *runner) commit() error {
 }
 
 func (r *runner) read(ctx context.Context) error {
-	w := domain.ResolveWindow(time.Now(), r.Selected, r.CustomFromMS, r.CustomToMS)
+	now := time.Now()
+	w := domain.ResolveWindow(now, r.Selected, r.CustomFromMS, r.CustomToMS)
 	var h domain.History
 	var err error
 	if r.view.trayOnly {
@@ -1038,6 +1057,18 @@ func (r *runner) read(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read dashboard: %w", err)
 	}
+	if span := r.view.query.TokenRange; span != 0 {
+		h.TrayTokenRange = span
+		if prev := r.History; prev != nil && prev.TrayTokenRange == span && !r.tokensDirty && span != domain.Last24Hours {
+			h.TrayTokens = prev.TrayTokens
+		} else {
+			h.TrayTokens, err = r.store.ReadAITokens(ctx, domain.ResolveWindow(now, span, 0, 0))
+			if err != nil {
+				return fmt.Errorf("read tray tokens: %w", err)
+			}
+		}
+	}
+	r.tokensDirty = false
 	r.History = &h
 	r.HistoryRevision++
 	r.dirty = false
@@ -1048,6 +1079,7 @@ func (r *runner) read(ctx context.Context) error {
 func (r *runner) refresh(ctx context.Context) {
 	s := domain.Status{Source: "storage", Capability: "read", State: domain.Active}
 	if err := r.read(ctx); err != nil {
+		r.tokensDirty = r.view.query.TokenRange != 0
 		r.dirty = true
 		s.State = domain.Error
 		s.Detail = "read_failed"

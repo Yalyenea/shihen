@@ -33,6 +33,9 @@ func TestClaudeFullHistory(t *testing.T) {
 		if h.Window.FromMS != a.UnixMilli() || len(h.Days) != 201 || len(h.AI) != 1 || h.AI[0].DailyTokens != daily || h.Days[0].AIByAgent["claude"].DailyTokens != daily || h.Days[0].AI.InputTokens != detail {
 			t.Fatalf("unexpected aggregate %v %+v", h.Window, h.AI)
 		}
+		if n, err := s.ReadAITokens(ctx, h.Window); err != nil || n != detail+daily {
+			t.Fatal("tray", n, err)
+		}
 		days, err := s.ReadActivity(ctx, now)
 		if err != nil || days[164].TokensByAgent["claude"] != detail+daily {
 			t.Fatal("heatmap", err, days[164].AITokens)

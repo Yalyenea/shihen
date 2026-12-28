@@ -45,32 +45,36 @@ func trayLabels() map[domain.ResourceMask]string {
 
 func trayMetricChoices(st *appState) {
 	labels := trayLabels()
-	settingRow(locales.Metrics(), func() {
-		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			ui.Dynamic(func() {
-				cfg := st.trayCfg.Get()
-				off := st.disabled()
-				for _, kind := range cfg.order() {
-					if off&kind != 0 {
-						continue
-					}
-					label := labels[kind]
-					ui.Text(label).Style(stRangeTab, s.Padding(5, 8), s.When(*cfg.metricFlag(kind), stRangeTabActive)).Role(ui.RoleButton).Focusable().Label(locales.MetricLabel(label)).OnClick(func() {
-						st.updateTray(func(c *TrayConfig) { v := c.metricFlag(kind); *v = !*v })
-					})
+	quickChoices(locales.Metrics(), func() {
+		ui.Dynamic(func() {
+			cfg := st.trayCfg.Get()
+			off := st.disabled()
+			toggle := func(label string, selected bool, change func(*TrayConfig)) {
+				ui.Text(label).Style(stRangeTab, s.Padding(5, 8), s.NoWrap(true), s.When(selected, stRangeTabActive)).Role(ui.RoleButton).Focusable().Label(locales.MetricLabel(label)).OnClick(func() { st.updateTray(change) })
+			}
+			for _, kind := range cfg.order() {
+				if off&kind != 0 {
+					continue
 				}
-				if off&agentMemoryMonitors == 0 {
-					label := locales.QuickAgentMemory()
-					ui.Text(label).Style(stRangeTab, s.Padding(5, 8), s.When(cfg.TrayAgentMemory, stRangeTabActive)).Role(ui.RoleButton).Focusable().Label(locales.MetricLabel(label)).OnClick(func() { st.updateTray(func(c *TrayConfig) { c.TrayAgentMemory = !c.TrayAgentMemory }) })
+				toggle(labels[kind], *cfg.metricFlag(kind), func(c *TrayConfig) { v := c.metricFlag(kind); *v = !*v })
+				if kind == domain.AIMonitor {
+					toggle(locales.AiUsage(), cfg.ShowTokens, func(c *TrayConfig) { c.ShowTokens = !c.ShowTokens })
 				}
-				if off&domain.Thermal == 0 {
-					label := locales.DriveTemp()
-					ui.Text(label).Style(stRangeTab, s.Padding(5, 8), s.When(cfg.TrayTemperatures, stRangeTabActive)).Role(ui.RoleButton).Focusable().Label(locales.MetricLabel(label)).OnClick(func() {
-						st.updateTray(func(c *TrayConfig) { c.TrayTemperatures = !c.TrayTemperatures })
-					})
-				}
-			})
+			}
+			if off&agentMemoryMonitors == 0 {
+				toggle(locales.QuickAgentMemory(), cfg.TrayAgentMemory, func(c *TrayConfig) { c.TrayAgentMemory = !c.TrayAgentMemory })
+			}
+			if off&domain.Thermal == 0 {
+				toggle(locales.DriveTemp(), cfg.TrayTemperatures, func(c *TrayConfig) { c.TrayTemperatures = !c.TrayTemperatures })
+			}
 		})
+	})
+	ui.Show(func() bool { return st.trayCfg.Get().Visible(st.disabled()).ShowTokens }, func() {
+		settingOptions(locales.TotalTokens(), func() domain.Range { return st.trayCfg.Get().TokenRange }, func(span domain.Range) {
+			st.updateTray(func(c *TrayConfig) { c.TokenRange = span })
+		}, func(label string) string { return locales.TotalTokens() + " · " + label },
+			choice[domain.Range]{domain.Last24Hours, "24h"}, choice[domain.Range]{domain.Today, locales.DayOne()},
+			choice[domain.Range]{domain.Days7, "1w"}, choice[domain.Range]{domain.Days30, "1m"})
 	})
 }
 
@@ -100,6 +104,12 @@ func trayOrderSettings(st *appState) {
 			order, off := st.trayCfg.Get().order(), st.disabled()
 			for i, kind := range order {
 				name := labels[kind]
+				if kind == domain.AIMonitor && st.trayCfg.Get().ShowTokens {
+					name = locales.AiUsage()
+					if st.trayCfg.Get().ShowAI {
+						name = labels[kind] + " / " + name
+					}
+				}
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.MinHeight(30)).Children(func() {
 					ui.Text(strconv.Itoa(i+1)).Style(stSubtle, s.Width(14))
 					ui.Text(name).Style(stBody)

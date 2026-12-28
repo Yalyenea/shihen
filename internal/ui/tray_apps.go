@@ -160,6 +160,9 @@ func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask,
 			}
 		}
 	}
+	if h := snap.History; cfg.ShowTokens && cfg.Style != TrayStyleIconOnly && off&domain.AIMonitor == 0 && h != nil && h.TrayTokenRange == cfg.TokenRange {
+		fmt.Fprintf(&b, "\n%s · %s  %d", locales.ActivityTokens(), formatRangeLabel(cfg.TokenRange, 0, 0), h.TrayTokens)
+	}
 	if cfg.TrayAgentMemory && off&agentMemoryMonitors == 0 {
 		fmt.Fprintf(&b, "\n%s  %s", locales.QuickAgentMemory(), fmtBinarySize(agentMemoryTotal(snap)))
 	}

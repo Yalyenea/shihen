@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -322,5 +324,44 @@ esac
 		if err != nil || len(result.quotas) != 1 {
 			t.Fatal(agent, err, result)
 		}
+	}
+}
+
+func TestUsageRefresh(t *testing.T) {
+	for _, c := range New(domain.HistorySettings{}).Sources() {
+		if _, ok := c.(domain.UsageCollector); !ok && strings.HasPrefix(c.ID(), "ai:") {
+			t.Fatal(c.ID())
+		}
+	}
+	for _, agent := range []string{"codex", "pi"} {
+		t.Run(agent, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				s := newScanner(agent, t.TempDir(), nil)
+				s.refresh = make(usageRefresh, 1)
+				s.refresh.SetUsageRefresh(5 * time.Second)
+				var n atomic.Int32
+				go func() {
+					if err := s.pollUsage(ctx, s.home, 10*time.Second, func(domain.Event) error { return nil }, func() error { n.Add(1); return nil }); err != nil {
+						t.Error(err)
+					}
+				}()
+				check := func(seconds, want int) {
+					t.Helper()
+					time.Sleep(time.Duration(seconds) * time.Second)
+					synctest.Wait()
+					if n := int(n.Load()); n != want {
+						t.Fatal(n, want)
+					}
+				}
+				check(0, 1)
+				check(5, 2)
+				s.refresh.SetUsageRefresh(time.Minute)
+				check(15, 2)
+				s.refresh.SetUsageRefresh(0)
+				check(10, 3)
+			})
+		})
 	}
 }

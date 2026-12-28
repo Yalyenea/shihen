@@ -24,9 +24,10 @@ type localLedger struct {
 	found   bool
 }
 
-func newLedger(agent, env string, scan func(context.Context, *localLedger) error) source {
+func newLedger(agent, env string, scan func(context.Context, *localLedger) error) usageSource {
 	id := "ai:" + agent
-	return source{id, func(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
+	refresh := make(usageRefresh, 1)
+	return refresh.source(id, func(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return waitStatus(ctx, emit, status(id, "usage", domain.Unsupported))
@@ -37,7 +38,7 @@ func newLedger(agent, env string, scan func(context.Context, *localLedger) error
 		}
 		l := &localLedger{scanner: s, stamps: make(map[string]dbStamp), send: emit}
 		h := health{}
-		return poll(ctx, 15*time.Second, func() error {
+		return refresh.poll(ctx, 15*time.Second, func() error {
 			l.from = usageStart
 			l.found = false
 			err := scan(ctx, l)
@@ -55,7 +56,7 @@ func newLedger(agent, env string, scan func(context.Context, *localLedger) error
 			}
 			return h.report(emit, st)
 		})
-	}}
+	})
 }
 
 func (l *localLedger) database(ctx context.Context, path string, read func(*sqlite.DB) error) error {
@@ -110,7 +111,7 @@ func (l *localLedger) emit(page domain.AIPage) error {
 	return nil
 }
 
-func newHermes() source { return newLedger("hermes", "HERMES_HOME", scanHermes) }
+func newHermes() usageSource { return newLedger("hermes", "HERMES_HOME", scanHermes) }
 
 func scanHermes(ctx context.Context, l *localLedger) error {
 	profiles := filepath.Join(l.home, "profiles")

@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"slices"
+	"time"
 )
 
 type QuotaSource struct {
@@ -12,9 +13,19 @@ type QuotaSource struct {
 
 // An empty selection enables no agents. Pausing preserves the selection.
 type AISettings struct {
-	AgentLimits   map[string]AgentLimits `json:"agent_limits,omitempty"`
-	Disabled      bool                   `json:"disabled,omitempty"`
-	EnabledAgents []string               `json:"enabled_agents,omitempty"`
+	UsageRefreshSeconds int                    `json:"usage_refresh_seconds,omitempty"`
+	AgentLimits         map[string]AgentLimits `json:"agent_limits,omitempty"`
+	Disabled            bool                   `json:"disabled,omitempty"`
+	EnabledAgents       []string               `json:"enabled_agents,omitempty"`
+}
+
+// Zero preserves each tool's native scan interval.
+func (s AISettings) UsageRefresh() time.Duration {
+	switch s.UsageRefreshSeconds {
+	case 5, 15, 30, 60:
+		return time.Duration(s.UsageRefreshSeconds) * time.Second
+	}
+	return 0
 }
 
 func (s AISettings) Selected(agent string) bool {

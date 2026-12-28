@@ -13,7 +13,7 @@ import (
 	"shihen/internal/domain"
 )
 
-func collectUsageFixture(t *testing.T, source source, resume []domain.Cursor) []domain.AIPage {
+func collectUsageFixture(t *testing.T, source domain.Collector, resume []domain.Cursor) []domain.AIPage {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()

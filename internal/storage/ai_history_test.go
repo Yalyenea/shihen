@@ -125,6 +125,9 @@ func TestUsageRollupBoundariesAndReplay(t *testing.T) {
 	}
 	for _, bounds := range [][2]int64{{0, half - 1}, {2, half}} {
 		partial, err := s.Read(ctx, domain.Window{FromMS: bounds[0], ToMS: bounds[1], Location: time.UTC})
+		if n, err := s.ReadAITokens(ctx, partial.Window); err != nil || n != 0 {
+			t.Fatal("split tray interval", n, err)
+		}
 		if err != nil || !partial.PartialAI || len(partial.AI) != 0 || len(partial.AISessions) != 0 ||
 			partial.AIIntervals[0].AI.Events != 0 || partial.Hours[0].AI.Events != 0 {
 			t.Fatal("split interval included", err, partial)
@@ -134,6 +137,9 @@ func TestUsageRollupBoundariesAndReplay(t *testing.T) {
 	events[4].InputTokens = new(int64(2))
 	write(events[1], events[4])
 	h = read()
+	if n, err := s.ReadAITokens(ctx, h.Window); err != nil || n != 62+*h.AI[0].OutputTokens {
+		t.Fatal("tray", n, err)
+	}
 	if *h.AI[0].InputTokens != 62 || h.AIIntervals[0].AI.InputTokens != 24 || h.AIIntervals[2].AI.InputTokens != 14 {
 		t.Fatal(h.AIIntervals)
 	}

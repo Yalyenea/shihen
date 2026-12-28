@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 )
 
-func newKilo() source {
+func newKilo() usageSource {
 	return newMessageDB("kilo", kiloDBPath)
 }
 

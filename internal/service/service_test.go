@@ -13,6 +13,7 @@ import (
 
 type testStore struct {
 	domain.AppTrendReader
+	domain.QuotaTrendReader
 	writes    []domain.Batch
 	prunes    []int64
 	rollups   atomic.Int32
@@ -61,6 +62,7 @@ func (s *testStore) Close() error { s.closed++; return nil }
 func (s *testStore) ReadActivity(context.Context, time.Time) ([]domain.ActivityDay, error) {
 	return nil, nil
 }
+func (s *testStore) ReadAITokens(context.Context, domain.Window) (int64, error) { return 0, nil }
 func (s *testStore) ReadTray(_ context.Context, w domain.Window, q domain.TrayQuery) (domain.History, error) {
 	return domain.History{Window: w}, nil
 }
@@ -767,6 +769,63 @@ func TestAIUsageRollupSchedule(t *testing.T) {
 		time.Sleep(30 * time.Minute)
 		if db.aiRollups.Load() != 2 {
 			t.Fatal("missing half-hour rollup", db.aiRollups.Load())
+		}
+	})
+}
+
+type tokenStore struct {
+	testStore
+	window atomic.Pointer[domain.Window]
+}
+
+func (db *tokenStore) ReadAITokens(_ context.Context, w domain.Window) (int64, error) {
+	db.window.Store(&w)
+	return int64(len(db.writes)), nil
+}
+
+func TestTrayTokenRange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := new(tokenStore)
+		src := testSource{"ai:codex", func(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
+			for range 2 {
+				if err := emit(domain.Event{AI: &domain.AIPage{Usage: []domain.Usage{{AtMS: time.Now().UnixMilli()}}}}); err != nil {
+					return err
+				}
+				time.Sleep(5 * time.Second)
+			}
+			<-ctx.Done()
+			return nil
+		}}
+		e := New(db, []domain.Collector{src})
+		e.SetAI(domain.AISettings{EnabledAgents: []string{"codex"}, UsageRefreshSeconds: 5})
+		e.SetView(false, false, domain.TrayQuery{TokenRange: domain.Today})
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer e.Shutdown(context.Background())
+		synctest.Wait()
+		time.Sleep(7 * time.Second)
+		if h := latest(t, e).History; h.TrayTokenRange != domain.Today || h.TrayTokens != 2 || len(h.AI) > 0 {
+			t.Fatal(h, db.writes)
+		}
+		now := time.Now()
+		time.Sleep(domain.DayStart(now, 1).Sub(now) + time.Second)
+		synctest.Wait()
+		if w := db.window.Load(); w.FromMS != domain.DayStart(now, 1).UnixMilli() {
+			t.Fatal(w)
+		}
+		e.SelectCustom(1, 2)
+		e.SetView(true, false, domain.TrayQuery{TokenRange: domain.Days30})
+		if h := latest(t, e).History; h.Window.ToMS != 2 || h.TrayTokenRange != domain.Days30 || db.window.Load().ToMS <= 2 {
+			t.Fatal(h)
+		}
+		e.SetView(false, false, domain.TrayQuery{TokenRange: domain.Last24Hours})
+		latest(t, e)
+		w := db.window.Load()
+		time.Sleep(16 * time.Second)
+		latest(t, e)
+		if next := db.window.Load(); next.FromMS <= w.FromMS || next.ToMS-next.FromMS != (24*time.Hour).Milliseconds() {
+			t.Fatal(w, next)
 		}
 	})
 }

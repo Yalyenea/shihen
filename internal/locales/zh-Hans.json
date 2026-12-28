@@ -896,5 +896,7 @@
   "acctLinuxVaultHelp": "保存密钥需要 libsecret 和运行中的 Secret Service。也可以改用环境变量。",
   "accountLinuxSecretError": "无法访问凭据库。请检查是否已安装 libsecret、Secret Service 是否正在运行，并解锁密钥环。",
   "acctWindowsVaultHelp": "密钥保存在本机的 Windows 凭据管理器中。",
-  "accountWindowsSecretError": "无法访问本机的 Windows 凭据管理器。请检查当前用户的访问权限。"
+  "accountWindowsSecretError": "无法访问本机的 Windows 凭据管理器。请检查当前用户的访问权限。",
+  "usageRefresh": "用量刷新间隔",
+  "usageDefault": "默认"
 }
