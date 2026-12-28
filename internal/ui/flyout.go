@@ -36,7 +36,10 @@ func hoverFrame(read func() *domain.Snapshot) (*ui.Memo[*domain.Snapshot], func(
 	}
 }
 
-const flyoutRowHeight = 28
+const (
+	flyoutRowHeight = 28
+	flyoutPaddingX  = 14
+)
 
 var stFlyoutRow = s.Of(
 	s.Width(s.Fill), s.Height(flyoutRowHeight), s.Align(s.Center),
@@ -81,7 +84,7 @@ func DeviceFlyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cf
 			return s.Background(colCanvas)
 		}))
 
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12, 14, 10, 14), s.Gap(8)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12, flyoutPaddingX, 10, flyoutPaddingX), s.Gap(8)).Children(func() {
 			ui.Dynamic(func() {
 				if msg := writeWarning(snap.Get()); msg != "" {
 					ui.Text(msg).Style(stMuted, s.TextColor(colRose), s.Width(s.Fill)).OnClick(func() { jump(Destination{Page: PageSettings, SettingsTab: settingsStorage}) })
@@ -278,44 +281,61 @@ func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, 
 		})
 	}
 	if off&domain.AIMonitor == 0 {
-		frame, hover := hoverFrame(snap.Get)
-		ui.Show(func() bool {
-			cur := frame.Get()
-			return cur != nil && cur.History != nil && (len(cur.History.LiveQuotas) > 0 || len(cur.History.AI) > 0 || refreshQuotas != nil && len(cur.QuotaSources) > 0)
-		}, func() {
+		flyoutAI(snap, shoot, jump, refreshQuotas)
+	}
+}
+
+func flyoutAI(snap *ui.Signal[*domain.Snapshot], shoot *screenshots, jump func(Destination), refresh func(string)) {
+	const inset = 6
+	panel := ui.Current().Size()
+	width := func() float32 { return panel.Get().Width - 2*(flyoutPaddingX+inset) }
+	frame, hover := hoverFrame(snap.Get)
+	history := ui.NewMemo(func() *domain.History {
+		if f := frame.Get(); f != nil {
+			return f.History
+		}
+		return nil
+	})
+	open := func() { jump(Destination{Page: PageAI}) }
+	ui.Show(func() bool {
+		h := history.Get()
+		return h != nil && (len(h.LiveQuotas) > 0 || len(h.AI) > 0 || refresh != nil && len(frame.Get().QuotaSources) > 0)
+	}, func() {
+		summary := ui.NewMemo(func() string {
+			h := history.Get()
+			if h != nil && len(h.LiveQuotas) == 0 && len(h.AI) > 0 {
+				return summarizeAI(h, "all").volume()
+			}
+			return ""
+		})
+		shoot.target(ui.Column()).Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
-				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(5, 6), s.Cursor(s.CursorPointer)).
-					Role(ui.RoleButton).Focusable().OnHover(hover).Label(locales.QuickAI()).OnClick(func() {
-					jump(Destination{Page: PageAI})
-				}).Children(func() {
-					ui.DynamicOn(func() *domain.History {
-						if cur := frame.Get(); cur != nil {
-							return cur.History
+				ui.Row().Style(stInlineLink, s.Padding(4, inset), s.Align(s.Center), s.Gap(3)).
+					Role(ui.RoleButton).Focusable().Label(locales.QuickAI()).OnClick(open).Children(func() {
+					ui.Text(func() string {
+						if summary.Get() != "" {
+							return locales.AiUsage()
 						}
-						return nil
-					}, func(h *domain.History) {
-						if h == nil {
-							return
-						}
-						if len(h.LiveQuotas) > 0 {
-							shoot.compactQuotas(h.LiveQuotas, frame.Peek().AsOfMS)
-							return
-						}
-						if len(h.AI) == 0 {
-							ui.Text(locales.AiQuota()).Style(stMuted)
-							return
-						}
-						shoot.target(ui.Row()).Style(s.Width(s.Fill), s.Align(s.Baseline), s.Gap(8)).Children(func() {
-							ui.Text("AI").Style(stMuted)
-							ui.Spacer()
-							ui.Text(summarizeAI(h, "all").volume()).Style(stNumMuted)
-						})
-					})
+						return locales.AiQuota()
+					}).Style(stNum)
+					ui.Icon(icoChevronRight).Style(stChevron)
 				})
-				quotaRefreshButton(snap, nil, refreshQuotas, true)
+				ui.Spacer()
+				ui.Show(func() bool { return summary.Get() != "" }, func() {
+					ui.Text(summary).Style(stInlineLink, stNumMuted, s.Padding(4, inset)).OnClick(open)
+				})
+				quotaRefreshButton(snap, nil, refresh, true)
+			})
+			ui.DynamicOn(history.Get, func(h *domain.History) {
+				if h == nil || len(h.LiveQuotas) == 0 {
+					return
+				}
+				ui.Column().Style(s.Width(s.Fill), s.Padding(0, inset, 5, inset), s.Cursor(s.CursorPointer)).OnHover(hover).OnClick(open).Children(func() {
+					shoot.compactQuotas(h.LiveQuotas, frame.Peek().AsOfMS, width)
+				})
 			})
 		})
-	}
+	})
 }
 
 func flyoutApps(shoot *screenshots, snap *ui.Signal[*domain.Snapshot], metrics []resourceMetric, cfg TrayConfig, jump func(Destination), onRank func(domain.ResourceMask)) {

@@ -47,7 +47,9 @@ func viewOverview(st *appState, off domain.ResourceMask) {
 				}
 
 				if off&domain.AIMonitor == 0 {
-					st.section().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+					section := st.section().Style(s.Width(s.Fill), s.Gap(12))
+					size := section.Size()
+					section.Children(func() {
 						ui.DynamicOn(func() bool {
 							f := st.historyFrame.Get()
 							return f != nil && f.History != nil && len(f.History.Quotas) == 0 && len(f.History.AI) > 0
@@ -61,7 +63,7 @@ func viewOverview(st *appState, off domain.ResourceMask) {
 								viewAllLink(locales.ViewAllAI(), showAllAI)
 							})
 						})
-						overviewAISummary(st)
+						overviewAISummary(st, func() float32 { return size.Get().Width })
 					})
 				}
 			})
@@ -264,7 +266,7 @@ func overviewAppsList(st *appState) {
 	})
 }
 
-func overviewAISummary(st *appState) {
+func overviewAISummary(st *appState, width func() float32) {
 	ui.Dynamic(func() {
 		snap := st.historyFrame.Get()
 		if snap == nil || snap.History == nil {
@@ -278,7 +280,7 @@ func overviewAISummary(st *appState) {
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
 			if len(h.Quotas) > 0 {
-				st.shoot.compactQuotas(h.Quotas, h.Window.ToMS)
+				st.shoot.compactQuotas(h.Quotas, h.Window.ToMS, width)
 			}
 			for _, a := range overviewTopAI(h.AI) {
 				inTok, outTok := a.input, a.output

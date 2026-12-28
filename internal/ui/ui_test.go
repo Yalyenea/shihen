@@ -745,6 +745,9 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 	if !tt.HasText("524.0K") {
 		t.Fatalf("expected 1-line AI token summary when quotas absent, got %v", tt.Texts())
 	}
+	if err := tt.Click("524.0K"); err != nil || navigated[len(navigated)-1].Page != PageAI {
+		t.Fatal("AI usage summary did not open AI", err, navigated)
+	}
 	desktop := sampleSnapshot(nowMS)
 	desktop.Recent[len(desktop.Recent)-1].BatteryPct = nil
 	sig.Set(desktop)
@@ -1088,16 +1091,18 @@ func TestNetworkMonitorControlsSurfaces(t *testing.T) {
 func TestTrayQuotaRings(t *testing.T) {
 	now := time.Now().UnixMilli()
 	snap := sampleSnapshot(now)
+	snap.QuotaSources = []domain.QuotaSource{{Agent: "codex"}, {Agent: "agy"}}
 	add := func(agent, scope string, left float64) {
 		snap.History.LiveQuotas = append(snap.History.LiveQuotas, domain.Quota{Source: "ai:" + agent, Scope: scope, Remaining: new(left), Unit: new("percent")})
 	}
 	add("qoder-cn", "Credits", 45)
-	add("agy", "3p-5h", 100)
+	add("agy", "3p-5h", 98)
 	add("agy", "3p-weekly", 96)
 	add("agy", "gemini-5h", 100)
 	add("agy", "gemini-weekly", 63)
 	sig := ui.NewSignalFunc[*domain.Snapshot](snap, nil)
-	tt := ui.NewTester(Flyout(sig, 0, DefaultTrayConfig(), func() {}, nil, func() {}, nil), 348, 580)
+	actions := FlyoutActions{RefreshQuotas: func(string) {}}
+	tt := ui.NewTester(DeviceFlyout(sig, 0, DefaultTrayConfig(), nil, nil, nil, nil, actions), 348, 680)
 	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
@@ -1105,6 +1110,28 @@ func TestTrayQuotaRings(t *testing.T) {
 		if !tt.HasExactText(label) {
 			t.Fatalf("missing %q: %v", label, tt.Texts())
 		}
+	}
+	center := func(label string) ui.Point {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %q: %v", label, tt.Texts())
+		}
+		return r.Center()
+	}
+	aligned := func(a, b float32) bool { return a-b < 1 && b-a < 1 }
+	refresh := center("刷新额度")
+	if !aligned(refresh.Y, center("速览:AI").Y) || refresh.Y >= center("Codex").Y {
+		t.Fatal("refresh must stay in the heading above the limits")
+	}
+	for _, label := range []string{"45%", "98%", "96%", "100%", "63%"} {
+		if !aligned(center(label).Y, center("48%").Y) {
+			t.Fatalf("mixed single and double limits should fit on one row: %s", label)
+		}
+	}
+	pairWidth := center("96%").X - center("98%").X
+	if pairWidth <= 0 || !aligned(center("63%").X-center("100%").X, pairWidth) {
+		t.Fatal("inconsistent spacing between paired limits")
 	}
 	if err := tt.Hover("63%"); err != nil {
 		t.Fatal(err)
@@ -1128,6 +1155,19 @@ func TestTrayQuotaRings(t *testing.T) {
 	tt.Frame()
 	if tt.HasText(tip) {
 		t.Fatal("tooltip remained after leaving")
+	}
+	// A new Codex window can arrive during a refresh while the popover is open.
+	next, h := *snap, *snap.History
+	h.LiveQuotas = append(h.LiveQuotas, domain.Quota{Source: "ai:codex", Account: "local", Scope: "codex:300m", UsedPct: new(8.0)})
+	next.History = &h
+	sig.Set(&next)
+	tt.Frame()
+	a, b, c, d := center("Codex"), center("Qoder CN"), center("Claude & GPT"), center("Gemini")
+	if !aligned(a.Y, b.Y) || !aligned(c.Y, d.Y) || a.Y >= c.Y || !aligned(a.X, c.X) || !aligned(b.X, d.X) {
+		t.Fatalf("expected two balanced rows, got %v %v %v %v", a, b, c, d)
+	}
+	if !aligned(center("63%").X-center("100%").X, pairWidth) || center("刷新额度") != refresh {
+		t.Fatal("wrapping moved refresh or stretched the Gemini pair")
 	}
 }
 

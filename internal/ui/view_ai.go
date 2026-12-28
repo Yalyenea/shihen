@@ -577,14 +577,37 @@ func quotaDial(left float64, size, stroke, font float32) {
 	}).Children(func() { ui.Text(text).Style(stNum, s.FontSize(font), s.FontWeight(s.Semibold)) })
 }
 
-func (ctrl *screenshots) compactQuotas(qs []domain.Quota, nowMS int64) {
+// Measure the persistent parent so replacing live readings doesn't first
+// resize a fit-to-content popover around an unmeasured grid.
+func (ctrl *screenshots) compactQuotas(qs []domain.Quota, nowMS int64, available func() float32) {
 	pools, general, agy := quotaGroups(qs)
-	ctrl.target(ui.Row()).Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4)).Children(func() {
-		for _, name := range append(general, agy...) {
+	names := append(general, agy...)
+	const cell, gap = float32(44), float32(4)
+	var required, widest float32
+	var tracks []s.Track
+	for _, name := range names {
+		width := max(56, cell*float32(len(pools[name])))
+		required += width + gap
+		widest = max(widest, width)
+		tracks = append(tracks, s.Fr(width))
+	}
+	grid := ctrl.target(ui.Box()).Style(s.Width(s.Fill), s.GapX(gap), s.GapY(14))
+	singleRow := s.Tracks(tracks...)
+	grid.Style(s.Columns(func() s.TrackList {
+		width := available() + gap
+		if width >= required || width <= gap {
+			return singleRow
+		}
+		// Balance wrapped rows so four groups never split three plus one.
+		capacity := max(1, int(width/(widest+gap)))
+		rows := (len(names) + capacity - 1) / capacity
+		return s.Repeat((len(names)+rows-1)/rows, s.Fr(1))
+	})).Children(func() {
+		for _, name := range names {
 			group := pools[name]
-			ui.Column().Style(s.Width(float32(max(56, 46*len(group)))), s.Grow(1), s.Align(s.Center), s.Gap(6)).Children(func() {
-				ui.Text(name).Style(stNum, s.FontSize(11), s.MaxWidth(s.Fill), s.SingleLine(true)).TruncateMiddle().Tooltip(name)
-				ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(len(group), s.Fr(1)))).Children(func() {
+			ui.Column().Style(s.MinWidth(0), s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Text(name).Style(stBody, s.FontSize(11), s.FontWeight(s.Medium), s.Width(s.Fill), s.TextAlign(s.Center), s.MaxLines(1)).TruncateMiddle().Tooltip(name)
+				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.Center), s.GapY(8)).Children(func() {
 					for _, q := range group {
 						_, period := quotaLabels(q)
 
@@ -595,15 +618,15 @@ func (ctrl *screenshots) compactQuotas(qs []domain.Quota, nowMS int64) {
 						if q.ResetMS != nil {
 							tip += " · " + fmtResetUntil(*q.ResetMS, nowMS)
 						}
-						ui.Column().Style(s.Align(s.Center), s.Gap(2)).Tooltip(tip).Children(func() {
+						ui.Column().Style(s.Width(cell), s.NoShrink(true), s.Align(s.Center), s.Gap(2)).Tooltip(tip).Children(func() {
 							if q.Remaining != nil && q.Unit != nil && *q.Unit == "percent" {
-								quotaDial(*q.Remaining, 36, 2.6, 10)
+								quotaDial(*q.Remaining, 38, 2.6, 10)
 							} else if q.BalanceMicros != nil && q.Currency != nil {
 								ui.Text(fmtMoney(*q.BalanceMicros, *q.Currency)).Style(stMuted)
 							} else if q.UsedPct != nil {
-								quotaDial(100-*q.UsedPct, 36, 2.6, 10)
+								quotaDial(100-*q.UsedPct, 38, 2.6, 10)
 							}
-							ui.Text(period).Style(stSubtle, s.FontSize(10), s.SingleLine(true))
+							ui.Text(period).Style(stMuted, s.FontSize(10.5), s.Width(s.Fill), s.TextAlign(s.Center), s.SingleLine(true))
 						})
 					}
 				})
