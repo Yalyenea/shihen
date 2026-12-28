@@ -57,9 +57,6 @@ func trayMetricChoices(st *appState) {
 					continue
 				}
 				toggle(labels[kind], *cfg.metricFlag(kind), func(c *TrayConfig) { v := c.metricFlag(kind); *v = !*v })
-				if kind == domain.AIMonitor {
-					toggle(locales.AiUsage(), cfg.ShowTokens, func(c *TrayConfig) { c.ShowTokens = !c.ShowTokens })
-				}
 			}
 			if off&agentMemoryMonitors == 0 {
 				toggle(locales.QuickAgentMemory(), cfg.TrayAgentMemory, func(c *TrayConfig) { c.TrayAgentMemory = !c.TrayAgentMemory })
@@ -68,13 +65,6 @@ func trayMetricChoices(st *appState) {
 				toggle(locales.DriveTemp(), cfg.TrayTemperatures, func(c *TrayConfig) { c.TrayTemperatures = !c.TrayTemperatures })
 			}
 		})
-	})
-	ui.Show(func() bool { return st.trayCfg.Get().Visible(st.disabled()).ShowTokens }, func() {
-		settingOptions(locales.TotalTokens(), func() domain.Range { return st.trayCfg.Get().TokenRange }, func(span domain.Range) {
-			st.updateTray(func(c *TrayConfig) { c.TokenRange = span })
-		}, func(label string) string { return locales.TotalTokens() + " · " + label },
-			choice[domain.Range]{domain.Last24Hours, "24h"}, choice[domain.Range]{domain.Today, locales.DayOne()},
-			choice[domain.Range]{domain.Days7, "1w"}, choice[domain.Range]{domain.Days30, "1m"})
 	})
 }
 
@@ -104,12 +94,6 @@ func trayOrderSettings(st *appState) {
 			order, off := st.trayCfg.Get().order(), st.disabled()
 			for i, kind := range order {
 				name := labels[kind]
-				if kind == domain.AIMonitor && st.trayCfg.Get().ShowTokens {
-					name = locales.AiUsage()
-					if st.trayCfg.Get().ShowAI {
-						name = labels[kind] + " / " + name
-					}
-				}
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.MinHeight(30)).Children(func() {
 					ui.Text(strconv.Itoa(i+1)).Style(stSubtle, s.Width(14))
 					ui.Text(name).Style(stBody)
@@ -197,6 +181,9 @@ func quickViewChoices(st *appState) {
 					quickChoice(st, locales.QuickExtras(), locales.TopApps(), !cfg.HideRanking, func(c *TrayConfig) { c.HideRanking = !c.HideRanking })
 				}
 				toggle(locales.QuickExtras(), domain.ActivityMonitor)
+				if off&domain.AIMonitor == 0 {
+					quickChoice(st, locales.QuickExtras(), locales.AiUsage(), !cfg.HideQuickUsage, func(c *TrayConfig) { c.HideQuickUsage = !c.HideQuickUsage })
+				}
 				toggle(locales.QuickExtras(), domain.AIMonitor)
 				if off&agentMemoryMonitors == 0 {
 					quickChoice(st, locales.QuickExtras(), locales.QuickAgentMemory(), cfg.QuickAgentMemory, func(c *TrayConfig) { c.QuickAgentMemory = !c.QuickAgentMemory })

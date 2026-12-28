@@ -547,17 +547,26 @@ func flag(v any) *bool {
 
 const usageBounds = ` WHERE at_ms>=?1 AND at_ms<?2 AND (last_ms IS NULL OR last_ms<?2) `
 
-// ReadAITokens skips series grouping, session counts and chart buckets.
-func (s *store) ReadAITokens(ctx context.Context, w domain.Window) (int64, error) {
+// ReadAITokens groups only by tool, without loading model or session details.
+func (s *store) ReadAITokens(ctx context.Context, w domain.Window) (domain.TokenUsage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.db.Query(ctx, `SELECT coalesce(sum(input_tokens),0)+coalesce(sum(output_tokens),0) FROM ai_usage`+usageBounds, w.FromMS, w.ToMS)
+	rows, err := s.db.Query(ctx, `SELECT agent, sum(coalesce(input_tokens,0)+coalesce(output_tokens,0))
+ FROM ai_usage JOIN ai_series ON ai_series.id=series`+usageBounds+`GROUP BY agent`, w.FromMS, w.ToMS)
 	if err != nil {
-		return 0, err
+		return domain.TokenUsage{}, err
 	}
-	total := rows.Values[0][0].(int64)
-	err = s.dailyTokens(ctx, w.FromMS, w.ToMS, func(_ int64, _ string, tokens int64) { total += tokens })
-	return total, err
+	usage := domain.TokenUsage{Range: w.Range, ByAgent: make(map[string]int64, len(rows.Values))}
+	for _, row := range rows.Values {
+		usage.ByAgent[row[0].(string)] = row[1].(int64)
+	}
+	err = s.dailyTokens(ctx, w.FromMS, w.ToMS, func(_ int64, _ string, tokens int64) {
+		usage.ByAgent["claude"] += tokens
+	})
+	for _, n := range usage.ByAgent {
+		usage.Total += n
+	}
+	return usage, err
 }
 
 func (s *store) readAI(ctx context.Context, h *domain.History) error {
@@ -668,17 +677,12 @@ func (s *store) ReadTray(ctx context.Context, w domain.Window, q domain.TrayQuer
 			}
 		}
 	}
-	if q.Quotas || q.AI {
+	if q.Quotas {
 		live, err := s.readLiveQuotas(ctx)
 		if err != nil {
 			return domain.History{}, err
 		}
 		h.LiveQuotas = live
-	}
-	if q.AI && len(h.LiveQuotas) == 0 {
-		if err := s.readAI(ctx, &h); err != nil {
-			return domain.History{}, err
-		}
 	}
 	return h, nil
 }

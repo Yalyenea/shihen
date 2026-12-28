@@ -50,7 +50,7 @@ func TestTemperaturesAreOptional(t *testing.T) {
 
 func TestTrayDemand(t *testing.T) {
 	cfg := DefaultTrayConfig()
-	cfg.HideDevices, cfg.HideRanking = true, true
+	cfg.HideDevices, cfg.HideRanking, cfg.HideQuickUsage = true, true, true
 	cfg.QuickHidden = domain.AppMetrics | domain.ActivityMonitor | domain.AIMonitor
 	if live := cfg.LiveMetrics(false, nil); live != domain.CPU|domain.Memory {
 		t.Fatal("collapsed tray requested extra metrics", live)

@@ -737,14 +737,15 @@ func TestFlyoutAndTrayTitle(t *testing.T) {
 	if last.Metric != domain.GPU || last.AppID != snap.LiveApps[0].AppID {
 		t.Fatal(last)
 	}
-	// Verify 1-line AI summary fallback when quotas are absent.
+	// Quick View usage stays independent of quota availability.
 	noQuota := sampleSnapshot(nowMS)
+	noQuota.QuickUsage = &domain.TokenUsage{Range: domain.Today, Total: 524000, ByAgent: map[string]int64{"codex": 438000, "opencode": 86000}}
 	noQuota.History.Quotas = nil
 	noQuota.History.LiveQuotas = nil
 	sig.Set(noQuota)
 	tt.Frame()
 	if !tt.HasText("524.0K") {
-		t.Fatalf("expected 1-line AI token summary when quotas absent, got %v", tt.Texts())
+		t.Fatalf("expected AI usage without quotas, got %v", tt.Texts())
 	}
 	if err := tt.Click("524.0K"); err != nil || navigated[len(navigated)-1].Page != PageAI {
 		t.Fatal("AI usage summary did not open AI", err, navigated)

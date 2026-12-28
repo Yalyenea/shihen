@@ -62,7 +62,9 @@ func (s *testStore) Close() error { s.closed++; return nil }
 func (s *testStore) ReadActivity(context.Context, time.Time) ([]domain.ActivityDay, error) {
 	return nil, nil
 }
-func (s *testStore) ReadAITokens(context.Context, domain.Window) (int64, error) { return 0, nil }
+func (s *testStore) ReadAITokens(_ context.Context, w domain.Window) (domain.TokenUsage, error) {
+	return domain.TokenUsage{Range: w.Range}, nil
+}
 func (s *testStore) ReadTray(_ context.Context, w domain.Window, q domain.TrayQuery) (domain.History, error) {
 	return domain.History{Window: w}, nil
 }
@@ -778,12 +780,12 @@ type tokenStore struct {
 	window atomic.Pointer[domain.Window]
 }
 
-func (db *tokenStore) ReadAITokens(_ context.Context, w domain.Window) (int64, error) {
+func (db *tokenStore) ReadAITokens(_ context.Context, w domain.Window) (domain.TokenUsage, error) {
 	db.window.Store(&w)
-	return int64(len(db.writes)), nil
+	return domain.TokenUsage{Range: w.Range, Total: int64(len(db.writes))}, nil
 }
 
-func TestTrayTokenRange(t *testing.T) {
+func TestQuickViewTokenRange(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		db := new(tokenStore)
 		src := testSource{"ai:codex", func(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
@@ -798,15 +800,15 @@ func TestTrayTokenRange(t *testing.T) {
 		}}
 		e := New(db, []domain.Collector{src})
 		e.SetAI(domain.AISettings{EnabledAgents: []string{"codex"}, UsageRefreshSeconds: 5})
-		e.SetView(false, false, domain.TrayQuery{TokenRange: domain.Today})
+		e.SetView(false, true, domain.TrayQuery{TokenRange: domain.Today})
 		if err := e.Start(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		defer e.Shutdown(context.Background())
 		synctest.Wait()
 		time.Sleep(7 * time.Second)
-		if h := latest(t, e).History; h.TrayTokenRange != domain.Today || h.TrayTokens != 2 || len(h.AI) > 0 {
-			t.Fatal(h, db.writes)
+		if s := latest(t, e); s.QuickUsage == nil || s.QuickUsage.Range != domain.Today || s.QuickUsage.Total != 2 || len(s.History.AI) > 0 {
+			t.Fatal(s.QuickUsage, db.writes)
 		}
 		now := time.Now()
 		time.Sleep(domain.DayStart(now, 1).Sub(now) + time.Second)
@@ -815,17 +817,32 @@ func TestTrayTokenRange(t *testing.T) {
 			t.Fatal(w)
 		}
 		e.SelectCustom(1, 2)
-		e.SetView(true, false, domain.TrayQuery{TokenRange: domain.Days30})
-		if h := latest(t, e).History; h.Window.ToMS != 2 || h.TrayTokenRange != domain.Days30 || db.window.Load().ToMS <= 2 {
-			t.Fatal(h)
+		e.SetView(true, true, domain.TrayQuery{TokenRange: domain.Days30})
+		main := latest(t, e)
+		if main.History.Window.ToMS != 2 || main.QuickUsage == nil || main.QuickUsage.Range != domain.Days30 || db.window.Load().ToMS <= 2 {
+			t.Fatal(main.QuickUsage, main.History.Window)
 		}
-		e.SetView(false, false, domain.TrayQuery{TokenRange: domain.Last24Hours})
+		e.SetView(true, true, domain.TrayQuery{TokenRange: domain.Days7})
+		if s := latest(t, e); s.History != main.History || s.QuickUsage.Range != domain.Days7 {
+			t.Fatal("quick view reloaded the dashboard", s.QuickUsage)
+		}
+		e.SetView(false, true, domain.TrayQuery{TokenRange: domain.Last24Hours})
 		latest(t, e)
 		w := db.window.Load()
 		time.Sleep(16 * time.Second)
 		latest(t, e)
 		if next := db.window.Load(); next.FromMS <= w.FromMS || next.ToMS-next.FromMS != (24*time.Hour).Milliseconds() {
 			t.Fatal(w, next)
+		}
+		e.SetView(false, false, domain.TrayQuery{TokenRange: domain.Last24Hours})
+		if s := latest(t, e); s.QuickUsage != nil {
+			t.Fatal("closed panel retained usage", s.QuickUsage)
+		}
+		w = db.window.Load()
+		time.Sleep(16 * time.Second)
+		synctest.Wait()
+		if db.window.Load() != w {
+			t.Fatal("collapsed menu bar queried usage")
 		}
 	})
 }

@@ -23,12 +23,14 @@ const (
 	TrayStyleIconOnly = "icon"
 )
 
-// TrayConfig controls which metrics appear in the menu bar and how compactly they render.
+// TrayConfig controls the menu bar and the separate Quick View panel.
 type TrayConfig struct {
 	TrayAgentMemory   bool                `json:"tray_agent_memory,omitempty"`
 	QuickAgentMemory  bool                `json:"quick_agent_memory,omitempty"`
 	Style             string              `json:"style"`
 	QuickHidden       domain.ResourceMask `json:"quick_hidden,omitempty"`
+	HideQuickUsage    bool                `json:"hide_quick_usage,omitempty"`
+	TokenRange        domain.Range        `json:"token_range,omitempty"`
 	HideRanking       bool                `json:"hide_ranking,omitempty"`
 	DeviceHidden      domain.ResourceMask `json:"device_hidden,omitempty"`
 	HiddenRows        []string            `json:"hidden_rows,omitempty"`
@@ -43,8 +45,6 @@ type TrayConfig struct {
 	ShowNet           bool                `json:"show_net"`
 	ShowDisk          bool                `json:"show_disk"`
 	ShowAI            bool                `json:"show_ai"`
-	ShowTokens        bool                `json:"show_tokens,omitempty"`
-	TokenRange        domain.Range        `json:"token_range,omitempty"`
 	Order             trayOrder           `json:"metric_order,omitzero"`
 	RankBy            domain.ResourceMask `json:"rank_by,omitzero"`
 	Rows              int                 `json:"compact_rows,omitzero"`
@@ -118,7 +118,6 @@ func (c TrayConfig) Visible(off domain.ResourceMask) TrayConfig {
 	c.ShowMem = c.ShowMem && off&domain.Memory == 0
 	c.ShowDisk = c.ShowDisk && off&domain.Disk == 0
 	c.ShowNet = c.ShowNet && off&domain.Network == 0
-	c.ShowTokens = c.ShowTokens && off&domain.AIMonitor == 0
 	c.ShowAI = c.ShowAI && off&domain.AIMonitor == 0
 	c.TrayAgentMemory = c.TrayAgentMemory && off&agentMemoryMonitors == 0
 	c.QuickAgentMemory = c.QuickAgentMemory && off&agentMemoryMonitors == 0
@@ -133,9 +132,6 @@ func (c TrayConfig) LiveMetrics(panel bool, peers []remote.Device) domain.Resour
 		live |= domain.Memory | domain.ActivityMonitor
 	}
 	if c.Style != TrayStyleIconOnly {
-		if c.ShowTokens {
-			live |= domain.AIMonitor
-		}
 		if c.TrayTemperatures {
 			live |= domain.Thermal
 		}
@@ -166,10 +162,9 @@ func (c TrayConfig) LiveMetrics(panel bool, peers []remote.Device) domain.Resour
 func (c TrayConfig) TrayQuery(panel bool, off domain.ResourceMask) domain.TrayQuery {
 	q := domain.TrayQuery{
 		Activity: panel && (off|c.QuickHidden)&domain.ActivityMonitor == 0,
-		AI:       panel && (off|c.QuickHidden)&domain.AIMonitor == 0,
-		Quotas:   c.Style != TrayStyleIconOnly && c.ShowAI && off&domain.AIMonitor == 0,
+		Quotas:   off&domain.AIMonitor == 0 && (c.Style != TrayStyleIconOnly && c.ShowAI || panel && c.QuickHidden&domain.AIMonitor == 0),
 	}
-	if c.Style != TrayStyleIconOnly && c.ShowTokens && off&domain.AIMonitor == 0 {
+	if panel && !c.HideQuickUsage && off&domain.AIMonitor == 0 {
 		q.TokenRange = c.normalized().TokenRange
 	}
 	return q
@@ -181,7 +176,7 @@ func (c TrayConfig) HasMetrics() bool {
 }
 
 func (c TrayConfig) hasMetricLabels() bool {
-	return c.ShowCPU || c.ShowMem || c.ShowGPU || c.ShowAI || c.ShowTokens
+	return c.ShowCPU || c.ShowMem || c.ShowGPU || c.ShowAI
 }
 
 // LoadTrayConfig reads tray preferences from disk, returning defaults when absent or invalid.
@@ -379,16 +374,6 @@ func BuildTrayColumns(snap *domain.Snapshot, cfg TrayConfig) []TrayColumn {
 		case domain.AIMonitor:
 			if cfg.ShowAI {
 				single(cfg.percentage("AI", snapAIPct(snap), s.Color{}))
-			}
-			if cfg.ShowTokens {
-				row := TrayRow{Value: "—"}
-				if !cfg.HideLabels {
-					row.Label = "TOK"
-				}
-				if h := snap.History; h != nil && h.TrayTokenRange == cfg.TokenRange {
-					row.Value = fmtCount(h.TrayTokens)
-				}
-				single(row)
 			}
 		case domain.Network:
 			if !cfg.ShowNet {

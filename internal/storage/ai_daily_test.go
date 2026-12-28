@@ -33,8 +33,8 @@ func TestClaudeFullHistory(t *testing.T) {
 		if h.Window.FromMS != a.UnixMilli() || len(h.Days) != 201 || len(h.AI) != 1 || h.AI[0].DailyTokens != daily || h.Days[0].AIByAgent["claude"].DailyTokens != daily || h.Days[0].AI.InputTokens != detail {
 			t.Fatalf("unexpected aggregate %v %+v", h.Window, h.AI)
 		}
-		if n, err := s.ReadAITokens(ctx, h.Window); err != nil || n != detail+daily {
-			t.Fatal("tray", n, err)
+		if u, err := s.ReadAITokens(ctx, h.Window); err != nil || u.Total != detail+daily || u.ByAgent["claude"] != u.Total {
+			t.Fatal("quick usage", u, err)
 		}
 		days, err := s.ReadActivity(ctx, now)
 		if err != nil || days[164].TokensByAgent["claude"] != detail+daily {
@@ -42,9 +42,9 @@ func TestClaudeFullHistory(t *testing.T) {
 		}
 	}
 	check(0, 42000)
-	tray, err := s.ReadTray(ctx, domain.ResolveWindow(now, domain.AllTime, 0, 0), domain.TrayQuery{AI: true})
-	if err != nil || len(tray.Days) != 0 || len(tray.AI) != 1 || tray.AI[0].DailyTokens != 42000 {
-		t.Fatal("daily tokens in the tray", err, tray.AI)
+	tray, err := s.ReadTray(ctx, domain.ResolveWindow(now, domain.AllTime, 0, 0), domain.TrayQuery{Quotas: true})
+	if err != nil || len(tray.Days) != 0 || len(tray.AI) != 0 {
+		t.Fatal("quota query loaded usage details", err, tray.AI)
 	}
 	// Shifted timezone boundaries for the same model replace the overlapping row instead of double-counting.
 	shifted := domain.AIPage{Daily: []domain.AIDaily{{StartMS: a.Add(3 * time.Hour).UnixMilli(), EndMS: b.Add(3 * time.Hour).UnixMilli(), Model: "sonnet", Tokens: 42000}}}

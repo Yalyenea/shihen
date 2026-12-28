@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -388,6 +389,7 @@ type Destination struct {
 	DeviceUsage bool
 	AgentAlerts bool
 	Agent       string
+	UsageAgent  string
 	Page        string
 	DeviceID    string
 	SettingsTab string
@@ -435,7 +437,7 @@ func (st *appState) openDestination(target Destination) {
 		} else {
 			st.aiTab.Set(aiUsage)
 		}
-		st.aiAgent.Set("all")
+		st.aiAgent.Set(cmp.Or(target.UsageAgent, "all"))
 	}
 	if target.Page != PageSystem || target.Metric == 0 {
 		st.navigate(target.Page)

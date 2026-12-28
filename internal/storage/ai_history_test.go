@@ -38,6 +38,13 @@ func TestUsageFullIdentityAndHistoryReplay(t *testing.T) {
 	check(60, 17)
 	write(domain.AIPage{ReplacedCodexIDs: []string{b.EventID}})
 	check(40, 17)
+	other := event("ai:pi", "03", 13)
+	other.Agent, other.OutputTokens = "pi", new(int64(9))
+	write(domain.AIPage{Usage: []domain.Usage{other}})
+	u, err := s.ReadAITokens(ctx, domain.Window{Range: domain.Today, ToMS: 7200000, Location: time.UTC})
+	if err != nil || u.Range != domain.Today || u.Total != 79 || !reflect.DeepEqual(u.ByAgent, map[string]int64{"codex": 57, "pi": 22}) {
+		t.Fatal("quick view totals after replay", u, err)
+	}
 }
 
 func TestQuotaSeriesRetainsSamplesAndUsesLastReading(t *testing.T) {
@@ -125,8 +132,8 @@ func TestUsageRollupBoundariesAndReplay(t *testing.T) {
 	}
 	for _, bounds := range [][2]int64{{0, half - 1}, {2, half}} {
 		partial, err := s.Read(ctx, domain.Window{FromMS: bounds[0], ToMS: bounds[1], Location: time.UTC})
-		if n, err := s.ReadAITokens(ctx, partial.Window); err != nil || n != 0 {
-			t.Fatal("split tray interval", n, err)
+		if u, err := s.ReadAITokens(ctx, partial.Window); err != nil || u.Total != 0 || len(u.ByAgent) != 0 {
+			t.Fatal("split quick view interval", u, err)
 		}
 		if err != nil || !partial.PartialAI || len(partial.AI) != 0 || len(partial.AISessions) != 0 ||
 			partial.AIIntervals[0].AI.Events != 0 || partial.Hours[0].AI.Events != 0 {
@@ -137,8 +144,8 @@ func TestUsageRollupBoundariesAndReplay(t *testing.T) {
 	events[4].InputTokens = new(int64(2))
 	write(events[1], events[4])
 	h = read()
-	if n, err := s.ReadAITokens(ctx, h.Window); err != nil || n != 62+*h.AI[0].OutputTokens {
-		t.Fatal("tray", n, err)
+	if u, err := s.ReadAITokens(ctx, h.Window); err != nil || u.Total != 62+*h.AI[0].OutputTokens || u.ByAgent["codex"] != u.Total {
+		t.Fatal("quick usage", u, err)
 	}
 	if *h.AI[0].InputTokens != 62 || h.AIIntervals[0].AI.InputTokens != 24 || h.AIIntervals[2].AI.InputTokens != 14 {
 		t.Fatal(h.AIIntervals)

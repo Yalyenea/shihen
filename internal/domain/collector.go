@@ -83,7 +83,7 @@ type Store interface {
 	ReadAgentSpace(context.Context, int64) ([]AgentReading, error)
 	LastStorageAlerts(context.Context, int64) ([]AgentAlert, error)
 	ReadDashboard(context.Context, Window) (History, error)
-	ReadAITokens(context.Context, Window) (int64, error)
+	ReadAITokens(context.Context, Window) (TokenUsage, error)
 	ReadTray(context.Context, Window, TrayQuery) (History, error)
 	AppTrendReader
 	QuotaTrendReader

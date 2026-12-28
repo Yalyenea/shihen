@@ -97,7 +97,7 @@ func DeviceFlyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cf
 				}
 				return info
 			})
-			flyoutReadings(snap, off, cfg, localTemperatures.Get, shoot, jump, actions.RefreshQuotas, func() {
+			flyoutReadings(snap, off, cfg, localTemperatures.Get, shoot, jump, actions, func() {
 				if devices == nil || !cfg.showDeviceRows(devices.Devices()) {
 					return
 				}
@@ -108,10 +108,6 @@ func DeviceFlyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cf
 				shoot.target(ui.Column()).Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 					flyoutDevices(snap, devices, cfg, jump)
 				})
-			}, func(kind domain.ResourceMask) {
-				if actions.UpdateTray != nil {
-					actions.UpdateTray(func(c *TrayConfig) { c.RankBy = kind })
-				}
 			})
 			ui.DynamicOn(func() string { return agentWarning(snap.Get()) }, func(msg string) {
 				if msg != "" {
@@ -185,10 +181,11 @@ func (cfg TrayConfig) flyoutMetrics(off domain.ResourceMask) []flyoutMetric {
 	return metrics
 }
 
-func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, temperatures func() remote.DeviceInfo, shoot *screenshots, jump func(Destination), refreshQuotas func(string), devices func(), onRank func(domain.ResourceMask)) {
+func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, temperatures func() remote.DeviceInfo, shoot *screenshots, jump func(Destination), actions FlyoutActions, devices func()) {
 	cfg = cfg.normalized()
 	// Hiding a local reading must not change which app rankings can be used.
 	showAgentMemory := cfg.QuickAgentMemory && off&agentMemoryMonitors == 0
+	showUsage := !cfg.HideQuickUsage && off&domain.AIMonitor == 0
 	rankings := cfg.trayMetrics(off)
 	off |= cfg.QuickHidden
 	if metrics := cfg.flyoutMetrics(off); len(metrics) > 0 {
@@ -264,7 +261,11 @@ func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, 
 		flyoutAgentMemory(snap, shoot, jump)
 	}
 	if !cfg.HideRanking && len(rankings) > 0 {
-		flyoutApps(shoot, snap, rankings, cfg, jump, onRank)
+		flyoutApps(shoot, snap, rankings, cfg, jump, func(kind domain.ResourceMask) {
+			if actions.UpdateTray != nil {
+				actions.UpdateTray(func(c *TrayConfig) { c.RankBy = kind })
+			}
+		})
 	}
 	if off&domain.ActivityMonitor == 0 {
 		ui.Dynamic(func() {
@@ -280,12 +281,18 @@ func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, 
 			})
 		})
 	}
+	if showUsage {
+		ui.Show(func() bool {
+			f := snap.Get()
+			return f != nil && f.QuickUsage != nil
+		}, func() { flyoutUsage(snap, shoot, cfg.TokenRange, jump, actions.UpdateTray) })
+	}
 	if off&domain.AIMonitor == 0 {
-		flyoutAI(snap, shoot, jump, refreshQuotas)
+		flyoutQuotas(snap, shoot, jump, actions.RefreshQuotas)
 	}
 }
 
-func flyoutAI(snap *ui.Signal[*domain.Snapshot], shoot *screenshots, jump func(Destination), refresh func(string)) {
+func flyoutQuotas(snap *ui.Signal[*domain.Snapshot], shoot *screenshots, jump func(Destination), refresh func(string)) {
 	const inset = 6
 	panel := ui.Current().Size()
 	width := func() float32 { return panel.Get().Width - 2*(flyoutPaddingX+inset) }
@@ -299,31 +306,16 @@ func flyoutAI(snap *ui.Signal[*domain.Snapshot], shoot *screenshots, jump func(D
 	open := func() { jump(Destination{Page: PageAI}) }
 	ui.Show(func() bool {
 		h := history.Get()
-		return h != nil && (len(h.LiveQuotas) > 0 || len(h.AI) > 0 || refresh != nil && len(frame.Get().QuotaSources) > 0)
+		return h != nil && (len(h.LiveQuotas) > 0 || refresh != nil && len(frame.Get().QuotaSources) > 0)
 	}, func() {
-		summary := ui.NewMemo(func() string {
-			h := history.Get()
-			if h != nil && len(h.LiveQuotas) == 0 && len(h.AI) > 0 {
-				return summarizeAI(h, "all").volume()
-			}
-			return ""
-		})
 		shoot.target(ui.Column()).Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
 				ui.Row().Style(stInlineLink, s.Padding(4, inset), s.Align(s.Center), s.Gap(3)).
 					Role(ui.RoleButton).Focusable().Label(locales.QuickAI()).OnClick(open).Children(func() {
-					ui.Text(func() string {
-						if summary.Get() != "" {
-							return locales.AiUsage()
-						}
-						return locales.AiQuota()
-					}).Style(stNum)
+					ui.Text(locales.AiQuota()).Style(stNum)
 					ui.Icon(icoChevronRight).Style(stChevron)
 				})
 				ui.Spacer()
-				ui.Show(func() bool { return summary.Get() != "" }, func() {
-					ui.Text(summary).Style(stInlineLink, stNumMuted, s.Padding(4, inset)).OnClick(open)
-				})
 				quotaRefreshButton(snap, nil, refresh, true)
 			})
 			ui.DynamicOn(history.Get, func(h *domain.History) {

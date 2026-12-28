@@ -154,10 +154,17 @@ type AITotal struct {
 	PartialRequests  bool
 }
 
-// TrayQuery requests quick view data and an independent menu bar token range.
+// TrayQuery limits reads to the visible tray and Quick View items.
 type TrayQuery struct {
-	Activity, AI, Quotas bool
-	TokenRange           Range
+	Activity, Quotas bool
+	TokenRange       Range
+}
+
+// TokenUsage is a Quick View total independent of the dashboard's date range.
+type TokenUsage struct {
+	Range   Range
+	Total   int64
+	ByAgent map[string]int64
 }
 
 // History is read-only and shared by all snapshots of one query revision.
@@ -180,9 +187,6 @@ type History struct {
 	AISessions    map[string]int64 // Distinct sessions by agent across models.
 	Quotas        []Quota
 	LiveQuotas    []Quota `json:"-"`
-
-	TrayTokenRange Range `json:"-"`
-	TrayTokens     int64 `json:"-"`
 }
 
 // RecentSpan is the shared time axis for the live system readings.
@@ -219,6 +223,7 @@ type ActivityDay struct {
 
 // Snapshot is an immutable frame pushed from the service engine to the UI.
 type Snapshot struct {
+	QuickUsage      *TokenUsage    `json:"-"`
 	Agents          AgentResources `json:"-"`
 	QuotaSources    []QuotaSource  `json:"-"`
 	Temperatures    Temperatures   `json:"-"` // live tray rendering only

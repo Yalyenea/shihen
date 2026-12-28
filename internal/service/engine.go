@@ -84,6 +84,9 @@ type viewState struct {
 // SetView distinguishes a menu bar or quick view from the full dashboard.
 func (e *Engine) SetView(dashboard, panel bool, query domain.TrayQuery) {
 	e.mu.Lock()
+	if !panel {
+		query.TokenRange = 0
+	}
 	next := viewState{query: domain.TrayQuery{TokenRange: query.TokenRange}}
 	if !dashboard {
 		next = viewState{trayOnly: true, panel: panel, query: query}
@@ -386,6 +389,7 @@ func (r *runner) initialize(ctx context.Context) error {
 	if err := r.read(ctx); err != nil {
 		return err
 	}
+	r.refreshQuickUsage(ctx)
 	r.publish()
 	r.stopAI = make(map[string]context.CancelFunc)
 	r.quotaPolls = make(map[string]*quotaPoll)
@@ -507,6 +511,11 @@ func (r *runner) controls(ctx context.Context) {
 	history.AppsOmit |= history.MonitorOff & domain.AppMetrics
 	history.SystemOmit |= history.MonitorOff & domain.SystemMetrics
 	r.mu.Unlock()
+	// Switching the Quick View period must not reload the dashboard.
+	if r.view.query.TokenRange != view.query.TokenRange {
+		r.view.query.TokenRange = view.query.TokenRange
+		r.refreshQuickUsage(ctx)
+	}
 	if r.view != view {
 		r.view = view
 		if view.trayOnly {
@@ -893,9 +902,12 @@ func (r *runner) run(ctx context.Context) error {
 					r.refreshActivity(ctx)
 				}
 				q := r.view.query
-				refreshTokens := q.TokenRange != 0 && (r.tokensDirty || q.TokenRange == domain.Last24Hours)
-				if !r.view.trayOnly || q.Activity || q.AI || (q.Quotas && r.quotasDirty) || refreshTokens {
-					if r.dirty || r.Selected == domain.Last24Hours || refreshTokens {
+				if q.TokenRange != 0 && (r.tokensDirty || q.TokenRange == domain.Last24Hours) {
+					r.refreshQuickUsage(ctx)
+					push = true
+				}
+				if !r.view.trayOnly || q.Activity || (q.Quotas && r.quotasDirty) {
+					if r.dirty || r.Selected == domain.Last24Hours {
 						r.refresh(ctx)
 					}
 					push = true
@@ -1044,9 +1056,25 @@ func (r *runner) commit() error {
 	return nil
 }
 
+func (r *runner) refreshQuickUsage(ctx context.Context) {
+	r.QuickUsage = nil
+	r.tokensDirty = false
+	if span := r.view.query.TokenRange; span != 0 {
+		usage, err := r.store.ReadAITokens(ctx, domain.ResolveWindow(time.Now(), span, 0, 0))
+		if err != nil {
+			r.tokensDirty = true
+			r.report(domain.Status{Source: "storage", Capability: "quick_usage", State: domain.Error, Detail: "read_failed"})
+			return
+		}
+		r.QuickUsage = &usage
+	}
+	r.Status = slices.DeleteFunc(r.Status, func(s domain.Status) bool {
+		return s.Source == "storage" && s.Capability == "quick_usage"
+	})
+}
+
 func (r *runner) read(ctx context.Context) error {
-	now := time.Now()
-	w := domain.ResolveWindow(now, r.Selected, r.CustomFromMS, r.CustomToMS)
+	w := domain.ResolveWindow(time.Now(), r.Selected, r.CustomFromMS, r.CustomToMS)
 	var h domain.History
 	var err error
 	if r.view.trayOnly {
@@ -1057,18 +1085,6 @@ func (r *runner) read(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read dashboard: %w", err)
 	}
-	if span := r.view.query.TokenRange; span != 0 {
-		h.TrayTokenRange = span
-		if prev := r.History; prev != nil && prev.TrayTokenRange == span && !r.tokensDirty && span != domain.Last24Hours {
-			h.TrayTokens = prev.TrayTokens
-		} else {
-			h.TrayTokens, err = r.store.ReadAITokens(ctx, domain.ResolveWindow(now, span, 0, 0))
-			if err != nil {
-				return fmt.Errorf("read tray tokens: %w", err)
-			}
-		}
-	}
-	r.tokensDirty = false
 	r.History = &h
 	r.HistoryRevision++
 	r.dirty = false
@@ -1078,8 +1094,10 @@ func (r *runner) read(ctx context.Context) error {
 
 func (r *runner) refresh(ctx context.Context) {
 	s := domain.Status{Source: "storage", Capability: "read", State: domain.Active}
+	if r.History == nil && r.view.query.TokenRange != 0 {
+		r.refreshQuickUsage(ctx)
+	}
 	if err := r.read(ctx); err != nil {
-		r.tokensDirty = r.view.query.TokenRange != 0
 		r.dirty = true
 		s.State = domain.Error
 		s.Detail = "read_failed"
