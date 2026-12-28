@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"shihen/internal/domain"
+	"shihen/internal/locales"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -39,6 +40,14 @@ func TestTraySettingsRoundTrip(t *testing.T) {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(label, err, tt.Texts())
 		}
+	}
+	click("其他内容 · Agent 内存")
+	if !cfg.QuickAgentMemory || cfg.TrayAgentMemory {
+		t.Fatal(cfg)
+	}
+	click(locales.MetricLabel(locales.QuickAgentMemory()))
+	if !cfg.QuickAgentMemory || !cfg.TrayAgentMemory {
+		t.Fatal(cfg)
 	}
 	click("显示多机")
 	if !cfg.HideDevices {

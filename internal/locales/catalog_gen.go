@@ -34,6 +34,570 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// AgentRssHint says "含常驻内存（RSS），进程间的共享内存可能重复计入"
+// in the language the app shows.
+func AgentRssHint() string {
+	return Catalog.Say("agentRssHint", nil)
+}
+
+// AgentRssHint says "含常驻内存（RSS），进程间的共享内存可能重复计入"
+// in the language of msgs.
+func (msgs Messages) AgentRssHint() string {
+	return Catalog.Format(msgs.locale, "agentRssHint", nil)
+}
+
+// AgentShared says "已计入"
+// in the language the app shows.
+func AgentShared() string {
+	return Catalog.Say("agentShared", nil)
+}
+
+// AgentShared says "已计入"
+// in the language of msgs.
+func (msgs Messages) AgentShared() string {
+	return Catalog.Format(msgs.locale, "agentShared", nil)
+}
+
+// AgentDormant says "未运行"
+// in the language the app shows.
+func AgentDormant() string {
+	return Catalog.Say("agentDormant", nil)
+}
+
+// AgentDormant says "未运行"
+// in the language of msgs.
+func (msgs Messages) AgentDormant() string {
+	return Catalog.Format(msgs.locale, "agentDormant", nil)
+}
+
+// AgentProcessTree says "完整进程树"
+// in the language the app shows.
+func AgentProcessTree() string {
+	return Catalog.Say("agentProcessTree", nil)
+}
+
+// AgentProcessTree says "完整进程树"
+// in the language of msgs.
+func (msgs Messages) AgentProcessTree() string {
+	return Catalog.Format(msgs.locale, "agentProcessTree", nil)
+}
+
+// AgentPeakCPU says "CPU 占用前 5"
+// in the language the app shows.
+func AgentPeakCPU() string {
+	return Catalog.Say("agentPeakCPU", nil)
+}
+
+// AgentPeakCPU says "CPU 占用前 5"
+// in the language of msgs.
+func (msgs Messages) AgentPeakCPU() string {
+	return Catalog.Format(msgs.locale, "agentPeakCPU", nil)
+}
+
+// AgentPeakMemory says "内存占用前 5"
+// in the language the app shows.
+func AgentPeakMemory() string {
+	return Catalog.Say("agentPeakMemory", nil)
+}
+
+// AgentPeakMemory says "内存占用前 5"
+// in the language of msgs.
+func (msgs Messages) AgentPeakMemory() string {
+	return Catalog.Format(msgs.locale, "agentPeakMemory", nil)
+}
+
+// AgentExtraRules says "存储提醒"
+// in the language the app shows.
+func AgentExtraRules() string {
+	return Catalog.Say("agentExtraRules", nil)
+}
+
+// AgentExtraRules says "存储提醒"
+// in the language of msgs.
+func (msgs Messages) AgentExtraRules() string {
+	return Catalog.Format(msgs.locale, "agentExtraRules", nil)
+}
+
+// AgentSelectTool says "切换工具"
+// in the language the app shows.
+func AgentSelectTool() string {
+	return Catalog.Say("agentSelectTool", nil)
+}
+
+// AgentSelectTool says "切换工具"
+// in the language of msgs.
+func (msgs Messages) AgentSelectTool() string {
+	return Catalog.Format(msgs.locale, "agentSelectTool", nil)
+}
+
+// AgentShowMemory says "展开内存明细"
+// in the language the app shows.
+func AgentShowMemory() string {
+	return Catalog.Say("agentShowMemory", nil)
+}
+
+// AgentShowMemory says "展开内存明细"
+// in the language of msgs.
+func (msgs Messages) AgentShowMemory() string {
+	return Catalog.Format(msgs.locale, "agentShowMemory", nil)
+}
+
+// AgentHideMemory says "收起内存明细"
+// in the language the app shows.
+func AgentHideMemory() string {
+	return Catalog.Say("agentHideMemory", nil)
+}
+
+// AgentHideMemory says "收起内存明细"
+// in the language of msgs.
+func (msgs Messages) AgentHideMemory() string {
+	return Catalog.Format(msgs.locale, "agentHideMemory", nil)
+}
+
+// AgentRuntimeRules says "运行时提醒"
+// in the language the app shows.
+func AgentRuntimeRules() string {
+	return Catalog.Say("agentRuntimeRules", nil)
+}
+
+// AgentRuntimeRules says "运行时提醒"
+// in the language of msgs.
+func (msgs Messages) AgentRuntimeRules() string {
+	return Catalog.Format(msgs.locale, "agentRuntimeRules", nil)
+}
+
+// RemoteSwitchHost says "切换设备"
+// in the language the app shows.
+func RemoteSwitchHost() string {
+	return Catalog.Say("remoteSwitchHost", nil)
+}
+
+// RemoteSwitchHost says "切换设备"
+// in the language of msgs.
+func (msgs Messages) RemoteSwitchHost() string {
+	return Catalog.Format(msgs.locale, "remoteSwitchHost", nil)
+}
+
+// AgentRecentlyEnded says "已结束"
+// in the language the app shows.
+func AgentRecentlyEnded() string {
+	return Catalog.Say("agentRecentlyEnded", nil)
+}
+
+// AgentRecentlyEnded says "已结束"
+// in the language of msgs.
+func (msgs Messages) AgentRecentlyEnded() string {
+	return Catalog.Format(msgs.locale, "agentRecentlyEnded", nil)
+}
+
+// AgentProcessHot says "主要进程"
+// in the language the app shows.
+func AgentProcessHot() string {
+	return Catalog.Say("agentProcessHot", nil)
+}
+
+// AgentProcessHot says "主要进程"
+// in the language of msgs.
+func (msgs Messages) AgentProcessHot() string {
+	return Catalog.Format(msgs.locale, "agentProcessHot", nil)
+}
+
+// QuickAgentMemory says "Agent 内存"
+// in the language the app shows.
+func QuickAgentMemory() string {
+	return Catalog.Say("quickAgentMemory", nil)
+}
+
+// QuickAgentMemory says "Agent 内存"
+// in the language of msgs.
+func (msgs Messages) QuickAgentMemory() string {
+	return Catalog.Format(msgs.locale, "quickAgentMemory", nil)
+}
+
+// AgentResources says "Agent 占用"
+// in the language the app shows.
+func AgentResources() string {
+	return Catalog.Say("agentResources", nil)
+}
+
+// AgentResources says "Agent 占用"
+// in the language of msgs.
+func (msgs Messages) AgentResources() string {
+	return Catalog.Format(msgs.locale, "agentResources", nil)
+}
+
+// AgentLive says "实时占用"
+// in the language the app shows.
+func AgentLive() string {
+	return Catalog.Say("agentLive", nil)
+}
+
+// AgentLive says "实时占用"
+// in the language of msgs.
+func (msgs Messages) AgentLive() string {
+	return Catalog.Format(msgs.locale, "agentLive", nil)
+}
+
+// AgentStorage says "存储空间"
+// in the language the app shows.
+func AgentStorage() string {
+	return Catalog.Say("agentStorage", nil)
+}
+
+// AgentStorage says "存储空间"
+// in the language of msgs.
+func (msgs Messages) AgentStorage() string {
+	return Catalog.Format(msgs.locale, "agentStorage", nil)
+}
+
+// AgentRecords says "高占用记录"
+// in the language the app shows.
+func AgentRecords() string {
+	return Catalog.Say("agentRecords", nil)
+}
+
+// AgentRecords says "高占用记录"
+// in the language of msgs.
+func (msgs Messages) AgentRecords() string {
+	return Catalog.Format(msgs.locale, "agentRecords", nil)
+}
+
+// AgentRules says "提醒设置"
+// in the language the app shows.
+func AgentRules() string {
+	return Catalog.Say("agentRules", nil)
+}
+
+// AgentRules says "提醒设置"
+// in the language of msgs.
+func (msgs Messages) AgentRules() string {
+	return Catalog.Format(msgs.locale, "agentRules", nil)
+}
+
+// AgentMemory says "内存占用"
+// in the language the app shows.
+func AgentMemory() string {
+	return Catalog.Say("agentMemory", nil)
+}
+
+// AgentMemory says "内存占用"
+// in the language of msgs.
+func (msgs Messages) AgentMemory() string {
+	return Catalog.Format(msgs.locale, "agentMemory", nil)
+}
+
+// AgentOrphans says "后台残留"
+// in the language the app shows.
+func AgentOrphans() string {
+	return Catalog.Say("agentOrphans", nil)
+}
+
+// AgentOrphans says "后台残留"
+// in the language of msgs.
+func (msgs Messages) AgentOrphans() string {
+	return Catalog.Format(msgs.locale, "agentOrphans", nil)
+}
+
+// AgentOrphanHint says "主进程已退出，子进程仍占用至少 0.1% CPU 或 64 MiB 内存"
+// in the language the app shows.
+func AgentOrphanHint() string {
+	return Catalog.Say("agentOrphanHint", nil)
+}
+
+// AgentOrphanHint says "主进程已退出，子进程仍占用至少 0.1% CPU 或 64 MiB 内存"
+// in the language of msgs.
+func (msgs Messages) AgentOrphanHint() string {
+	return Catalog.Format(msgs.locale, "agentOrphanHint", nil)
+}
+
+// AgentMachineCPU says "整机 CPU"
+// in the language the app shows.
+func AgentMachineCPU() string {
+	return Catalog.Say("agentMachineCPU", nil)
+}
+
+// AgentMachineCPU says "整机 CPU"
+// in the language of msgs.
+func (msgs Messages) AgentMachineCPU() string {
+	return Catalog.Format(msgs.locale, "agentMachineCPU", nil)
+}
+
+// AgentDiskChange says "24 小时增长"
+// in the language the app shows.
+func AgentDiskChange() string {
+	return Catalog.Say("agentDiskChange", nil)
+}
+
+// AgentDiskChange says "24 小时增长"
+// in the language of msgs.
+func (msgs Messages) AgentDiskChange() string {
+	return Catalog.Format(msgs.locale, "agentDiskChange", nil)
+}
+
+// AgentWeek says "7 天净变化"
+// in the language the app shows.
+func AgentWeek() string {
+	return Catalog.Say("agentWeek", nil)
+}
+
+// AgentWeek says "7 天净变化"
+// in the language of msgs.
+func (msgs Messages) AgentWeek() string {
+	return Catalog.Format(msgs.locale, "agentWeek", nil)
+}
+
+// AgentSystemNotify says "系统通知"
+// in the language the app shows.
+func AgentSystemNotify() string {
+	return Catalog.Say("agentSystemNotify", nil)
+}
+
+// AgentSystemNotify says "系统通知"
+// in the language of msgs.
+func (msgs Messages) AgentSystemNotify() string {
+	return Catalog.Format(msgs.locale, "agentSystemNotify", nil)
+}
+
+// AgentNotifyHint says "首次发送时，系统可能会请求通知权限"
+// in the language the app shows.
+func AgentNotifyHint() string {
+	return Catalog.Say("agentNotifyHint", nil)
+}
+
+// AgentNotifyHint says "首次发送时，系统可能会请求通知权限"
+// in the language of msgs.
+func (msgs Messages) AgentNotifyHint() string {
+	return Catalog.Format(msgs.locale, "agentNotifyHint", nil)
+}
+
+// AgentNoEvents says "这段时间没有高占用记录"
+// in the language the app shows.
+func AgentNoEvents() string {
+	return Catalog.Say("agentNoEvents", nil)
+}
+
+// AgentNoEvents says "这段时间没有高占用记录"
+// in the language of msgs.
+func (msgs Messages) AgentNoEvents() string {
+	return Catalog.Format(msgs.locale, "agentNoEvents", nil)
+}
+
+// AgentSpaceFailed says "无法完整读取工具目录"
+// in the language the app shows.
+func AgentSpaceFailed() string {
+	return Catalog.Say("agentSpaceFailed", nil)
+}
+
+// AgentSpaceFailed says "无法完整读取工具目录"
+// in the language of msgs.
+func (msgs Messages) AgentSpaceFailed() string {
+	return Catalog.Format(msgs.locale, "agentSpaceFailed", nil)
+}
+
+// AgentFolderTrend says "目录占用趋势"
+// in the language the app shows.
+func AgentFolderTrend() string {
+	return Catalog.Say("agentFolderTrend", nil)
+}
+
+// AgentFolderTrend says "目录占用趋势"
+// in the language of msgs.
+func (msgs Messages) AgentFolderTrend() string {
+	return Catalog.Format(msgs.locale, "agentFolderTrend", nil)
+}
+
+// AgentAlertNow says "持续中"
+// in the language the app shows.
+func AgentAlertNow() string {
+	return Catalog.Say("agentAlertNow", nil)
+}
+
+// AgentAlertNow says "持续中"
+// in the language of msgs.
+func (msgs Messages) AgentAlertNow() string {
+	return Catalog.Format(msgs.locale, "agentAlertNow", nil)
+}
+
+// AgentFolderEmpty says "没有可统计的目录"
+// in the language the app shows.
+func AgentFolderEmpty() string {
+	return Catalog.Say("agentFolderEmpty", nil)
+}
+
+// AgentFolderEmpty says "没有可统计的目录"
+// in the language of msgs.
+func (msgs Messages) AgentFolderEmpty() string {
+	return Catalog.Format(msgs.locale, "agentFolderEmpty", nil)
+}
+
+// AgentSeconds says "持续时间"
+// in the language the app shows.
+func AgentSeconds() string {
+	return Catalog.Say("agentSeconds", nil)
+}
+
+// AgentSeconds says "持续时间"
+// in the language of msgs.
+func (msgs Messages) AgentSeconds() string {
+	return Catalog.Format(msgs.locale, "agentSeconds", nil)
+}
+
+// AgentFolderShare says "占比"
+// in the language the app shows.
+func AgentFolderShare() string {
+	return Catalog.Say("agentFolderShare", nil)
+}
+
+// AgentFolderShare says "占比"
+// in the language of msgs.
+func (msgs Messages) AgentFolderShare() string {
+	return Catalog.Format(msgs.locale, "agentFolderShare", nil)
+}
+
+// AgentDurationHint says "适用于 CPU、内存和后台残留"
+// in the language the app shows.
+func AgentDurationHint() string {
+	return Catalog.Say("agentDurationHint", nil)
+}
+
+// AgentDurationHint says "适用于 CPU、内存和后台残留"
+// in the language of msgs.
+func (msgs Messages) AgentDurationHint() string {
+	return Catalog.Format(msgs.locale, "agentDurationHint", nil)
+}
+
+// AgentStarted says "开始时间"
+// in the language the app shows.
+func AgentStarted() string {
+	return Catalog.Say("agentStarted", nil)
+}
+
+// AgentStarted says "开始时间"
+// in the language of msgs.
+func (msgs Messages) AgentStarted() string {
+	return Catalog.Format(msgs.locale, "agentStarted", nil)
+}
+
+// AgentOpenProcess says "展开进程 · {name}"
+// in the language the app shows.
+func AgentOpenProcess(name string) string {
+	return Catalog.Say("agentOpenProcess", map[string]any{"name": name})
+}
+
+// AgentOpenProcess says "展开进程 · {name}"
+// in the language of msgs.
+func (msgs Messages) AgentOpenProcess(name string) string {
+	return Catalog.Format(msgs.locale, "agentOpenProcess", map[string]any{"name": name})
+}
+
+// AgentOpenSpace says "分析目录 · {name}"
+// in the language the app shows.
+func AgentOpenSpace(name string) string {
+	return Catalog.Say("agentOpenSpace", map[string]any{"name": name})
+}
+
+// AgentOpenSpace says "分析目录 · {name}"
+// in the language of msgs.
+func (msgs Messages) AgentOpenSpace(name string) string {
+	return Catalog.Format(msgs.locale, "agentOpenSpace", map[string]any{"name": name})
+}
+
+// AgentAlertLabel says "{name} 占用过高"
+// in the language the app shows.
+func AgentAlertLabel(name string) string {
+	return Catalog.Say("agentAlertLabel", map[string]any{"name": name})
+}
+
+// AgentAlertLabel says "{name} 占用过高"
+// in the language of msgs.
+func (msgs Messages) AgentAlertLabel(name string) string {
+	return Catalog.Format(msgs.locale, "agentAlertLabel", map[string]any{"name": name})
+}
+
+// AgentRefresh says "刷新目录大小"
+// in the language the app shows.
+func AgentRefresh() string {
+	return Catalog.Say("agentRefresh", nil)
+}
+
+// AgentRefresh says "刷新目录大小"
+// in the language of msgs.
+func (msgs Messages) AgentRefresh() string {
+	return Catalog.Format(msgs.locale, "agentRefresh", nil)
+}
+
+// AgentLimitOff says "关闭"
+// in the language the app shows.
+func AgentLimitOff() string {
+	return Catalog.Say("agentLimitOff", nil)
+}
+
+// AgentLimitOff says "关闭"
+// in the language of msgs.
+func (msgs Messages) AgentLimitOff() string {
+	return Catalog.Format(msgs.locale, "agentLimitOff", nil)
+}
+
+// AgentTotal says "总占用"
+// in the language the app shows.
+func AgentTotal() string {
+	return Catalog.Say("agentTotal", nil)
+}
+
+// AgentTotal says "总占用"
+// in the language of msgs.
+func (msgs Messages) AgentTotal() string {
+	return Catalog.Format(msgs.locale, "agentTotal", nil)
+}
+
+// AgentHistoryPeak says "峰值"
+// in the language the app shows.
+func AgentHistoryPeak() string {
+	return Catalog.Say("agentHistoryPeak", nil)
+}
+
+// AgentHistoryPeak says "峰值"
+// in the language of msgs.
+func (msgs Messages) AgentHistoryPeak() string {
+	return Catalog.Format(msgs.locale, "agentHistoryPeak", nil)
+}
+
+// AgentCPUHint says "按整机 CPU 容量计算"
+// in the language the app shows.
+func AgentCPUHint() string {
+	return Catalog.Say("agentCPUHint", nil)
+}
+
+// AgentCPUHint says "按整机 CPU 容量计算"
+// in the language of msgs.
+func (msgs Messages) AgentCPUHint() string {
+	return Catalog.Format(msgs.locale, "agentCPUHint", nil)
+}
+
+// AgentMeasure says "正在统计…"
+// in the language the app shows.
+func AgentMeasure() string {
+	return Catalog.Say("agentMeasure", nil)
+}
+
+// AgentMeasure says "正在统计…"
+// in the language of msgs.
+func (msgs Messages) AgentMeasure() string {
+	return Catalog.Format(msgs.locale, "agentMeasure", nil)
+}
+
+// AgentRootTerminated says "主进程已退出"
+// in the language the app shows.
+func AgentRootTerminated() string {
+	return Catalog.Say("agentRootTerminated", nil)
+}
+
+// AgentRootTerminated says "主进程已退出"
+// in the language of msgs.
+func (msgs Messages) AgentRootTerminated() string {
+	return Catalog.Format(msgs.locale, "agentRootTerminated", nil)
+}
+
 // QuickLocalMetrics says "本机指标"
 // in the language the app shows.
 func QuickLocalMetrics() string {
@@ -202,28 +766,16 @@ func (msgs Messages) UsageMissing() string {
 	return Catalog.Format(msgs.locale, "usageMissing", nil)
 }
 
-// DeviceCompare says "对比"
+// DeviceList says "设备列表"
 // in the language the app shows.
-func DeviceCompare() string {
-	return Catalog.Say("deviceCompare", nil)
+func DeviceList() string {
+	return Catalog.Say("deviceList", nil)
 }
 
-// DeviceCompare says "对比"
+// DeviceList says "设备列表"
 // in the language of msgs.
-func (msgs Messages) DeviceCompare() string {
-	return Catalog.Format(msgs.locale, "deviceCompare", nil)
-}
-
-// DeviceCompareTitle says "设备对比"
-// in the language the app shows.
-func DeviceCompareTitle() string {
-	return Catalog.Say("deviceCompareTitle", nil)
-}
-
-// DeviceCompareTitle says "设备对比"
-// in the language of msgs.
-func (msgs Messages) DeviceCompareTitle() string {
-	return Catalog.Format(msgs.locale, "deviceCompareTitle", nil)
+func (msgs Messages) DeviceList() string {
+	return Catalog.Format(msgs.locale, "deviceList", nil)
 }
 
 // Devices says "设备"
@@ -790,6 +1342,174 @@ func (msgs Messages) RemoteStop() string {
 	return Catalog.Format(msgs.locale, "remoteStop", nil)
 }
 
+// RemoteUsage says "占用详情"
+// in the language the app shows.
+func RemoteUsage() string {
+	return Catalog.Say("remoteUsage", nil)
+}
+
+// RemoteUsage says "占用详情"
+// in the language of msgs.
+func (msgs Messages) RemoteUsage() string {
+	return Catalog.Format(msgs.locale, "remoteUsage", nil)
+}
+
+// RemoteShareUsage says "允许查看程序和 Agent 占用"
+// in the language the app shows.
+func RemoteShareUsage() string {
+	return Catalog.Say("remoteShareUsage", nil)
+}
+
+// RemoteShareUsage says "允许查看程序和 Agent 占用"
+// in the language of msgs.
+func (msgs Messages) RemoteShareUsage() string {
+	return Catalog.Format(msgs.locale, "remoteShareUsage", nil)
+}
+
+// RemoteUsagePrivacy says "持有链接的人还能按需查看占用最高的程序名称、Agent 名称以及它们的 CPU 和内存用量。"
+// in the language the app shows.
+func RemoteUsagePrivacy() string {
+	return Catalog.Say("remoteUsagePrivacy", nil)
+}
+
+// RemoteUsagePrivacy says "持有链接的人还能按需查看占用最高的程序名称、Agent 名称以及它们的 CPU 和内存用量。"
+// in the language of msgs.
+func (msgs Messages) RemoteUsagePrivacy() string {
+	return Catalog.Format(msgs.locale, "remoteUsagePrivacy", nil)
+}
+
+// RemoteUsageDenied says "对方未开放占用详情"
+// in the language the app shows.
+func RemoteUsageDenied() string {
+	return Catalog.Say("remoteUsageDenied", nil)
+}
+
+// RemoteUsageDenied says "对方未开放占用详情"
+// in the language of msgs.
+func (msgs Messages) RemoteUsageDenied() string {
+	return Catalog.Format(msgs.locale, "remoteUsageDenied", nil)
+}
+
+// RemoteUsageFailed says "暂时无法读取占用详情"
+// in the language the app shows.
+func RemoteUsageFailed() string {
+	return Catalog.Say("remoteUsageFailed", nil)
+}
+
+// RemoteUsageFailed says "暂时无法读取占用详情"
+// in the language of msgs.
+func (msgs Messages) RemoteUsageFailed() string {
+	return Catalog.Format(msgs.locale, "remoteUsageFailed", nil)
+}
+
+// RemoteUsageAlerts says "高占用通知"
+// in the language the app shows.
+func RemoteUsageAlerts() string {
+	return Catalog.Say("remoteUsageAlerts", nil)
+}
+
+// RemoteUsageAlerts says "高占用通知"
+// in the language of msgs.
+func (msgs Messages) RemoteUsageAlerts() string {
+	return Catalog.Format(msgs.locale, "remoteUsageAlerts", nil)
+}
+
+// RemoteUsageRule says "后台监控这台设备。CPU 或内存占用达到 90% 持续 1 分钟时，查询一次程序和 Agent …"
+// in the language the app shows.
+func RemoteUsageRule() string {
+	return Catalog.Say("remoteUsageRule", nil)
+}
+
+// RemoteUsageRule says "后台监控这台设备。CPU 或内存占用达到 90% 持续 1 分钟时，查询一次程序和 Agent …"
+// in the language of msgs.
+func (msgs Messages) RemoteUsageRule() string {
+	return Catalog.Format(msgs.locale, "remoteUsageRule", nil)
+}
+
+// RemoteHighLoad says "{device} · {metric} 占用过高"
+// in the language the app shows.
+func RemoteHighLoad(device string, metric string) string {
+	return Catalog.Say("remoteHighLoad", map[string]any{"device": device, "metric": metric})
+}
+
+// RemoteHighLoad says "{device} · {metric} 占用过高"
+// in the language of msgs.
+func (msgs Messages) RemoteHighLoad(device string, metric string) string {
+	return Catalog.Format(msgs.locale, "remoteHighLoad", map[string]any{"device": device, "metric": metric})
+}
+
+// RemoteHighest says "占用最高"
+// in the language the app shows.
+func RemoteHighest() string {
+	return Catalog.Say("remoteHighest", nil)
+}
+
+// RemoteHighest says "占用最高"
+// in the language of msgs.
+func (msgs Messages) RemoteHighest() string {
+	return Catalog.Format(msgs.locale, "remoteHighest", nil)
+}
+
+// RemoteNoAgents says "暂无 Agent 读数"
+// in the language the app shows.
+func RemoteNoAgents() string {
+	return Catalog.Say("remoteNoAgents", nil)
+}
+
+// RemoteNoAgents says "暂无 Agent 读数"
+// in the language of msgs.
+func (msgs Messages) RemoteNoAgents() string {
+	return Catalog.Format(msgs.locale, "remoteNoAgents", nil)
+}
+
+// RemoteNoApps says "暂无程序读数"
+// in the language the app shows.
+func RemoteNoApps() string {
+	return Catalog.Say("remoteNoApps", nil)
+}
+
+// RemoteNoApps says "暂无程序读数"
+// in the language of msgs.
+func (msgs Messages) RemoteNoApps() string {
+	return Catalog.Format(msgs.locale, "remoteNoApps", nil)
+}
+
+// RemoteUsageActive says "已共享程序和 Agent 占用"
+// in the language the app shows.
+func RemoteUsageActive() string {
+	return Catalog.Say("remoteUsageActive", nil)
+}
+
+// RemoteUsageActive says "已共享程序和 Agent 占用"
+// in the language of msgs.
+func (msgs Messages) RemoteUsageActive() string {
+	return Catalog.Format(msgs.locale, "remoteUsageActive", nil)
+}
+
+// RemotePrograms says "程序排行"
+// in the language the app shows.
+func RemotePrograms() string {
+	return Catalog.Say("remotePrograms", nil)
+}
+
+// RemotePrograms says "程序排行"
+// in the language of msgs.
+func (msgs Messages) RemotePrograms() string {
+	return Catalog.Format(msgs.locale, "remotePrograms", nil)
+}
+
+// RemoteLoadDuration says "持续 1 分钟"
+// in the language the app shows.
+func RemoteLoadDuration() string {
+	return Catalog.Say("remoteLoadDuration", nil)
+}
+
+// RemoteLoadDuration says "持续 1 分钟"
+// in the language of msgs.
+func (msgs Messages) RemoteLoadDuration() string {
+	return Catalog.Format(msgs.locale, "remoteLoadDuration", nil)
+}
+
 // RemoteConfirm says "共享本机实时占用？"
 // in the language the app shows.
 func RemoteConfirm() string {
@@ -1042,13 +1762,13 @@ func (msgs Messages) RemoteAuth() string {
 	return Catalog.Format(msgs.locale, "remoteAuth", nil)
 }
 
-// RemoteProbe says "SSH 采样需要 Linux 或 macOS。"
+// RemoteProbe says "远端资源采样失败。"
 // in the language the app shows.
 func RemoteProbe() string {
 	return Catalog.Say("remoteProbe", nil)
 }
 
-// RemoteProbe says "SSH 采样需要 Linux 或 macOS。"
+// RemoteProbe says "远端资源采样失败。"
 // in the language of msgs.
 func (msgs Messages) RemoteProbe() string {
 	return Catalog.Format(msgs.locale, "remoteProbe", nil)
@@ -3344,6 +4064,30 @@ func AiQuota() string {
 // in the language of msgs.
 func (msgs Messages) AiQuota() string {
 	return Catalog.Format(msgs.locale, "aiQuota", nil)
+}
+
+// RefreshQuotas says "刷新额度"
+// in the language the app shows.
+func RefreshQuotas() string {
+	return Catalog.Say("refreshQuotas", nil)
+}
+
+// RefreshQuotas says "刷新额度"
+// in the language of msgs.
+func (msgs Messages) RefreshQuotas() string {
+	return Catalog.Format(msgs.locale, "refreshQuotas", nil)
+}
+
+// RefreshAgentQuota says "刷新 {name} 额度"
+// in the language the app shows.
+func RefreshAgentQuota(name string) string {
+	return Catalog.Say("refreshAgentQuota", map[string]any{"name": name})
+}
+
+// RefreshAgentQuota says "刷新 {name} 额度"
+// in the language of msgs.
+func (msgs Messages) RefreshAgentQuota(name string) string {
+	return Catalog.Format(msgs.locale, "refreshAgentQuota", map[string]any{"name": name})
 }
 
 // ViewAllAI says "AI:查看全部"

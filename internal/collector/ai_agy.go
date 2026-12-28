@@ -18,101 +18,94 @@ import (
 
 const agySource = "ai:agy"
 
-func newAgy() source {
-	return source{agySource, func(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return waitStatus(ctx, emit, status(agySource, "usage", domain.Unsupported))
+func (s *scanner) runAgy(ctx context.Context, home string, emit func(domain.Event) error) error {
+	dir := filepath.Join(home, ".gemini", "antigravity-cli", "conversations")
+	seen := map[string]dbStamp{}
+	hot := map[string]bool{}
+	var fullAt time.Time
+	h := health{}
+	return s.pollUsage(ctx, home, 10*time.Second, emit, func() error {
+		st := status(agySource, "usage", domain.Unsupported)
+		st.Detail = "no_sessions"
+		entries, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return h.report(emit, agyError(err))
 		}
-		s := newScanner("agy", home, resume)
-		dir := filepath.Join(home, ".gemini", "antigravity-cli", "conversations")
-		seen := map[string]dbStamp{}
-		hot := map[string]bool{}
-		var fullAt time.Time
-		h := health{}
-		return s.pollUsage(ctx, home, 10*time.Second, emit, func() error {
-			st := status(agySource, "usage", domain.Unsupported)
-			st.Detail = "no_sessions"
-			entries, err := os.ReadDir(dir)
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return h.report(emit, agyError(err))
+		now := time.Now()
+		full := now.Sub(fullAt) >= time.Minute
+		if full {
+			clear(hot)
+			fullAt = now
+		}
+		// Index present -wal files from ReadDir to avoid Lstat on absent WALs.
+		wals := make(map[string]os.DirEntry)
+		for _, entry := range entries {
+			if name := entry.Name(); strings.HasSuffix(name, ".db-wal") && entry.Type().IsRegular() {
+				wals[name] = entry
 			}
-			now := time.Now()
-			full := now.Sub(fullAt) >= time.Minute
-			if full {
-				clear(hot)
-				fullAt = now
+		}
+		from := usageStart
+		for _, entry := range entries {
+			if ctx.Err() != nil {
+				return nil
 			}
-			// Index present -wal files from ReadDir to avoid Lstat on absent WALs.
-			wals := make(map[string]os.DirEntry)
-			for _, entry := range entries {
-				if name := entry.Name(); strings.HasSuffix(name, ".db-wal") && entry.Type().IsRegular() {
-					wals[name] = entry
-				}
+			name := entry.Name()
+			if !entry.Type().IsRegular() || filepath.Ext(name) != ".db" {
+				continue
 			}
-			from := usageStart
-			for _, entry := range entries {
-				if ctx.Err() != nil {
-					return nil
-				}
-				name := entry.Name()
-				if !entry.Type().IsRegular() || filepath.Ext(name) != ".db" {
-					continue
-				}
-				path := filepath.Join(dir, name)
-				walEntry, hasWal := wals[name+"-wal"]
-				if !full && !hot[path] && !hasWal {
-					if _, known := seen[path]; known {
-						if st.State == domain.Unsupported {
-							st = status(agySource, "usage", domain.Active)
-						}
-						continue
+			path := filepath.Join(dir, name)
+			walEntry, hasWal := wals[name+"-wal"]
+			if !full && !hot[path] && !hasWal {
+				if _, known := seen[path]; known {
+					if st.State == domain.Unsupported {
+						st = status(agySource, "usage", domain.Active)
 					}
-				}
-				info, err := entry.Info()
-				if err != nil {
 					continue
-				}
-				mod := info.ModTime()
-				var wal os.FileInfo
-				var walErr error
-				if hasWal {
-					wal, walErr = walEntry.Info()
-					if walErr == nil && wal.ModTime().After(mod) {
-						mod = wal.ModTime()
-					}
-				}
-				if mod.Before(from) {
-					continue
-				}
-				if st.State == domain.Unsupported {
-					st = status(agySource, "usage", domain.Active)
-				}
-				hot[path] = now.Sub(mod) < 10*time.Minute
-				stamp := dbStamp{info, wal, from.UnixMilli()}
-				cacheable := !hasWal || walErr == nil || errors.Is(walErr, os.ErrNotExist)
-				if cacheable && seen[path].matches(stamp) {
-					continue
-				}
-				page, err := s.scanAgy(ctx, path, from)
-				if err != nil {
-					st = agyError(err)
-					continue
-				}
-				if len(page.Cursors) > 0 {
-					if err := emit(domain.Event{AI: &page}); err != nil {
-						return err
-					}
-					cur := page.Cursors[0]
-					s.cursors[cur.StreamHash] = cur
-				}
-				if cacheable {
-					seen[path] = stamp
 				}
 			}
-			return h.report(emit, st)
-		})
-	}}
+			info, err := entry.Info()
+			if err != nil {
+				continue
+			}
+			mod := info.ModTime()
+			var wal os.FileInfo
+			var walErr error
+			if hasWal {
+				wal, walErr = walEntry.Info()
+				if walErr == nil && wal.ModTime().After(mod) {
+					mod = wal.ModTime()
+				}
+			}
+			if mod.Before(from) {
+				continue
+			}
+			if st.State == domain.Unsupported {
+				st = status(agySource, "usage", domain.Active)
+			}
+			hot[path] = now.Sub(mod) < 10*time.Minute
+			stamp := dbStamp{info, wal, from.UnixMilli()}
+			cacheable := !hasWal || walErr == nil || errors.Is(walErr, os.ErrNotExist)
+			if cacheable && seen[path].matches(stamp) {
+				continue
+			}
+			page, err := s.scanAgy(ctx, path, from)
+			if err != nil {
+				st = agyError(err)
+				continue
+			}
+			if len(page.Cursors) > 0 {
+				if err := emit(domain.Event{AI: &page}); err != nil {
+					return err
+				}
+				cur := page.Cursors[0]
+				s.cursors[cur.StreamHash] = cur
+			}
+			if cacheable {
+				seen[path] = stamp
+			}
+		}
+		return h.report(emit, st)
+	})
 }
 
 func agyError(err error) domain.Status {

@@ -23,6 +23,8 @@ const oldestTimeSQL = `(SELECT min(ts) FROM (
     UNION ALL SELECT min(minute_ms) FROM sys_metrics
     UNION ALL SELECT min(peak_ms) FROM system_anomaly
     UNION ALL SELECT min(minute_ms) FROM app_sys_metrics
+    UNION ALL SELECT min(at_ms) FROM ai_space
+    UNION ALL SELECT min(start_ms) FROM ai_alert
     UNION ALL SELECT min(start_ms) FROM ai_daily
     UNION ALL SELECT min(at_ms) FROM ai_usage
     UNION ALL SELECT min((SELECT min(at_ms) FROM ai_quota WHERE series=s.id)) FROM ai_quota_series s
@@ -58,7 +60,7 @@ func (s *store) Stats(ctx context.Context) (domain.DBStats, error) {
   (SELECT count(*) FROM key_stats),
   (SELECT count(*) FROM sys_metrics)+(SELECT count(*) FROM system_anomaly),
   (SELECT count(*) FROM app_sys_metrics),
-  (SELECT count(*) FROM ai_daily)+(SELECT count(*) FROM ai_usage)+(SELECT count(*) FROM ai_quota)+(SELECT count(*) FROM api_samples)+(SELECT count(*) FROM api_days),
+  (SELECT count(*) FROM ai_space)+(SELECT count(*) FROM ai_alert)+(SELECT count(*) FROM ai_daily)+(SELECT count(*) FROM ai_usage)+(SELECT count(*) FROM ai_quota)+(SELECT count(*) FROM api_samples)+(SELECT count(*) FROM api_days),
   `+oldestTimeSQL+`,
   (SELECT max(ts) FROM (
     SELECT max(end_ms) AS ts FROM app_usage
@@ -66,6 +68,8 @@ func (s *store) Stats(ctx context.Context) (domain.DBStats, error) {
     UNION ALL SELECT max(minute_ms) FROM sys_metrics
     UNION ALL SELECT max(peak_ms) FROM system_anomaly
     UNION ALL SELECT max(minute_ms) FROM app_sys_metrics
+    UNION ALL SELECT max(at_ms) FROM ai_space
+    UNION ALL SELECT max(end_ms) FROM ai_alert
     UNION ALL SELECT max(end_ms-1) FROM ai_daily
     UNION ALL SELECT max(coalesce(last_ms,at_ms)) FROM ai_usage
     UNION ALL SELECT max((SELECT max(at_ms) FROM ai_quota WHERE series=s.id)) FROM ai_quota_series s
@@ -136,7 +140,7 @@ func (s *store) Clear(ctx context.Context, scope string) error {
 		stmts[i] = sqlite.Statement{SQL: q}
 	}
 	if scope == "ai" || scope == "all" {
-		stmts = append(stmts, sqlite.Statement{SQL: "DELETE FROM ai_daily"}, sqlite.Statement{SQL: "DELETE FROM api_days"}, sqlite.Statement{SQL: "DELETE FROM api_samples"})
+		stmts = append(stmts, sqlite.Statement{SQL: "DELETE FROM ai_space"}, sqlite.Statement{SQL: "DELETE FROM ai_alert"}, sqlite.Statement{SQL: "DELETE FROM ai_daily"}, sqlite.Statement{SQL: "DELETE FROM api_days"}, sqlite.Statement{SQL: "DELETE FROM api_samples"})
 		// Session logs outlive Shihen's database. Persist the boundary atomically
 		// with the deletion so a restart or a queued page cannot restore usage.
 		stmts = append(stmts, sqlite.Statement{SQL: "UPDATE ai_history SET cleared_ms = ?", Args: []any{time.Now().UnixMilli()}})

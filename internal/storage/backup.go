@@ -163,7 +163,7 @@ func (s *store) ScheduledBackup(ctx context.Context, now time.Time) error {
 	}
 	rows, err := s.db.Query(ctx, `SELECT EXISTS(
  SELECT 1 FROM app_usage UNION ALL SELECT 1 FROM key_stats UNION ALL SELECT 1 FROM sys_metrics
- UNION ALL SELECT 1 FROM system_anomaly UNION ALL SELECT 1 FROM app_sys_metrics UNION ALL SELECT 1 FROM ai_daily UNION ALL SELECT 1 FROM ai_usage UNION ALL SELECT 1 FROM ai_quota
+ UNION ALL SELECT 1 FROM system_anomaly UNION ALL SELECT 1 FROM app_sys_metrics UNION ALL SELECT 1 FROM ai_space UNION ALL SELECT 1 FROM ai_alert UNION ALL SELECT 1 FROM ai_daily UNION ALL SELECT 1 FROM ai_usage UNION ALL SELECT 1 FROM ai_quota
  UNION ALL SELECT 1 FROM api_samples UNION ALL SELECT 1 FROM api_days)`)
 	if err != nil || rows.Values[0][0] == int64(0) {
 		return err

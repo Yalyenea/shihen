@@ -45,6 +45,11 @@ func (b *Backups) Restore(ctx context.Context, path, scope string) (domain.Resto
 			return
 		}
 		if scope == "ai" || scope == "all" {
+			if err = r.loadAgentReadings(ctx); err != nil {
+				return
+			}
+			r.checkAgentSpace()
+			r.activeAgentAlerts()
 			r.reloadReports(ctx, false)
 			r.nextAIRollup = time.Time{}
 		}

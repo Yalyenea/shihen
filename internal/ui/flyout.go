@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"strings"
 
 	"shihen/internal/domain"
 	"shihen/internal/locales"
@@ -45,10 +46,18 @@ var stFlyoutRow = s.Of(
 
 // Flyout returns the borderless native view for the menu bar popover panel.
 func Flyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, onOpenMain func(), onNavigate func(Destination), onQuit func(), shot *ScreenshotHost) func() {
-	return DeviceFlyout(snap, off, cfg, onOpenMain, onNavigate, onQuit, shot, nil, 0, nil)
+	return DeviceFlyout(snap, off, cfg, onOpenMain, onNavigate, onQuit, shot, FlyoutActions{})
 }
 
-func DeviceFlyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, onOpenMain func(), onNavigate func(Destination), onQuit func(), shot *ScreenshotHost, devices *remote.Monitor, refresh domain.RefreshSeconds, update func(func(*TrayConfig))) func() {
+type FlyoutActions struct {
+	Devices       *remote.Monitor
+	Refresh       domain.RefreshSeconds
+	UpdateTray    func(func(*TrayConfig))
+	RefreshQuotas func(string)
+}
+
+func DeviceFlyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, onOpenMain func(), onNavigate func(Destination), onQuit func(), shot *ScreenshotHost, actions FlyoutActions) func() {
+	devices := actions.Devices
 	return func() {
 		jump := func(target Destination) {
 			if onNavigate != nil {
@@ -85,20 +94,26 @@ func DeviceFlyout(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cf
 				}
 				return info
 			})
-			flyoutReadings(snap, off, cfg, localTemperatures.Get, shoot, jump, func() {
+			flyoutReadings(snap, off, cfg, localTemperatures.Get, shoot, jump, actions.RefreshQuotas, func() {
 				if devices == nil || !cfg.showDeviceRows(devices.Devices()) {
 					return
 				}
 				if cfg.QuickTemperatures {
 					ui.OnCleanup(devices.RequestTemperatures())
 				}
-				ui.OnCleanup(devices.Preview(refresh, cfg.HiddenRows))
+				ui.OnCleanup(devices.Preview(actions.Refresh, cfg.HiddenRows))
 				shoot.target(ui.Column()).Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 					flyoutDevices(snap, devices, cfg, jump)
 				})
 			}, func(kind domain.ResourceMask) {
-				if update != nil {
-					update(func(c *TrayConfig) { c.RankBy = kind })
+				if actions.UpdateTray != nil {
+					actions.UpdateTray(func(c *TrayConfig) { c.RankBy = kind })
+				}
+			})
+			ui.DynamicOn(func() string { return agentWarning(snap.Get()) }, func(msg string) {
+				if msg != "" {
+					first, _, _ := strings.Cut(msg, "\n")
+					ui.Text("●  "+first).Style(stInlineLink, s.TextColor(colAmber), s.SingleLine(true), s.Width(s.Fill)).Role(ui.RoleButton).Focusable().Label(locales.AgentRecords()).Tooltip(msg).OnClick(func() { jump(Destination{Page: PageAI, AgentAlerts: true}) })
 				}
 			})
 			// Clean borderless actions row.
@@ -167,9 +182,10 @@ func (cfg TrayConfig) flyoutMetrics(off domain.ResourceMask) []flyoutMetric {
 	return metrics
 }
 
-func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, temperatures func() remote.DeviceInfo, shoot *screenshots, jump func(Destination), devices func(), onRank func(domain.ResourceMask)) {
+func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, cfg TrayConfig, temperatures func() remote.DeviceInfo, shoot *screenshots, jump func(Destination), refreshQuotas func(string), devices func(), onRank func(domain.ResourceMask)) {
 	cfg = cfg.normalized()
 	// Hiding a local reading must not change which app rankings can be used.
+	showAgentMemory := cfg.QuickAgentMemory && off&agentMemoryMonitors == 0
 	rankings := cfg.trayMetrics(off)
 	off |= cfg.QuickHidden
 	if metrics := cfg.flyoutMetrics(off); len(metrics) > 0 {
@@ -241,6 +257,9 @@ func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, 
 		})
 	}
 	devices()
+	if showAgentMemory {
+		flyoutAgentMemory(snap, shoot, jump)
+	}
 	if !cfg.HideRanking && len(rankings) > 0 {
 		flyoutApps(shoot, snap, rankings, cfg, jump, onRank)
 	}
@@ -260,48 +279,42 @@ func flyoutReadings(snap *ui.Signal[*domain.Snapshot], off domain.ResourceMask, 
 	}
 	if off&domain.AIMonitor == 0 {
 		frame, hover := hoverFrame(snap.Get)
-		ui.Dynamic(func() {
+		ui.Show(func() bool {
 			cur := frame.Get()
-			if cur == nil || cur.History == nil {
-				return
-			}
-			h := cur.History
-			if len(h.LiveQuotas) > 0 {
-				ui.Column().Style(
-					s.Width(s.Fill),
-					s.Padding(6, 6),
-					s.Radius(8),
-					s.Gap(8),
-					s.Cursor(s.CursorPointer),
-					s.Hover(s.Background(colHover)),
-				).OnHover(hover).Label(locales.QuickAI()).OnClick(func() {
+			return cur != nil && cur.History != nil && (len(cur.History.LiveQuotas) > 0 || len(cur.History.AI) > 0 || refreshQuotas != nil && len(cur.QuotaSources) > 0)
+		}, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(5, 6), s.Cursor(s.CursorPointer)).
+					Role(ui.RoleButton).Focusable().OnHover(hover).Label(locales.QuickAI()).OnClick(func() {
 					jump(Destination{Page: PageAI})
 				}).Children(func() {
-					shoot.compactQuotas(h.LiveQuotas, cur.AsOfMS)
+					ui.DynamicOn(func() *domain.History {
+						if cur := frame.Get(); cur != nil {
+							return cur.History
+						}
+						return nil
+					}, func(h *domain.History) {
+						if h == nil {
+							return
+						}
+						if len(h.LiveQuotas) > 0 {
+							shoot.compactQuotas(h.LiveQuotas, frame.Peek().AsOfMS)
+							return
+						}
+						if len(h.AI) == 0 {
+							ui.Text(locales.AiQuota()).Style(stMuted)
+							return
+						}
+						shoot.target(ui.Row()).Style(s.Width(s.Fill), s.Align(s.Baseline), s.Gap(8)).Children(func() {
+							ui.Text("AI").Style(stMuted)
+							ui.Spacer()
+							ui.Text(summarizeAI(h, "all").volume()).Style(stNumMuted)
+						})
+					})
 				})
-				return
-			}
-			if len(h.AI) == 0 {
-				return
-			}
-			summary := summarizeAI(h, "all").volume()
-			shoot.target(ui.Row()).Style(
-				s.Width(s.Fill),
-				s.Padding(5, 6),
-				s.Radius(8),
-				s.Align(s.Baseline),
-				s.Gap(8),
-				s.Cursor(s.CursorPointer),
-				s.Hover(s.Background(colHover)),
-			).Label(locales.QuickAI()).OnClick(func() {
-				jump(Destination{Page: PageAI})
-			}).Children(func() {
-				ui.Text("AI").Style(stMuted)
-				ui.Spacer()
-				ui.Text(summary).Style(stNumMuted)
+				quotaRefreshButton(snap, nil, refreshQuotas, true)
 			})
 		})
-
 	}
 }
 

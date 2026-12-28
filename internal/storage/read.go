@@ -93,6 +93,11 @@ func (s *store) Read(ctx context.Context, w domain.Window) (domain.History, erro
 	if err := s.readQuotas(ctx, &h); err != nil {
 		return domain.History{}, err
 	}
+	alerts, err := s.agentAlerts(ctx, "WHERE end_ms>=? AND start_ms<? ORDER BY end_ms DESC, agent, kind", h.Window.FromMS, h.Window.ToMS)
+	if err != nil {
+		return domain.History{}, err
+	}
+	h.AgentAlerts = alerts
 	if err := s.readLoadEvents(ctx, &h); err != nil {
 		return domain.History{}, err
 	}

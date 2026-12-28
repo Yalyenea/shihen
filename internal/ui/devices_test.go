@@ -2,7 +2,6 @@ package ui
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -126,7 +125,10 @@ func TestDeviceDetailRefreshAndTotals(t *testing.T) {
 	}
 	st.refreshDevices()
 	tt.Frame()
-	for _, label := range []string{"实时监控 · 本机", "设备信息", "实时监控 · 合计"} {
+	if tt.HasText("设备对比") || tt.HasText("Compare devices") {
+		t.Fatal("comparison chart is still present")
+	}
+	for _, label := range []string{"实时监控 · 本机", "设备信息", "设备列表", "实时监控 · 合计"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(label, err, tt.Texts())
 		}
@@ -137,27 +139,10 @@ func TestDeviceDetailRefreshAndTotals(t *testing.T) {
 	}
 }
 
-func TestComparisonSeries(t *testing.T) {
-	now := time.Now().UnixMilli()
-	sample := domain.SystemPoint{AtMS: now, CPUPct: new(9.), MemUsed: new(int64(6)), MemTotal: new(int64(8)), ReadBPS: new(200.), WriteBPS: new(0.)}
-	d := remote.Device{ID: "one", Name: "Desk"}
-	v := &remote.View{Rows: []remote.Row{{Device: d, Recent: []domain.SystemPoint{sample}}}}
-	plot := comparisonPlot(v, []remote.Device{d}, domain.Memory, now)
-	if plot.ceiling != 80 || len(plot.lines) != 1 || plot.lines[0].name != "Desk" || *comparisonValue(&sample, domain.Memory) != 75 || *comparisonValue(&sample, domain.Disk) != 200 || comparisonValue(&sample, domain.GPU) != nil {
-		t.Fatal(plot)
-	}
-	if plot.tooltip(-1) == "" || !strings.Contains(plot.tooltip(1), "Desk  75.0%") {
-		t.Fatal("first hover needs both an anchor and a real reading")
-	}
-	if plot.lines[0].valueAt(now-8000, domain.Memory) != nil {
-		t.Fatal("a missing interval borrowed a stale reading")
-	}
-}
-
 func TestSingleDeviceFlyout(t *testing.T) {
 	local := ui.NewSignal(sampleSnapshot(time.Now().UnixMilli()))
 	cfg := DefaultTrayConfig()
-	tt := ui.NewTester(DeviceFlyout(local, 0, cfg, nil, nil, nil, nil, nil, 3, func(edit func(*TrayConfig)) { edit(&cfg) }), 348, 900)
+	tt := ui.NewTester(DeviceFlyout(local, 0, cfg, nil, nil, nil, nil, FlyoutActions{Refresh: 3, UpdateTray: func(edit func(*TrayConfig)) { edit(&cfg) }}), 348, 900)
 	defer tt.Close()
 	tt.Frame()
 	if err := tt.Click(locales.SortBy(locales.ShortMemory())); err != nil || cfg.RankBy != domain.Memory {
@@ -176,14 +161,14 @@ func TestMultiDeviceFlyout(t *testing.T) {
 	var target Destination
 	cfg := DefaultTrayConfig()
 	cfg.HideDevices = true
-	hidden := ui.NewTester(DeviceFlyout(local, 0, cfg, nil, nil, nil, nil, m, 3, nil), 348, 800)
+	hidden := ui.NewTester(DeviceFlyout(local, 0, cfg, nil, nil, nil, nil, FlyoutActions{Devices: m, Refresh: 3}), 348, 800)
 	hidden.Frame()
 	if hidden.HasText("desk") || hidden.HasText(locales.Combined()) || !hidden.HasText("Google Chrome") {
 		t.Fatal("hidden devices affected local flyout", hidden.Texts())
 	}
 	hidden.Close()
 	cfg.HideDevices = false
-	tt := ui.NewTester(DeviceFlyout(local, 0, cfg, nil, func(d Destination) { target = d }, nil, nil, m, 3, func(edit func(*TrayConfig)) { edit(&cfg) }), 348, 900)
+	tt := ui.NewTester(DeviceFlyout(local, 0, cfg, nil, func(d Destination) { target = d }, nil, nil, FlyoutActions{Devices: m, Refresh: 3, UpdateTray: func(edit func(*TrayConfig)) { edit(&cfg) }}), 348, 900)
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")
 	tt.SetDark(true)
@@ -246,7 +231,7 @@ func TestQuickViewSelection(t *testing.T) {
 	if got := FormatTrayTitleWithConfig(snap.Peek(), saved); got != "CPU 21%  MEM 50%" {
 		t.Fatal("quick view changed bar", got)
 	}
-	panel := ui.NewTester(DeviceFlyout(snap, 0, saved, nil, nil, nil, nil, m, 3, nil), 348, 800)
+	panel := ui.NewTester(DeviceFlyout(snap, 0, saved, nil, nil, nil, nil, FlyoutActions{Devices: m, Refresh: 3}), 348, 800)
 	panel.SetLocale("zh-Hans")
 	panel.Frame()
 	for _, name := range []string{"desk", "21.2%", "82%", "活跃 · 今天", "48%", "15%"} {
@@ -265,7 +250,7 @@ func TestQuickViewSelection(t *testing.T) {
 	if settings.HasText("默认排行") {
 		t.Fatal("ranking controls still visible")
 	}
-	panel = ui.NewTester(DeviceFlyout(snap, 0, cfg, nil, nil, nil, nil, m, 3, nil), 348, 800)
+	panel = ui.NewTester(DeviceFlyout(snap, 0, cfg, nil, nil, nil, nil, FlyoutActions{Devices: m, Refresh: 3}), 348, 800)
 	defer panel.Close()
 	panel.SetLocale("zh-Hans")
 	panel.Frame()

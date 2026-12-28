@@ -2,22 +2,10 @@ package collector
 
 import (
 	"encoding/json"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"shihen/internal/domain"
 )
-
-func piAgentDir(home, dir string) string {
-	if dir == "~" {
-		return home
-	}
-	if rest, ok := strings.CutPrefix(filepath.ToSlash(dir), "~/"); ok {
-		return filepath.Join(home, rest)
-	}
-	return filepath.Clean(dir)
-}
 
 type piUsage struct {
 	Input, Output, CacheRead, CacheWrite int64

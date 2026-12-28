@@ -25,6 +25,7 @@ import (
 var usageStart = time.UnixMilli(1)
 
 type scanner struct {
+	quotaRequests             <-chan struct{}
 	agent, source, home, salt string
 	piSessions                string
 	cursors                   map[string]domain.Cursor
@@ -38,103 +39,143 @@ type scanner struct {
 	discoveryErr              error
 }
 
-func newAI(agent string) source {
-	id := "ai:" + agent
-	return source{id, func(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return waitStatus(ctx, emit, status(id, "usage", domain.Unsupported))
+func expandAgentDir(home, dir string) string {
+	if dir == "~" {
+		return home
+	}
+	if rest, ok := strings.CutPrefix(filepath.ToSlash(dir), "~/"); ok {
+		return filepath.Join(home, rest)
+	}
+	return filepath.Clean(dir)
+}
+
+func configuredScanner(agent, home string, resume []domain.Cursor) *scanner {
+	s := newScanner(agent, home, resume)
+	switch agent {
+	case "codex":
+		if dir := os.Getenv("CODEX_HOME"); filepath.IsAbs(dir) {
+			s.home = dir
 		}
-		s := newScanner(agent, home, resume)
-		switch agent {
-		case "codex":
-			if dir := os.Getenv("CODEX_HOME"); filepath.IsAbs(dir) {
-				s.home = dir
-			}
-		case "claude":
-			if dir := os.Getenv("CLAUDE_CONFIG_DIR"); filepath.IsAbs(dir) {
-				s.home = dir
-			}
-		case "pi":
-			if dir := os.Getenv("PI_CODING_AGENT_DIR"); dir != "" {
-				s.home = piAgentDir(home, dir)
-				s.piSessions = "sessions"
-			}
-		case "omp":
-			s.ompRoot(home)
-		case "kimi":
-			if dir := os.Getenv("KIMI_CODE_HOME"); dir != "" {
-				s.home = dir
-			}
-		case "qwen":
-			if dir := os.Getenv("QWEN_HOME"); dir != "" {
-				s.home = dir
-			}
+	case "claude":
+		if dir := os.Getenv("CLAUDE_CONFIG_DIR"); filepath.IsAbs(dir) {
+			s.home = dir
 		}
-		h := health{}
-		return s.pollUsage(ctx, home, 5*time.Second, emit, func() error {
-			now := time.Now()
-			st := status(id, "usage", domain.Active)
-			full := now.Sub(s.discovered) >= time.Minute
-			if full {
-				s.files = s.discover()
-				clear(s.hot)
-				s.discovered = now
+	case "pi":
+		if dir := os.Getenv("PI_CODING_AGENT_DIR"); dir != "" {
+			s.home = expandAgentDir(home, dir)
+			s.piSessions = "sessions"
+		}
+	case "omp":
+		s.ompRoot(home)
+	case "kimi":
+		if dir := expandAgentDir(home, os.Getenv("KIMI_CODE_HOME")); filepath.IsAbs(dir) {
+			s.home = dir
+		}
+	case "qwen":
+		if dir := expandAgentDir(home, os.Getenv("QWEN_HOME")); filepath.IsAbs(dir) {
+			s.home = dir
+		}
+	}
+	return s
+}
+
+type aiSource struct {
+	agent    string
+	requests <-chan struct{}
+}
+
+func newAI(agent string) domain.Collector {
+	a := aiSource{agent: agent}
+	if quotaCLI[agent] == "" {
+		return source{a.ID(), a.Run}
+	}
+	return a
+}
+
+func (a aiSource) ID() string { return "ai:" + a.agent }
+
+func (a aiSource) WithQuotaRequests(ch <-chan struct{}) domain.Collector {
+	a.requests = ch
+	return a
+}
+
+func (a aiSource) Run(ctx context.Context, resume []domain.Cursor, emit func(domain.Event) error) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	agent, id := a.agent, a.ID()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return waitStatus(ctx, emit, status(id, "usage", domain.Unsupported))
+	}
+	s := configuredScanner(agent, home, resume)
+	s.quotaRequests = a.requests
+	if agent == "agy" {
+		return s.runAgy(ctx, home, emit)
+	}
+	h := health{}
+	return s.pollUsage(ctx, home, 5*time.Second, emit, func() error {
+		now := time.Now()
+		st := status(id, "usage", domain.Active)
+		full := now.Sub(s.discovered) >= time.Minute
+		if full {
+			s.files = s.discover()
+			clear(s.hot)
+			s.discovered = now
+		}
+		hasDaily := false
+		if agent == "claude" {
+			var sendErr error
+			var err error
+			hasDaily, err = s.claudeDaily(func(e domain.Event) error { sendErr = emit(e); return sendErr })
+			if sendErr != nil {
+				return sendErr
 			}
-			hasDaily := false
-			if agent == "claude" {
-				var sendErr error
-				var err error
-				hasDaily, err = s.claudeDaily(func(e domain.Event) error { sendErr = emit(e); return sendErr })
-				if sendErr != nil {
-					return sendErr
-				}
-				if errors.Is(err, os.ErrPermission) {
-					st = usageDenied(id)
-				} else if err != nil {
-					st.State = domain.Error
-					st.Detail = "session_read"
-				}
-			}
-			if len(s.files) == 0 && !hasDaily && st.State == domain.Active {
-				st.State = domain.Unsupported
-				st.Detail = "no_sessions"
-			}
-			if errors.Is(s.discoveryErr, os.ErrPermission) {
+			if errors.Is(err, os.ErrPermission) {
 				st = usageDenied(id)
-			} else if s.discoveryErr != nil {
+			} else if err != nil {
 				st.State = domain.Error
-				st.Detail = "session_discovery"
+				st.Detail = "session_read"
 			}
-			for _, name := range s.files {
-				if ctx.Err() != nil {
-					return nil
-				}
-				if !full && !s.hot[name] {
-					continue
-				}
-				var sendErr error
-				err := s.scan(ctx, name, usageStart, func(e domain.Event) error { sendErr = emit(e); return sendErr })
-				if sendErr != nil {
-					return sendErr
-				}
-				if errors.Is(err, os.ErrPermission) {
-					st = usageDenied(id)
-				} else if err != nil && !errors.Is(err, os.ErrNotExist) && st.State == domain.Active {
-					st.State = domain.Error
-					st.Detail = "session_read"
+		}
+		if len(s.files) == 0 && !hasDaily && st.State == domain.Active {
+			st.State = domain.Unsupported
+			st.Detail = "no_sessions"
+		}
+		if errors.Is(s.discoveryErr, os.ErrPermission) {
+			st = usageDenied(id)
+		} else if s.discoveryErr != nil {
+			st.State = domain.Error
+			st.Detail = "session_discovery"
+		}
+		for _, name := range s.files {
+			if ctx.Err() != nil {
+				return nil
+			}
+			if !full && !s.hot[name] {
+				continue
+			}
+			var sendErr error
+			err := s.scan(ctx, name, usageStart, func(e domain.Event) error { sendErr = emit(e); return sendErr })
+			if sendErr != nil {
+				return sendErr
+			}
+			if errors.Is(err, os.ErrPermission) {
+				st = usageDenied(id)
+			} else if err != nil && !errors.Is(err, os.ErrNotExist) && st.State == domain.Active {
+				st.State = domain.Error
+				st.Detail = "session_read"
+			}
+		}
+		if full {
+			for path := range s.scanned {
+				if _, present := s.hot[path]; !present {
+					delete(s.scanned, path)
 				}
 			}
-			if full {
-				for path := range s.scanned {
-					if _, present := s.hot[path]; !present {
-						delete(s.scanned, path)
-					}
-				}
-			}
-			return h.report(emit, st)
-		})
-	}}
+		}
+		return h.report(emit, st)
+	})
 }
 
 func startDay(t time.Time) time.Time {

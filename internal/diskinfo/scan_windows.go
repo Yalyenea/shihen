@@ -47,9 +47,8 @@ func (s *scanner) readDir(path string, visit visitEntry) error {
 				return windows.ERROR_INVALID_DATA
 			}
 			name := windows.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Pointer(&b[104])), l/2))
-			if attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-				s.progress.Skipped++
-			} else if name != "." && name != ".." {
+			// Links and junctions are intentionally outside the walk.
+			if attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 && name != "." && name != ".." {
 				if attrs&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
 					visit(name, true, 0, 0)
 				} else {

@@ -38,7 +38,11 @@ func (s *scanner) readDir(path string, visit visitEntry) error {
 			return err
 		}
 		for _, name := range names {
-			if unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil || st.Dev != s.device {
+			err := unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW)
+			if err == unix.ENOENT {
+				continue
+			}
+			if err != nil || st.Dev != s.device {
 				s.progress.Skipped++
 				continue
 			}

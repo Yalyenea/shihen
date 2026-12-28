@@ -157,7 +157,7 @@ func TestShareEndpoint(t *testing.T) {
 	}
 	srv := serve(listener, id, func() (domain.SystemPoint, domain.ResourceMask) {
 		return domain.SystemPoint{AtMS: time.Now().UnixMilli(), CPUCores: 8, CPUPct: new(0.), MemUsed: new(int64(5)), MemTotal: new(int64(10)), RxBPS: new(45.), BatteryPct: new(75.)}, domain.Network | domain.Memory
-	}, nil)
+	}, nil, nil)
 	defer srv.Close()
 	client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
 	defer client.CloseIdleConnections()
@@ -199,6 +199,25 @@ func TestInvalidConfigIsNotReplaced(t *testing.T) {
 	m := New(t.Context(), path, testVault{}, nil)
 	if !errors.Is(m.Save(Device{Address: "desk"}, ""), ErrConfig) {
 		t.Fatal("overwrote bad config")
+	}
+}
+
+func TestSSHProbeExit(t *testing.T) {
+	for _, tc := range []struct {
+		code    int
+		message string
+		want    error
+	}{
+		{1, "Traceback (most recent call last): TypeError", ErrProbe},
+		{1, "PermissionError: permission denied", ErrProbe},
+		{64, "", ErrProbe}, {127, "", ErrProbe},
+		{255, "Permission denied (publickey)", ErrAuth},
+		{255, "Host key verification failed.", ErrTrust},
+		{255, "Connection reset", ErrOffline},
+	} {
+		if got := sshExitError(tc.code, tc.message); got != tc.want {
+			t.Fatalf("exit %d: got %v want %v", tc.code, got, tc.want)
+		}
 	}
 }
 

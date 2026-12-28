@@ -94,9 +94,10 @@ func privateAddress(address string) bool {
 }
 
 type identity struct {
-	Seed, Cert  []byte
-	Token       string
-	IncludeInfo bool
+	Seed, Cert   []byte
+	Token        string
+	IncludeInfo  bool
+	IncludeUsage bool
 }
 
 func newIdentity(address string) (identity, error) {
@@ -150,12 +151,30 @@ func parseLink(link string) (invitation, error) {
 
 type latestFunc func() (domain.SystemPoint, domain.ResourceMask)
 
-func serve(l net.Listener, id identity, latest latestFunc, info func(domain.ResourceMask, bool) DeviceInfo) *http.Server {
+func serve(l net.Listener, id identity, latest latestFunc, info func(domain.ResourceMask, bool) DeviceInfo, read UsageReader) *http.Server {
 	key := ed25519.NewKeyFromSeed(id.Seed)
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{{Certificate: [][]byte{id.Cert}, PrivateKey: key}}}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/v1/system" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+id.Token)) != 1 {
+		usage := r.URL.Path == "/v1/usage" && id.IncludeUsage && read != nil
+		if r.Method != "GET" || (r.URL.Path != "/v1/system" && !usage) || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+id.Token)) != 1 {
 			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if usage {
+			ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+			defer cancel()
+			u, err := read(ctx)
+			if errors.Is(err, ErrUsageUnavailable) {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			if err != nil || !u.valid() {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(u)
 			return
 		}
 		p, off := latest()
@@ -178,12 +197,16 @@ func serve(l net.Listener, id identity, latest latestFunc, info func(domain.Reso
 	return srv
 }
 
-func (inv invitation) stream(ctx context.Context, refresh domain.RefreshSeconds, emit receive, temperatures func() bool) error {
+func (inv invitation) client() *http.Client {
 	roots := x509.NewCertPool()
 	roots.AddCert(inv.cert)
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}, MaxResponseHeaderBytes: 8192}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &http.Client{Transport: transport, Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func (inv invitation) stream(ctx context.Context, refresh domain.RefreshSeconds, emit receive, temperatures func() bool) error {
+	client := inv.client()
+	defer client.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, "GET", "https://"+net.JoinHostPort(inv.address, sharePort)+"/v1/system", nil)
 	if err != nil {
 		return ErrPair

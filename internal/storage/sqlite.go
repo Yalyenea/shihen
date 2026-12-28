@@ -91,6 +91,8 @@ var retainedTables = []string{
 	"sys_metrics WHERE minute_ms < ?",
 	"system_anomaly WHERE peak_ms < ?",
 	"app_sys_metrics WHERE minute_ms < ?",
+	"ai_space WHERE at_ms < ?",
+	"ai_alert WHERE end_ms < ?",
 	"ai_daily WHERE start_ms < ?",
 	"ai_usage WHERE at_ms < ?",
 	"ai_quota WHERE series IN (SELECT id FROM ai_quota_series) AND at_ms < ?",

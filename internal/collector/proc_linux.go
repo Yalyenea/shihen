@@ -5,7 +5,6 @@ package collector
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -22,7 +21,7 @@ func linuxExecutable(base string) (string, string) {
 		return "", ""
 	}
 	exe = strings.TrimSuffix(exe, " (deleted)")
-	return filepath.Base(exe), domain.ExecutableID(exe)
+	return exe, domain.ExecutableID(exe)
 }
 
 func (*processScanner) scan(ctx context.Context, off domain.ResourceMask, dst, _ map[int32]processReading) {
@@ -53,8 +52,8 @@ func (*processScanner) scan(ctx context.Context, off domain.ResourceMask, dst, _
 			continue
 		}
 		// Group helper processes by the executable, rather than the truncated comm.
-		if name, id := linuxExecutable(base); id != "" {
-			cur.name, cur.id = name, id
+		if path, id := linuxExecutable(base); id != "" {
+			cur.name, cur.id = processExecutableName(path, cur.name), id
 		} else {
 			cur.id = "proc:" + cur.name
 		}

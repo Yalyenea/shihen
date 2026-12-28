@@ -127,6 +127,9 @@ func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask,
 	}
 	var b strings.Builder
 	b.WriteString(appName)
+	if msg := agentWarning(snap); msg != "" {
+		b.WriteString("\n" + msg)
+	}
 	if msg := writeWarning(snap); msg != "" {
 		b.WriteString("\n" + msg + "\n")
 	}
@@ -156,6 +159,9 @@ func TrayTooltip(appName string, snap *domain.Snapshot, off domain.ResourceMask,
 				fmt.Fprintf(&b, "\n%s %s   %s %s", locales.Read(), fmtRateBPS(pt.ReadBPS), locales.Write(), fmtRateBPS(pt.WriteBPS))
 			}
 		}
+	}
+	if cfg.TrayAgentMemory && off&agentMemoryMonitors == 0 {
+		fmt.Fprintf(&b, "\n%s  %s", locales.QuickAgentMemory(), agentSize(agentMemoryTotal(snap)))
 	}
 	cfg.trayTemperatures(snap, func(r TrayRow) { fmt.Fprintf(&b, "\n%s", r.text()) })
 	if cfg.HideRanking {

@@ -29,6 +29,7 @@ type Vault interface {
 }
 
 type Device struct {
+	Alert   bool   `json:"alert,omitempty"`
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Address string `json:"address"`
@@ -49,6 +50,9 @@ type config struct {
 }
 
 type Monitor struct {
+	usage            UsageReader
+	onLoad           loadHandler
+	sharingUsage     bool
 	ctx              context.Context
 	path             string
 	vault            Vault
@@ -72,17 +76,21 @@ type Monitor struct {
 	changes           chan struct{}
 	refresh           domain.RefreshSeconds
 	active            map[string]*connection
+	usageViews        map[string]int
 	total             []domain.SystemPoint
 	members           []sourceStamp
 	wg                sync.WaitGroup
 }
 
 type connection struct {
-	cancel   context.CancelFunc
-	boot, os string
-	info     DeviceInfo
-	points   []domain.SystemPoint
-	err      error
+	ctx         context.Context
+	invitation  *invitation
+	cpu, memory streak
+	cancel      context.CancelFunc
+	boot, os    string
+	info        DeviceInfo
+	points      []domain.SystemPoint
+	err         error
 }
 
 const shareKey = "remote:share"
@@ -262,6 +270,8 @@ func (m *Monitor) Save(d Device, link string) error {
 		old := cfg.Devices[index]
 		if old.Direct != d.Direct || old.Address != d.Address || link != "" {
 			edit = endpointEdit{id: d.ID, wasDirect: old.Direct, link: link}
+		} else if old.Alert != d.Alert || old.Name != d.Name {
+			edit.id = d.ID
 		}
 		cfg.Devices[index] = d
 	}
@@ -349,7 +359,8 @@ func (m *Monitor) listen(ctx context.Context, address string, id identity) error
 		l.Close()
 		return context.Canceled
 	}
-	m.server = serve(l, id, m.latest, m.infoForShare)
+	m.sharingUsage = id.IncludeUsage
+	m.server = serve(l, id, m.latest, m.infoForShare, m.sharedUsage)
 	m.link = id.link(address)
 	m.shareErr = nil
 	return nil
@@ -362,7 +373,8 @@ func (m *Monitor) Link() string {
 }
 
 // Stopping sharing revokes every outstanding invitation, including on restart.
-func (m *Monitor) Share(address string) error {
+func (m *Monitor) Share(address string) error { return m.ShareWithUsage(address, false) }
+func (m *Monitor) ShareWithUsage(address string, details bool) error {
 	m.edit.Lock()
 	defer m.edit.Unlock()
 	cfg := m.config()
@@ -393,6 +405,7 @@ func (m *Monitor) Share(address string) error {
 	if err != nil {
 		return ErrVault
 	}
+	id.IncludeUsage = details && m.phone == nil
 	data, err := json.Marshal(id)
 	if err != nil || m.vault.Set(shareKey, data) != nil {
 		return ErrVault
@@ -522,7 +535,7 @@ func (m *Monitor) stopLocked() {
 }
 
 func (m *Monitor) subscribedLocked() bool {
-	return m.watching || len(m.previews) > 0
+	return m.watching || len(m.previews) > 0 || m.backgroundLocked()
 }
 
 // Briefly retain the same streams while moving between the popover, main
@@ -565,7 +578,7 @@ func (m *Monitor) syncLocked() {
 		if d.Paused {
 			return false
 		}
-		if m.watching {
+		if m.watching || d.Alert && m.onLoad != nil {
 			return true
 		}
 		for request, total := range m.previews {
@@ -586,7 +599,7 @@ func (m *Monitor) syncLocked() {
 			continue
 		}
 		ctx, cancel := context.WithCancel(m.ctx)
-		c := &connection{cancel: cancel}
+		c := &connection{ctx: ctx, cancel: cancel}
 		m.active[d.ID] = c
 		refresh := m.refresh
 		m.wg.Add(1)
@@ -641,13 +654,17 @@ func (m *Monitor) run(ctx context.Context, d Device, c *connection, refresh doma
 		now := time.Now()
 		if len(c.points) > 0 && (c.err != nil || !strings.EqualFold(c.boot, v.Boot)) {
 			c.points, m.total = nil, nil
+			c.cpu.reset()
+			c.memory.reset()
 		}
 		if len(c.points) == 0 || runtime.GOOS == "ios" {
 			m.notify()
 		}
 		c.err = nil
 		c.boot, c.os, c.info = strings.ToLower(v.Boot), v.OS, v.Info
-		c.points = appendPoint(c.points, v.point(now, refresh))
+		point := v.point(now, refresh)
+		c.points = appendPoint(c.points, point)
+		m.checkLoadLocked(c, d, point, now)
 		wait = 3 * time.Second
 		return nil
 	}
@@ -678,6 +695,9 @@ func (m *Monitor) run(ctx context.Context, d Device, c *connection, refresh doma
 			m.mu.Unlock()
 			return
 		}
+		m.mu.Lock()
+		c.invitation = &inv
+		m.mu.Unlock()
 		stream = func() error {
 			return inv.stream(ctx, refresh, receive, temperatures)
 		}
@@ -691,6 +711,9 @@ func (m *Monitor) run(ctx context.Context, d Device, c *connection, refresh doma
 		if c.err != err {
 			m.notify()
 		}
+		// A disconnected peer can no longer confirm the load or its cause.
+		c.cpu.reset()
+		c.memory.reset()
 		c.err = err
 		m.mu.Unlock()
 		switch err {

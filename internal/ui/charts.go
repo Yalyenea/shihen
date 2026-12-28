@@ -62,6 +62,7 @@ var (
 )
 
 type livePlot struct {
+	read     func(*domain.Snapshot) []domain.SystemPoint
 	height   s.Attr
 	fixedMax float64
 	grid     bool
@@ -79,10 +80,16 @@ func (plot livePlot) draw(snap *ui.Signal[*domain.Snapshot], label string, serie
 			}
 		}
 		cur := snap.Peek()
-		if cur == nil || len(cur.Recent) == 0 {
+		if cur == nil {
 			return
 		}
 		pts := cur.Recent
+		if plot.read != nil {
+			pts = plot.read(cur)
+		}
+		if len(pts) == 0 {
+			return
+		}
 		ceiling := plot.fixedMax
 		if ceiling <= 0 {
 			for _, line := range series {

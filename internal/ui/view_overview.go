@@ -22,7 +22,7 @@ func viewOverview(st *appState, off domain.ResourceMask) {
 	}
 	ui.Column().Style(pageLayout()).Children(func() {
 		showAllAI := func() {
-			st.showAccounts.Set(false)
+			st.aiTab.Set(aiUsage)
 			st.aiAgent.Set("all")
 			st.page.Set(PageAI)
 		}
@@ -57,6 +57,7 @@ func viewOverview(st *appState, off domain.ResourceMask) {
 								title = locales.AiUsage()
 							}
 							sectionHeader(title, func() {
+								quotaRefreshButton(st.snap, nil, st.host.RefreshQuotas, false)
 								viewAllLink(locales.ViewAllAI(), showAllAI)
 							})
 						})

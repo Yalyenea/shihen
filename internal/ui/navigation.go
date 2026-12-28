@@ -15,7 +15,7 @@ import (
 // a date, filtering a list or receiving a new sample should not add a stop.
 type pageLocation struct {
 	page, tab, mode, device string
-	accounts, deviceInfo    bool
+	devicePane              string
 }
 
 type pageHistory struct {
@@ -29,13 +29,18 @@ func (st *appState) location() pageLocation {
 	case PageSettings:
 		p.tab = st.settingsTab.Get()
 	case PageAI:
-		p.accounts = st.showAccounts.Get()
+		p.tab = st.aiTab.Get()
+		if p.tab == aiResources {
+			p.mode = st.agentMode.Get()
+		}
 	case PageSystem:
 		p.tab = st.activeSystemTab(st.systemTabs(st.disabled()))
 		switch p.tab {
 		case sysTabDevices:
 			p.device = st.deviceID.Get()
-			p.deviceInfo = p.device != "" && p.device != remote.TotalID && st.showDeviceInfo.Get()
+			if p.device != "" && p.device != remote.TotalID {
+				p.devicePane = st.devicePane.Get()
+			}
 		case SysTabCompute, SysTabMem, SysTabDisk, SysTabNet:
 			p.mode = st.sysMode.Get()
 		}
@@ -112,7 +117,10 @@ func (st *appState) moveHistory(step int) {
 	case PageSettings:
 		st.settingsTab.Set(p.tab)
 	case PageAI:
-		st.showAccounts.Set(p.accounts)
+		st.aiTab.Set(p.tab)
+		if p.tab == aiResources {
+			st.agentMode.Set(p.mode)
+		}
 	case PageSystem:
 		st.sysTab.Set(p.tab)
 		if p.mode != "" {
@@ -120,7 +128,9 @@ func (st *appState) moveHistory(step int) {
 		}
 		if p.tab == sysTabDevices {
 			st.deviceID.Set(p.device)
-			st.showDeviceInfo.Set(p.deviceInfo)
+			if p.devicePane != "" {
+				st.devicePane.Set(p.devicePane)
+			}
 		}
 	}
 	st.page.Set(p.page)

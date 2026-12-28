@@ -8,9 +8,12 @@ import (
 
 func (s *scanner) ompRoot(home string) {
 	if dir := os.Getenv("PI_CONFIG_DIR"); dir != "" {
-		s.home = filepath.Join(home, dir)
+		s.home = expandAgentDir(home, dir)
+		if !filepath.IsAbs(s.home) {
+			s.home = filepath.Join(home, s.home)
+		}
 	}
-	if dir := os.Getenv("XDG_DATA_HOME"); dir != "" && (runtime.GOOS == "linux" || runtime.GOOS == "darwin") {
+	if dir := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(dir) && (runtime.GOOS == "linux" || runtime.GOOS == "darwin") {
 		root := filepath.Join(dir, "omp")
 		if info, err := os.Lstat(root); err == nil && info.IsDir() {
 			s.home = root
@@ -19,7 +22,7 @@ func (s *scanner) ompRoot(home string) {
 	}
 	// PI_CODING_AGENT_DIR is also recognized by Pi. Let only one scanner
 	// own that explicit location, even when it names omp's default tree.
-	if dir := os.Getenv("PI_CODING_AGENT_DIR"); dir != "" && filepath.Join(piAgentDir(home, dir), "sessions") == filepath.Join(s.home, s.piSessions) {
+	if dir := os.Getenv("PI_CODING_AGENT_DIR"); dir != "" && filepath.Join(expandAgentDir(home, dir), "sessions") == filepath.Join(s.home, s.piSessions) {
 		s.piSessions = ""
 	}
 }

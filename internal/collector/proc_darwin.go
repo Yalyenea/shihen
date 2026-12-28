@@ -174,6 +174,7 @@ func parsePSLine(line string) (pid int32, uid int, pcpu float64, rssKB int64, co
 type pidState struct {
 	identity     string
 	startAbstime uint64
+	uuid         [16]byte
 	processIdentity
 	hasRusage bool
 	cpuNS     uint64
@@ -327,8 +328,9 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 	}
 
 	seconds := now.Sub(s.prevAt).Seconds()
-	intervalMS := now.UnixMilli() - s.prevAt.UnixMilli()
-	validDelta := !s.prevAt.IsZero() && seconds > 0 && seconds <= p.Refresh.MaxGap().Seconds() && intervalMS > 0 && intervalMS <= p.Refresh.MaxGap().Milliseconds()
+	intervalMS := now.Sub(s.prevAt).Milliseconds()
+	wallMS := now.UnixMilli() - s.prevAt.UnixMilli()
+	validDelta := !s.prevAt.IsZero() && intervalMS > 0 && intervalMS <= p.Refresh.MaxGap().Milliseconds() && wallMS > 0 && wallMS <= p.Refresh.MaxGap().Milliseconds()
 
 	if s.ctx != nil {
 		s.syncNettop(now)
@@ -386,7 +388,8 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 		if name == "" {
 			name = n.name
 		}
-		sameProc := hadPrev && prev.hasRusage == okRu && ((okRu && prev.startAbstime == ru.ProcStartAbstime) || (!okRu && name != "" && prev.identity == name))
+		// exec preserves PID and process start time, but replaces the image UUID.
+		sameProc := hadPrev && prev.hasRusage == okRu && ((okRu && prev.startAbstime == ru.ProcStartAbstime && prev.uuid == ru.UUID) || (!okRu && name != "" && prev.identity == name))
 
 		info := prev.processIdentity
 		if !sameProc || info.appID == "" {
@@ -416,6 +419,7 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 
 		if okRu {
 			cpuNS := uint64(float64(ru.UserTime+ru.SystemTime) * scaleNS)
+			st.uuid = ru.UUID
 			st.startAbstime = ru.ProcStartAbstime
 			st.hasRusage = true
 			st.cpuNS = cpuNS
@@ -508,8 +512,15 @@ func (s *darwinAppSampler) sample(now time.Time, p *domain.SystemPoint) *domain.
 	for i, proc := range s.readings {
 		pid := pids[i]
 		state := s.pids[pid]
+		// launchd can adopt children without changing their own identity.
+		if parent, ok := s.pids[state.parent]; state.parent > 1 && (!ok || parent.startAbstime > state.startAbstime) {
+			if bsd := shortProcessInfo(pid); bsd.parent > 0 && bsd.parent != state.parent {
+				state.parent = bsd.parent
+				s.pids[pid] = state
+			}
+		}
 		host := processOwner(state, s.pids, s.owners)
-		groups.add(host.appID, host.appName, pid, state.parent, proc)
+		groups.add(host.appID, host.appName, pid, state.parent, proc).Started = state.startAbstime
 	}
 	if !validDelta {
 		intervalMS = 0

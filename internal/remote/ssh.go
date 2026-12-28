@@ -244,13 +244,22 @@ func sshStream(parent context.Context, address string, refresh domain.RefreshSec
 	if timedOut.Load() {
 		return ErrTimeout
 	}
-	msg := strings.ToLower(stderr.String())
+	return sshExitError(cmd.ProcessState.ExitCode(), stderr.String())
+}
+
+// OpenSSH reserves 255 for transport errors and otherwise forwards the
+// remote command's exit code, including Python's status 1 on exceptions.
+func sshExitError(code int, stderr string) error {
+	if code > 0 && code < 255 {
+		return ErrProbe
+	}
+	msg := strings.ToLower(stderr)
 	switch {
 	case strings.Contains(msg, "host key verification failed"), strings.Contains(msg, "host identification has changed"):
 		return ErrTrust
 	case strings.Contains(msg, "permission denied"), strings.Contains(msg, "authentication failed"):
 		return ErrAuth
-	case cmd.ProcessState.ExitCode() == 64 || cmd.ProcessState.ExitCode() == 127 || strings.Contains(msg, "not recognized"):
+	case strings.Contains(msg, "not recognized"):
 		return ErrProbe
 	}
 	return ErrOffline

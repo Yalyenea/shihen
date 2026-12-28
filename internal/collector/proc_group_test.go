@@ -8,6 +8,20 @@ import (
 	"shihen/internal/domain"
 )
 
+func TestAgentExecutableEvidence(t *testing.T) {
+	for _, tc := range []struct{ path, comm, want string }{
+		{"/tools/claude/versions/2.1.72", "2.1.72", "claude"},
+		{"/tools/demo/versions/2.1.72", "2.1.72", "2.1.72"},
+		{"/bin/node", "node", "node"},
+		{"/bin/node", "claude", "claude"},
+		{"/bin/codex-aarch64-apple-darwin", "codex-aarch64-ap", "codex-aarch64-apple-darwin"},
+	} {
+		if got := processExecutableName(tc.path, tc.comm); got != tc.want {
+			t.Error(tc, got)
+		}
+	}
+}
+
 func TestProcessGroupSnapshots(t *testing.T) {
 	index := make(map[string]int)
 	g := newProcessGroups(index, 3)

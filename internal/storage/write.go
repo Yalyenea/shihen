@@ -73,6 +73,9 @@ func (s *store) Write(ctx context.Context, b domain.Batch) error {
 		if err := writeLoadEvents(tx, b.Anomalies); err != nil {
 			return err
 		}
+		if err := writeAgents(tx, b); err != nil {
+			return err
+		}
 		return s.writeAI(tx, b.AI)
 	})
 }

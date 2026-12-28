@@ -156,6 +156,7 @@ type AppResource struct {
 // ProcessResource holds a single live process. Members are allocated together
 // for each frame and frozen before publication, so snapshots can share them.
 type ProcessResource struct {
+	Started                       uint64 // platform start counter, used to distinguish reused PIDs
 	PID, ParentPID                int32
 	Name                          string
 	Omitted                       ResourceMask
@@ -259,12 +260,14 @@ type Session struct {
 
 // Batch is committed atomically in a single SQLite transaction.
 type Batch struct {
-	Anomalies    []LoadEvent
-	Sessions     []Session
-	Keys         []KeyMinute
-	System       []SystemPoint
-	AppResources []AppResourceMinute
-	AI           AIPage
+	AgentReadings []AgentReading
+	AgentAlerts   []AgentAlert
+	Anomalies     []LoadEvent
+	Sessions      []Session
+	Keys          []KeyMinute
+	System        []SystemPoint
+	AppResources  []AppResourceMinute
+	AI            AIPage
 }
 
 // AIDaily is an unsplit token total from a local daily report. No event

@@ -228,12 +228,12 @@ elif sys.platform == "darwin":
     io.IORegistryEntryCreateCFProperty.restype = ptr
     cf.CFStringCreateWithCString.restype = ptr
     cf.CFDictionaryGetValue.restype = ptr
-    keys = {}
+    cf_keys = {}
 
-    def key(name):
-        if name not in keys:
-            keys[name] = ptr(cf.CFStringCreateWithCString(None, name, 0x08000100))
-        return keys[name]
+    def cf_key(name):
+        if name not in cf_keys:
+            cf_keys[name] = ptr(cf.CFStringCreateWithCString(None, name, 0x08000100))
+        return cf_keys[name]
 
     def stats(service, group, fields):
         it = uint()
@@ -244,13 +244,13 @@ elif sys.platform == "darwin":
                 entry = io.IOIteratorNext(it)
                 if not entry:
                     break
-                props = ptr(io.IORegistryEntryCreateCFProperty(entry, key(group), None, 0))
+                props = ptr(io.IORegistryEntryCreateCFProperty(entry, cf_key(group), None, 0))
                 io.IOObjectRelease(entry)
                 if not props:
                     continue
                 if cf.CFGetTypeID(props) == cf.CFDictionaryGetTypeID():
                     for k in fields:
-                        v = ptr(cf.CFDictionaryGetValue(props, key(k)))
+                        v = ptr(cf.CFDictionaryGetValue(props, cf_key(k)))
                         n = c.c_int64()
                         if v and cf.CFGetTypeID(v) == cf.CFNumberGetTypeID() and cf.CFNumberGetValue(v, 4, ref(n)):
                             values[k].append(n.value)

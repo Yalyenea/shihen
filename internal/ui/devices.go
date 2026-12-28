@@ -29,7 +29,7 @@ func (st *appState) bindDevices() {
 	}
 	initial := m.View(time.Now(), st.snap.Peek())
 	st.devices = ui.NewSignalFunc(&initial, func(a, b *remote.View) bool {
-		if a.Err != b.Err || a.Share != b.Share || a.Sharing != b.Sharing || a.Online != b.Online || len(a.Rows) != len(b.Rows) || len(a.Total.Recent) != len(b.Total.Recent) {
+		if a.Err != b.Err || a.Share != b.Share || a.Sharing != b.Sharing || a.SharingUsage != b.SharingUsage || a.Online != b.Online || len(a.Rows) != len(b.Rows) || len(a.Total.Recent) != len(b.Total.Recent) {
 			return false
 		}
 		for i, r := range a.Rows {
@@ -325,7 +325,7 @@ func (st *appState) deviceRowStep(width float32) int {
 func viewDevices(st *appState) {
 	width := settingsWidth(st)
 	size := ui.Current().Size()
-	visibleRows := func() int { return max(4, min(9, int(size.Get().Height-408)/st.deviceRowStep(width()))) }
+	visibleRows := func() int { return max(4, int(size.Get().Height-245)/st.deviceRowStep(width())) }
 	compact := func() bool { return width() < 730 }
 	small := func() bool { return width() < 600 }
 	ui.Dynamic(func() {
@@ -338,14 +338,13 @@ func viewDevices(st *appState) {
 			}
 			st.section().Style(s.Width(s.Fill), s.Gap(20)).Children(func() {
 				sectionHeader(locales.DeviceInfo(), func() {
-					ui.Text(action).Style(stActionBtn).OnClick(func() { st.addingDevice = empty; st.openSettings(settingsDevices) })
+					ui.Text(action).Style(stActionBtn).Role(ui.RoleButton).Focusable().OnClick(func() { st.addingDevice = empty; st.openSettings(settingsDevices) })
 				})
 				deviceInfo(func() remote.Row { return st.previewRow(remote.LocalID) }, false)
 			})
 			return
 		}
 		hover := ui.NewSignal("")
-		metric := ui.NewSignal(domain.CPU)
 		var rows []remote.Device
 		if st.disabled()&domain.SystemMetrics != domain.SystemMetrics {
 			rows = append(rows, remote.Device{ID: remote.LocalID})
@@ -367,66 +366,87 @@ func viewDevices(st *appState) {
 			return s.Of(s.Columns(s.Tracks(s.Fr(1.4), s.Fr(1.28), s.Fr(1.74), s.Fr(1.28), s.Fr(1), s.Fr(1))), s.Gap(gap))
 		})
 		cols = s.Of(cols, s.When(scrollable, s.Padding(0, 12, 0, 0)))
-		st.section().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-			ui.Box().Style(s.Width(s.Fill), cols, s.Align(s.Center), s.Margin(0, 0, 6, 0)).Children(func() {
-				ui.Text(func() string { return locales.RemoteConnected(strconv.Itoa(st.devices.Get().Online)) }).Style(stMicroLabel)
-				for _, m := range deviceMetrics() {
-					header := ui.Text(m.label).Style(stMicroLabel, s.Cursor(s.CursorPointer), s.Hover(s.TextColor(colAccent)),
-						s.When(func() bool { return st.deviceID.Get() == "" && metric.Get() == m.value }, s.TextColor(colAccent), s.FontWeight(s.Semibold)),
-						s.When(m.value == domain.Disk || m.value == domain.Network, s.TextAlign(s.End))).Label(locales.DeviceCompareTitle() + " · " + m.label).OnClick(func() { metric.Set(m.value); st.deviceID.Set("") })
-					switch m.value {
-					case domain.CPU:
-						header.Tooltip(locales.RemoteCPUTip())
-					case domain.GPU:
-						header.Tooltip(locales.RemoteGPUTip())
-					case domain.Disk:
-						header.Tooltip(locales.DiskSum())
-					case domain.Network:
-						header.Tooltip(locales.TrafficSum())
-					}
-				}
-			})
-			// Keep the totals and the selected detail in reach even for large lists.
-			body := func() {
-				for i, d := range rows {
-					deviceTableRow(st, d, deviceColor(i), cols, width, hover)
-				}
-			}
-			ui.Show(scrollable, func() {
-				ui.ScrollView().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr {
-					return s.Height(float32(visibleRows()*st.deviceRowStep(width()) - 2))
-				})).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(body)
-				})
-			}, body)
-			deviceTableRow(st, remote.Device{ID: remote.TotalID}, colInk, cols, width, hover)
-		})
 		ui.DynamicOn(st.deviceID.Get, func(id string) {
-			if id == "" {
-				deviceComparison(st, rows, visibleRows, metric, hover)
+			if id != "" {
+				deviceDetail(st, id)
 				return
 			}
-			deviceDetail(st, id)
+			st.section().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.Box().Style(s.Width(s.Fill), cols, s.Align(s.Center), s.Margin(0, 0, 6, 0)).Children(func() {
+					ui.Text(func() string { return locales.RemoteConnected(strconv.Itoa(st.devices.Get().Online)) }).Style(stMicroLabel)
+					for _, m := range deviceMetrics() {
+						header := ui.Text(m.label).Style(stMicroLabel, s.When(m.value == domain.Disk || m.value == domain.Network, s.TextAlign(s.End)))
+						switch m.value {
+						case domain.CPU:
+							header.Tooltip(locales.RemoteCPUTip())
+						case domain.GPU:
+							header.Tooltip(locales.RemoteGPUTip())
+						case domain.Disk:
+							header.Tooltip(locales.DiskSum())
+						case domain.Network:
+							header.Tooltip(locales.TrafficSum())
+						}
+					}
+				})
+				// Keep the combined row reachable with a long device list.
+				body := func() {
+					for i, d := range rows {
+						deviceTableRow(st, d, deviceColor(i), cols, width, hover)
+					}
+				}
+				ui.Show(scrollable, func() {
+					ui.ScrollView().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr {
+						return s.Height(float32(visibleRows()*st.deviceRowStep(width()) - 2))
+					})).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(body)
+					})
+				}, body)
+				deviceTableRow(st, remote.Device{ID: remote.TotalID}, colInk, cols, width, hover)
+			})
 		})
 	})
 }
 
 func deviceDetail(st *appState, id string) {
+	width := settingsWidth(st)
 	selected := func() remote.Row { return st.previewRow(id) }
 	snap := ui.NewSignal[*domain.Snapshot](nil)
 	ui.Watch(func() *domain.SystemPoint { return selected().Latest() }, func(_, _ *domain.SystemPoint) {
 		snap.Set(&domain.Snapshot{Recent: deviceRow(st.devices.Peek(), id).Recent, AsOfMS: time.Now().UnixMilli()})
 	})
-	info := func() bool { return id != remote.TotalID && st.showDeviceInfo.Get() }
+	ui.Watch(func() bool { return selected().OS == "android" }, func(phone, _ bool) {
+		if phone && st.devicePane.Peek() == deviceUsagePane {
+			st.devicePane.Set(deviceLivePane)
+		}
+	})
+	info := func() bool { return id != remote.TotalID && st.devicePane.Get() == deviceInfoPane }
+	usage := func() bool {
+		return id != remote.TotalID && st.devicePane.Get() == deviceUsagePane && selected().OS != "android"
+	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
-			ui.Row().Style(stInlineLink, s.Padding(4, 0), s.Gap(4), s.Align(s.Center), s.TextColor(colAccent)).Label(locales.DeviceCompareTitle()).OnClick(func() { st.deviceID.Set("") }).Children(func() {
+			ui.Row().Style(stBackLink).Role(ui.RoleButton).Focusable().Label(locales.DeviceList()).Tooltip(locales.DeviceList()).OnClick(func() { st.deviceID.Set("") }).Children(func() {
 				ui.Icon(icoChevronLeft).Style(stChevron)
-				ui.Text(locales.DeviceCompare())
+				ui.Show(func() bool { return width() > 680 }, func() { ui.Text(locales.DeviceList()) })
 			})
-			view := st.devices.Peek()
-			title := deviceName(deviceRow(view, id))
-			ui.Text(title).Style(stSecTitle, deviceText(title, view), s.MaxWidth(s.Percent(42))).Tooltip(title)
+			title := deviceName(deviceRow(st.devices.Peek(), id))
+			ui.Row().Style(stMenuTrigger, s.MaxWidth(s.Percent(40))).Label(locales.RemoteSwitchHost()).Tooltip(title).Menu(func(menu *ui.Menu) {
+				for _, item := range st.devices.Peek().Rows {
+					if item.Paused || item.ID == remote.LocalID && st.disabled()&domain.SystemMetrics == domain.SystemMetrics {
+						continue
+					}
+					menu.Item(deviceName(item)).Checked(item.ID == id).OnClick(func() {
+						if item.OS == "android" && st.devicePane.Peek() == deviceUsagePane {
+							st.devicePane.Set(deviceLivePane)
+						}
+						st.deviceID.Set(item.ID)
+					})
+				}
+				menu.Item(locales.Combined()).Checked(id == remote.TotalID).OnClick(func() { st.devicePane.Set(deviceLivePane); st.deviceID.Set(remote.TotalID) })
+			}).Children(func() {
+				ui.Text(title).Style(stSecTitle, s.SingleLine(true), s.MinWidth(0)).TruncateMiddle()
+				ui.Icon(icoChevronDown).Style(stChevron, s.TextColor(colMuted))
+			})
 			ui.Text(func() string {
 				r := selected()
 				if r.Latest() == nil {
@@ -440,12 +460,7 @@ func deviceDetail(st *appState, id string) {
 				}
 				return deviceOS(r.OS)
 			}).Style(stMuted, s.NoWrap(true))
-			if id != remote.TotalID {
-				pageTabs(st.showDeviceInfo, choice[bool]{false, locales.Live()}, choice[bool]{true, locales.DeviceInfo()})
-			}
-			ui.Spacer()
-			width := settingsWidth(st)
-			ui.Show(func() bool { return width() > 760 && !info() }, func() {
+			ui.Show(func() bool { return width() > 820 && !info() && !usage() && selected().Latest() != nil }, func() {
 				ui.Text(func() string {
 					p := selected().Latest()
 					if p == nil || p.DiskUsed == nil || p.DiskTotal == nil {
@@ -454,19 +469,31 @@ func deviceDetail(st *appState, id string) {
 					return locales.Disk() + "  " + fmtDiskBytes(*p.DiskUsed) + " / " + fmtDiskBytes(*p.DiskTotal)
 				}).Style(stNumMuted)
 			})
-			ui.Show(func() bool { return selected().Err != nil }, func() {
-				ui.Text(locales.RemoteRetry()).Style(stInlineLink, s.TextColor(colAccent)).OnClick(func() {
+			ui.Show(func() bool { return !usage() && selected().Err != nil }, func() {
+				ui.Text(locales.RemoteRetry()).Style(stInlineLink, s.TextColor(colAccent)).Role(ui.RoleButton).Focusable().OnClick(func() {
 					st.host.Devices.Retry(id)
 					st.refreshDevices()
 				})
 			})
+			ui.Spacer()
+			if id != remote.TotalID {
+				ui.DynamicOn(func() bool { return selected().OS == "android" }, func(phone bool) {
+					tabs := []choice[string]{{deviceLivePane, locales.Live()}}
+					if !phone {
+						tabs = append(tabs, choice[string]{deviceUsagePane, locales.RemoteUsage()})
+					}
+					pageTabs(st.devicePane, append(tabs, choice[string]{deviceInfoPane, locales.DeviceInfo()})...)
+				})
+			}
 		})
-		ui.Show(info, func() { deviceInfo(selected, false) }, func() {
-			ui.Show(func() bool { return selected().OS == "android" && selected().Latest() != nil }, func() { phoneVitals(selected) })
-			ui.DynamicOn(func() domain.ResourceMask { return deviceResources(selected().Latest()) }, func(mask domain.ResourceMask) {
-				if mask != 0 {
-					drawSystemOverview(st, snap, domain.SystemMetrics&^mask, false)
-				}
+		ui.Show(usage, func() { deviceUsage(st, id, selected, snap) }, func() {
+			ui.Show(info, func() { deviceInfo(selected, false) }, func() {
+				ui.Show(func() bool { return selected().OS == "android" && selected().Latest() != nil }, func() { phoneVitals(selected) })
+				ui.DynamicOn(func() domain.ResourceMask { return deviceResources(selected().Latest()) }, func(mask domain.ResourceMask) {
+					if mask != 0 {
+						drawSystemOverview(st, snap, domain.SystemMetrics&^mask, false)
+					}
+				})
 			})
 		})
 	})
@@ -515,31 +542,19 @@ func deviceTableRow(st *appState, d remote.Device, color s.Color, cols s.Attr, w
 	total := d.ID == remote.TotalID
 	compact := func() bool { return width() < 780 }
 	small := func() bool { return width() < 640 }
-	selected := func() bool { return st.deviceID.Get() == d.ID }
-	highlight := func() bool { return selected() || hover.Get() == d.ID }
+	highlight := func() bool { return hover.Get() == d.ID }
 	name := deviceName(remote.Row{Device: d})
 	row := ui.Box().Style(s.Width(s.Fill), cols, s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Height(float32(st.deviceRowStep(width()) - 2)) }), s.Cursor(s.CursorPointer),
 		s.When(total, s.Margin(6, 0, 0, 0))).Label(locales.RemoteMonitoring(name))
-	if !total {
-		ui.Effect(func() {
-			if selected() {
-				width()
-				row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
-			}
-		})
-	}
 	row.OnHover(func(in bool) {
 		if in {
 			hover.Set(d.ID)
 		} else if hover.Peek() == d.ID {
 			hover.Set("")
 		}
-	}).OnClick(func() {
-		if selected() {
-			st.deviceID.Set("")
-		} else {
-			st.deviceID.Set(d.ID)
-		}
+	}).Role(ui.RoleButton).Focusable().OnClick(func() {
+		st.devicePane.Set(deviceLivePane)
+		st.deviceID.Set(d.ID)
 	}).Children(func() {
 		ui.Row().Style(s.MinWidth(0), s.Align(s.Center), s.Gap(9), s.When(compact, s.Gap(5))).Children(func() {
 			if total {
@@ -676,7 +691,7 @@ func overviewDevices(st *appState, off domain.ResourceMask) {
 					color := deviceColor(i)
 					current := func() remote.Row { return st.previewRow(d.ID) }
 					hover := ui.NewSignal(false)
-					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Cursor(s.CursorPointer)).Label(locales.RemoteMonitoring(name)).OnHover(hover.Set).OnClick(func() {
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Cursor(s.CursorPointer)).Role(ui.RoleButton).Focusable().Label(locales.RemoteMonitoring(name)).OnHover(hover.Set).OnClick(func() {
 						st.deviceID.Set(d.ID)
 						st.openLiveSystem(sysTabDevices)
 					}).Children(func() {
@@ -691,7 +706,14 @@ func overviewDevices(st *appState, off domain.ResourceMask) {
 							for _, metric := range deviceMetrics()[:3] {
 								value := func() *float64 {
 									if p := current().Latest(); p != nil {
-										return comparisonValue(p, metric.value)
+										switch metric.value {
+										case domain.CPU:
+											return p.CPUPct
+										case domain.Memory:
+											return ptMemPct(p)
+										case domain.GPU:
+											return p.GPUPct
+										}
 									}
 									return nil
 								}

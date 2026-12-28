@@ -23,6 +23,12 @@ type testStore struct {
 	fail      error
 }
 
+func (s *testStore) ReadAgentSpace(context.Context, int64) ([]domain.AgentReading, error) {
+	return nil, nil
+}
+func (s *testStore) LastStorageAlerts(context.Context, int64) ([]domain.AgentAlert, error) {
+	return nil, nil
+}
 func (s *testStore) LoadCursors(_ context.Context, source string) ([]domain.Cursor, error) {
 	return []domain.Cursor{{Source: source, Position: 7}}, nil
 }

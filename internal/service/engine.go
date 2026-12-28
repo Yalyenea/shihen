@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -23,14 +24,17 @@ var restartBackoffs = [...]time.Duration{5 * time.Second, 15 * time.Second, 30 *
 var _ domain.Dashboard = (*Engine)(nil)
 
 type Engine struct {
-	store   domain.Store
-	cloud   *Accounts
-	backups domain.BackupManager
-	sources []domain.Collector
-	updates chan *domain.Snapshot
-	changed chan struct{}
-	ops     chan func(*runner)
-	done    chan struct{}
+	MeasureAgents      func(context.Context, []string) []domain.AgentSpace
+	InitialSeenStorage []string
+	rescan             chan struct{}
+	store              domain.Store
+	cloud              *Accounts
+	backups            domain.BackupManager
+	sources            []domain.Collector
+	updates            chan *domain.Snapshot
+	changed            chan struct{}
+	ops                chan func(*runner)
+	done               chan struct{}
 
 	mu              sync.Mutex
 	cancel, abort   context.CancelFunc
@@ -49,7 +53,9 @@ type Engine struct {
 
 func New(store domain.Store, sources []domain.Collector) *Engine {
 	return &Engine{
-		store: store, sources: slices.Clone(sources),
+		rescan:        make(chan struct{}, 1),
+		store:         store,
+		sources:       slices.Clone(sources),
 		updates:       make(chan *domain.Snapshot, 1),
 		changed:       make(chan struct{}, 1),
 		ops:           make(chan func(*runner)),
@@ -132,6 +138,7 @@ func (e *Engine) SetHistory(settings domain.HistorySettings) {
 func (e *Engine) SetAI(settings domain.AISettings) {
 	e.mu.Lock()
 	settings.EnabledAgents = slices.Clone(settings.EnabledAgents)
+	settings.AgentLimits = maps.Clone(settings.AgentLimits)
 	e.aiSettings = settings
 	e.mu.Unlock()
 	e.notify()
@@ -319,6 +326,7 @@ type message struct {
 }
 
 type runner struct {
+	agent agentMonitor
 	*Engine
 	aggregate
 	ioCtx                      context.Context
@@ -327,6 +335,7 @@ type runner struct {
 	keys                       domain.Collector
 	stopKeys                   context.CancelFunc
 	stopAI                     map[string]context.CancelFunc
+	quotaPolls                 map[string]*quotaPoll
 	ai                         domain.AISettings
 	byID                       map[string]domain.Collector
 	resume                     map[string][]domain.Cursor
@@ -348,6 +357,7 @@ type runner struct {
 
 func (r *runner) initialize(ctx context.Context) error {
 	r.mu.Lock()
+	r.Agents.SeenStorage = slices.Clone(r.InitialSeenStorage)
 	r.KeyboardEnabled = r.keyboard
 	r.IdleMinutes = r.idleMinutes
 	r.RetentionDays = r.retentionDays
@@ -363,6 +373,9 @@ func (r *runner) initialize(ctx context.Context) error {
 			return fmt.Errorf("prune: %w", err)
 		}
 	}
+	if err := r.loadAgentReadings(ctx); err != nil {
+		return err
+	}
 	if err := r.initAccounts(ctx); err != nil {
 		return err
 	}
@@ -372,6 +385,7 @@ func (r *runner) initialize(ctx context.Context) error {
 	}
 	r.publish()
 	r.stopAI = make(map[string]context.CancelFunc)
+	r.quotaPolls = make(map[string]*quotaPoll)
 	r.byID = make(map[string]domain.Collector, len(r.sources))
 	r.resume = make(map[string][]domain.Cursor, len(r.sources))
 	r.restarts = make(map[string]int)
@@ -418,7 +432,7 @@ func (r *runner) launch(ctx context.Context, c domain.Collector) {
 }
 
 func (r *runner) aiEnabled(id string) bool {
-	return !r.ai.Disabled && r.ai.Selected(strings.TrimPrefix(id, "ai:"))
+	return !r.ai.Disabled && r.recording.MonitorOff&domain.AIMonitor == 0 && r.ai.Selected(strings.TrimPrefix(id, "ai:"))
 }
 
 func (r *runner) startAI(ctx context.Context, c domain.Collector) {
@@ -451,6 +465,11 @@ func (r *runner) startAI(ctx context.Context, c domain.Collector) {
 	}
 	child, cancel := context.WithCancel(ctx)
 	r.stopAI[id] = cancel
+	if src, ok := c.(domain.QuotaCollector); ok {
+		p := &quotaPoll{request: make(chan struct{}, 1)}
+		r.quotaPolls[id] = p
+		c = src.WithQuotaRequests(p.request)
+	}
 	r.launch(child, c)
 }
 
@@ -535,6 +554,8 @@ func (r *runner) controls(ctx context.Context) {
 			r.cutoff = cutoff
 		}
 	}
+	r.trimAgentReadings()
+	r.configureAgents(ctx)
 	for id, c := range r.byID {
 		if !strings.HasPrefix(id, "ai:") {
 			continue
@@ -544,6 +565,7 @@ func (r *runner) controls(ctx context.Context) {
 				stop()
 			}
 			delete(r.retryAt, id)
+			delete(r.quotaPolls, id)
 			delete(r.restarts, id)
 			r.Status = slices.DeleteFunc(r.Status, func(s domain.Status) bool { return s.Source == id })
 		} else if _, waiting := r.retryAt[id]; !waiting && r.stopAI[id] == nil {
@@ -602,6 +624,16 @@ func (r *runner) clearMemory(scope string) {
 		r.Recent = nil
 		r.LiveApps = nil
 	}
+	if scope == "ai" || scope == "all" {
+		if r.agent.cancel != nil {
+			r.agent.cancel()
+		}
+		r.agent = agentMonitor{tracking: make(map[alertKey]domain.AgentAlert)}
+		r.Agents = domain.AgentResources{}
+		r.batch.AgentReadings = nil
+		r.batch.AgentAlerts = nil
+		r.notify()
+	}
 	switch scope {
 	case "apps":
 		clearApps()
@@ -626,6 +658,7 @@ func (r *runner) accept(m message) {
 		if stop := r.stopAI[m.source]; stop != nil {
 			stop()
 			delete(r.stopAI, m.source)
+			delete(r.quotaPolls, m.source)
 			delete(r.resume, m.source)
 			if !r.aiEnabled(m.source) {
 				return
@@ -670,6 +703,9 @@ func (r *runner) accept(m message) {
 		r.clearCollectorError(m.source)
 	}
 	r.ingest(m.source, m.event)
+	if ev.AppResources != nil {
+		r.agentFrame(*ev.AppResources)
+	}
 }
 
 func (r *runner) run(ctx context.Context) error {
@@ -708,13 +744,33 @@ func (r *runner) run(ctx context.Context) error {
 		case <-r.changed:
 			r.controls(ctx)
 			push = true
+		case <-r.rescan:
+			r.agent.nextScan = time.Time{}
+			r.scanAgentSpace(ctx, time.Now())
+			push = true
+		case spaces := <-r.agent.results:
+			r.receiveAgentSpace(spaces)
+			push = true
 		case m := <-events:
 			r.accept(m)
-			if r.view.trayOnly && !r.view.panel && !m.exited && (m.event.System != nil || m.event.Status != nil) {
+			if m.event.QuotaRefreshed {
+				if poll := r.quotaPolls[m.source]; poll != nil {
+					poll.busy = false
+					// The collector sends the sample before its completion status.
+					// Publish its history immediately, without waiting for a flush tick.
+					periodic = len(r.batch.AI.Quotas) > 0
+					push = true
+				}
+			}
+			if r.view.trayOnly && !r.view.panel && !m.exited && (m.event.System != nil || m.event.Status != nil || m.event.AppResources != nil) {
 				push = true
 			}
 		case now := <-tick.C:
 			r.syncAccounts(now)
+			if r.expireAgentFrame(now) {
+				push = true
+			}
+			r.scanAgentSpace(ctx, now)
 			if !r.view.trayOnly || r.view.panel {
 				push = true
 			}
@@ -899,6 +955,8 @@ func (r *runner) commit() error {
 	}
 	if r.cutoff > 0 {
 		// The retention period may have shortened while this batch was queued.
+		r.batch.AgentAlerts = slices.DeleteFunc(r.batch.AgentAlerts, func(e domain.AgentAlert) bool { return e.EndMS < r.cutoff })
+		r.batch.AgentReadings = slices.DeleteFunc(r.batch.AgentReadings, func(p domain.AgentReading) bool { return p.AtMS < r.cutoff })
 		r.batch.Anomalies = slices.DeleteFunc(r.batch.Anomalies, func(e domain.LoadEvent) bool { return e.PeakMS < r.cutoff })
 		r.batch.AI.Daily = slices.DeleteFunc(r.batch.AI.Daily, func(d domain.AIDaily) bool { return d.StartMS < r.cutoff })
 		r.batch.AI.Usage = slices.DeleteFunc(r.batch.AI.Usage, func(u domain.Usage) bool { return u.AtMS < r.cutoff })
@@ -957,6 +1015,15 @@ func (r *runner) publish() {
 	r.AsOfMS = time.Now().UnixMilli()
 	r.trimRecent(r.AsOfMS)
 	snap := r.Snapshot
+	for _, id := range r.ai.EnabledAgents {
+		if p := r.quotaPolls["ai:"+id]; p != nil {
+			snap.QuotaSources = append(snap.QuotaSources, domain.QuotaSource{Agent: id, Refreshing: p.busy})
+		}
+	}
+	// Keep a recovered event visible until the history transaction catches up.
+	if !r.view.trayOnly {
+		snap.Agents.Pending = slices.Clone(r.batch.AgentAlerts)
+	}
 	// The collapsed bar and incoming device shares only consume the last
 	// point. Keep the full series on the runner for the next visible frame.
 	if r.view.trayOnly && !r.view.panel && len(snap.Recent) > 1 {

@@ -22,6 +22,8 @@ var (
 	colAccent   = s.Palette.Accent
 	colTeal     = s.Palette.Success
 	colAmber    = s.Palette.Warning
+	amberLight  = s.Hex("#c47c24")
+	amberDark   = s.Hex("#ebb360")
 	colRose     = s.Palette.Danger
 	colCyan     = s.Palette.Focus
 	colHover    = colInk.Alpha(.065)
@@ -142,7 +144,9 @@ var (
 		s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(colHover), s.TextColor(colInk)),
 	)
-	stActionBtn = s.Of(
+	stMenuTrigger = s.Of(stInlineLink, s.Align(s.Center), s.Gap(6), s.Padding(6, 8))
+	stBackLink    = s.Of(stInlineLink, s.Align(s.Center), s.Gap(4), s.Padding(6, 8), s.Margin(0, 0, 0, -8), s.TextColor(colAccent))
+	stActionBtn   = s.Of(
 		s.Padding(6, 11),
 		s.Radius(8),
 		s.FontSize(12),
@@ -286,7 +290,7 @@ func makeThemes() (*ui.Theme, *ui.Theme) {
 	light.AccentHover = s.Hex("#4d4375")
 	light.AccentPressed = s.Hex("#3f3661")
 	light.Danger = s.Hex("#c44968")
-	light.Warning = s.Hex("#c47c24")
+	light.Warning = amberLight
 	light.Success = s.Hex("#2a8c7a")
 	light.Focus = s.Hex("#3a83a8")
 	light.Radius = 10
@@ -306,7 +310,7 @@ func makeThemes() (*ui.Theme, *ui.Theme) {
 	dark.AccentPressed = s.Hex("#796dbb")
 	dark.AccentText = dark.Surface
 	dark.Danger = s.Hex("#ea7a96")
-	dark.Warning = s.Hex("#ebb360")
+	dark.Warning = amberDark
 	dark.Success = s.Hex("#4ec7b0")
 	dark.Focus = s.Hex("#64b6e0")
 	dark.Radius = 10
@@ -329,13 +333,13 @@ func navigationTab(label string, compact, selected func() bool, click func()) {
 		s.When(compact, s.FontSize(12)),
 		s.BorderWidth(0, 0, 2, 0), s.BorderColor(colAccent.Alpha(0)),
 		s.When(selected, s.TextColor(colInk), s.FontWeight(s.Semibold), s.BorderColor(colAccent)),
-	).Label(label).OnClick(click)
+	).Role(ui.RoleButton).Focusable().Label(label).OnClick(click)
 }
 
 func pageTabs[T comparable](active *ui.Signal[T], options ...choice[T]) ui.Element {
 	return ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 		for _, tab := range options {
-			ui.Text(tab.label).Style(stRangeTab, s.When(func() bool { return active.Get() == tab.value }, stRangeTabActive)).Label(tab.label).OnClick(func() { active.Set(tab.value) })
+			ui.Text(tab.label).Style(stRangeTab, s.When(func() bool { return active.Get() == tab.value }, stRangeTabActive)).Role(ui.RoleButton).Focusable().Label(tab.label).OnClick(func() { active.Set(tab.value) })
 		}
 	})
 }
@@ -571,10 +575,6 @@ func friendlyQuotaTitle(q domain.Quota) string {
 	name, window := quotaLabels(q)
 	if q.Source == "ai:agy" {
 		name = friendlyAgent("", q.Source) + " · " + name
-	} else if q.Source == "ai:codex" {
-		if pool, _, ok := strings.Cut(q.Scope, ":"); ok && pool != "codex" && pool != "default" {
-			name += " · " + strings.TrimPrefix(pool, "codex_")
-		}
 	}
 	return name + " · " + window
 }
@@ -593,6 +593,11 @@ func quotaLabels(q domain.Quota) (string, string) {
 		name = q.Provider
 	}
 	scope := q.Scope
+	if q.Source == "ai:codex" {
+		if pool, _, ok := strings.Cut(scope, ":"); ok && pool != "codex" && pool != "default" {
+			name += " · " + strings.TrimPrefix(pool, "codex_")
+		}
+	}
 	if q.Source == "ai:agy" {
 		switch scope {
 		case "gemini-weekly", "gemini-5h":
@@ -604,7 +609,7 @@ func quotaLabels(q domain.Quota) (string, string) {
 	switch {
 	case scope == "Credits":
 		scope = locales.CreditsLabel()
-	case scope == "session" && q.Source == "ai:claude", scope == "gemini-5h", scope == "3p-5h":
+	case scope == "session" && q.Source == "ai:claude", scope == "gemini-5h", scope == "3p-5h", strings.HasSuffix(scope, ":300m"):
 		scope = locales.QuotaShort()
 	case weeklyQuota(scope):
 		scope = locales.QuotaWeek()

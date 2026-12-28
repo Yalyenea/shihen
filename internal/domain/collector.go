@@ -44,15 +44,23 @@ type Collector interface {
 	Run(ctx context.Context, resume []Cursor, emit func(Event) error) error
 }
 
+// A quota collector can listen for manual refreshes during its current run.
+// A new channel is supplied after each restart or change of agent selection.
+type QuotaCollector interface {
+	Collector
+	WithQuotaRequests(<-chan struct{}) Collector
+}
+
 // Event carries exactly one non-nil payload per emission.
 // Service attaches Collector.ID() as Source when routing events.
 type Event struct {
-	Status       *Status
-	Foreground   *Foreground
-	Keys         *KeyMinute
-	System       *SystemPoint
-	AppResources *AppResourceFrame
-	AI           *AIPage
+	QuotaRefreshed bool // Final status for an explicit refresh, after any quota samples.
+	Status         *Status
+	Foreground     *Foreground
+	Keys           *KeyMinute
+	System         *SystemPoint
+	AppResources   *AppResourceFrame
+	AI             *AIPage
 }
 
 // Cursor tracks incremental ingestion progress for an AI stream.
@@ -66,6 +74,8 @@ type Cursor struct {
 
 // Store is the single-writer SQLite persistence boundary.
 type Store interface {
+	ReadAgentSpace(context.Context, int64) ([]AgentReading, error)
+	LastStorageAlerts(context.Context, int64) ([]AgentAlert, error)
 	ReadTray(context.Context, Window, TrayQuery) (History, error)
 	AppTrendReader
 	LoadCursors(ctx context.Context, source string) ([]Cursor, error)

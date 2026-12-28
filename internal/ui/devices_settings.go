@@ -76,18 +76,20 @@ func deviceSettings(st *appState) {
 		sectionHeader(locales.RemoteDevices(), func() {
 			ui.Show(func() bool { return !editing.Get() }, func() {
 				ui.Show(func() bool { return hasActiveDevices(st.deviceList.Get()) }, func() {
-					ui.Text(locales.RemoteView()).Style(stInlineLink, s.TextColor(colAccent)).OnClick(func() { st.deviceID.Set(""); st.openLiveSystem(sysTabDevices) })
+					ui.Text(locales.RemoteView()).Style(stInlineLink, s.TextColor(colAccent)).Role(ui.RoleButton).Focusable().OnClick(func() { st.deviceID.Set(""); st.openLiveSystem(sysTabDevices) })
 				})
-				ui.Text(locales.RemoteAdd()).Style(stActionBtn).Disabled(busy).OnClick(func() { edit(remote.Device{}) })
+				ui.Text(locales.RemoteAdd()).Style(stActionBtn).Disabled(busy).Role(ui.RoleButton).Focusable().OnClick(func() { edit(remote.Device{}) })
 			})
 		})
 		ui.Show(editing, func() {
 			d := original
 			name, address, link := ui.NewSignal(d.Name), ui.NewSignal(d.Address), ui.NewSignal("")
 			direct := ui.NewSignal(d.Direct)
+			alert := ui.NewSignal(d.Alert)
 			save := func() {
 				next := d
 				next.Name, next.Direct = name.Peek(), direct.Peek()
+				next.Alert = alert.Peek()
 				key := ""
 				if next.Direct {
 					key = link.Peek()
@@ -103,8 +105,8 @@ func deviceSettings(st *appState) {
 				})
 			}
 			pageTabs(direct, choice[bool]{false, "SSH"}, choice[bool]{true, locales.RemoteDirect()})
+			ui.Watch(direct.Get, func(_, _ bool) { notice.Set("") })
 			ui.DynamicOn(direct.Get, func(paired bool) {
-				notice.Set("")
 				if paired {
 					hint := "shihen://…"
 					if d.Direct {
@@ -116,13 +118,15 @@ func deviceSettings(st *appState) {
 				}
 			})
 			field(locales.RemoteName(), locales.RemoteOptional(), name, false)
+			settingRow(locales.RemoteUsageAlerts(), func() { ui.Switch(alert, "").Label(locales.RemoteUsageAlerts()) })
+			ui.Show(alert, func() { ui.Text(locales.RemoteUsageRule()).Style(stMuted, s.Width(s.Fill), s.LineHeight(1.4)) })
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 				if d.ID != "" {
-					ui.Text(locales.AcctDelete()).Style(stDangerBtn).Disabled(busy).OnClick(func() { confirm.Set(true) })
+					ui.Text(locales.AcctDelete()).Style(stDangerBtn).Disabled(busy).Role(ui.RoleButton).Focusable().OnClick(func() { confirm.Set(true) })
 				}
 				ui.Spacer()
-				ui.Text(locales.Cancel()).Style(stInlineLink).Disabled(busy).OnClick(func() { st.revealDevice.Set(d.ID); editing.Set(false); notice.Set("") })
-				ui.Text(locales.RemoteSave()).Style(stActionBtn).Disabled(busy).OnClick(save)
+				ui.Text(locales.Cancel()).Style(stInlineLink).Disabled(busy).Role(ui.RoleButton).Focusable().OnClick(func() { st.revealDevice.Set(d.ID); editing.Set(false); notice.Set("") })
+				ui.Text(locales.RemoteSave()).Style(stActionBtn).Disabled(busy).Role(ui.RoleButton).Focusable().OnClick(save)
 			})
 		}, func() {
 			ui.Dynamic(func() {
@@ -149,11 +153,11 @@ func deviceSettings(st *appState) {
 							}).Style(stMuted, s.NoWrap(false), s.SingleLine(true)).Tooltip(d.Address)
 						})
 						ui.Show(func() bool { return current().Err != nil }, func() {
-							ui.Text(locales.RemoteRetry()).Style(stInlineLink).Label(locales.RemoteRetry() + " · " + d.Name).Disabled(busy).OnClick(func() { m.Retry(d.ID); st.refreshDevices() })
+							ui.Text(locales.RemoteRetry()).Style(stInlineLink).Label(locales.RemoteRetry() + " · " + d.Name).Disabled(busy).Role(ui.RoleButton).Focusable().OnClick(func() { m.Retry(d.ID); st.refreshDevices() })
 						}, func() {
 							ui.Text(func() string { return deviceStatus(current()) }).Style(stMuted, s.When(func() bool { return current().Latest() != nil }, s.TextColor(colTeal)))
 						})
-						ui.Text(locales.AcctEdit()).Style(stInlineLink, s.TextColor(colAccent)).Label(locales.AcctEdit() + " · " + d.Name).Disabled(busy).OnClick(func() { edit(d) })
+						ui.Text(locales.AcctEdit()).Style(stInlineLink, s.TextColor(colAccent)).Label(locales.AcctEdit() + " · " + d.Name).Disabled(busy).Role(ui.RoleButton).Focusable().OnClick(func() { edit(d) })
 						ui.Switch(enabled, "").Label(locales.RemotePause(d.Name)).Disabled(busy).OnChange(func() {
 							next := d
 							next.Paused = !enabled.Peek()
@@ -161,14 +165,15 @@ func deviceSettings(st *appState) {
 							run(func() error { return m.Save(next, "") })
 						})
 					})
-					ui.DynamicOn(func() error { return current().Err }, func(err error) {
-						if err != nil {
-							detail := deviceError(err)
-							if ms := current().LastMS; ms > 0 {
+					ui.Show(func() bool { return current().Err != nil }, func() {
+						ui.Text(func() string {
+							row := current()
+							detail := deviceError(row.Err)
+							if ms := row.LastMS; ms > 0 {
 								detail += " · " + time.UnixMilli(ms).Format("15:04:05")
 							}
-							ui.Text(detail).Style(stMuted, s.Width(s.Fill), s.TextColor(colRose))
-						}
+							return detail
+						}).Style(stMuted, s.Width(s.Fill), s.TextColor(colRose))
 					})
 				}
 			})
@@ -189,10 +194,7 @@ func deviceSettings(st *appState) {
 
 func deviceSharing(st *appState, busy *ui.Signal[bool], run func(func() error)) {
 	m := st.host.Devices
-	start, stop := ui.NewSignal(false), ui.NewSignal(false)
-	selected := ui.NewSignal("")
-	ui.AlertDialog(start, locales.RemoteConfirm(), locales.RemotePrivacy(), ui.AlertButton{Label: locales.Cancel()},
-		ui.AlertButton{Label: locales.RemoteStart(), OnClick: func() { ip := selected.Peek(); run(func() error { return m.Share(ip) }) }})
+	stop := ui.NewSignal(false)
 	ui.AlertDialog(stop, locales.RemoteRevoke(), "", ui.AlertButton{Label: locales.Cancel()},
 		ui.AlertButton{Label: locales.RemoteStop(), Destructive: true, OnClick: func() { run(func() error { return m.Share("") }) }})
 	label := func(addresses []remote.Address, ip string) string {
@@ -222,7 +224,7 @@ func deviceSharing(st *appState, busy *ui.Signal[bool], run func(func() error)) 
 								return locales.RemoteHideQR()
 							}
 							return locales.RemoteQR()
-						}).Style(stActionBtn).Disabled(busy).OnClick(func() { showQR.Set(!showQR.Peek()) })
+						}).Style(stActionBtn).Disabled(busy).Role(ui.RoleButton).Focusable().OnClick(func() { showQR.Set(!showQR.Peek()) })
 					})
 					ui.Show(func() bool { return st.devices.Get().Sharing && st.host.CopyLink != nil }, func() {
 						ui.Text(func() string {
@@ -230,16 +232,17 @@ func deviceSharing(st *appState, busy *ui.Signal[bool], run func(func() error)) 
 								return locales.RemoteCopied()
 							}
 							return locales.RemoteCopy()
-						}).Style(stActionBtn).Disabled(busy).OnClick(func() {
+						}).Style(stActionBtn).Disabled(busy).Role(ui.RoleButton).Focusable().OnClick(func() {
 							st.host.CopyLink(m.Link())
 							copied.Set(true)
 						})
 					})
 					ui.Show(func() bool { return !st.devices.Get().Sharing && st.devices.Get().Err != nil }, func() {
-						ui.Text(locales.RemoteRetry()).Style(stInlineLink, s.TextColor(colAccent)).Disabled(busy).OnClick(func() { run(m.RetryShare) })
+						ui.Text(locales.RemoteRetry()).Style(stInlineLink, s.TextColor(colAccent)).Disabled(busy).Role(ui.RoleButton).Focusable().OnClick(func() { run(m.RetryShare) })
 					})
-					ui.Text(locales.RemoteStop()).Style(stDangerBtn).Disabled(busy).OnClick(func() { stop.Set(true) })
+					ui.Text(locales.RemoteStop()).Style(stDangerBtn).Disabled(busy).Role(ui.RoleButton).Focusable().OnClick(func() { stop.Set(true) })
 				})
+				ui.Show(func() bool { return st.devices.Get().SharingUsage }, func() { ui.Text(locales.RemoteUsageActive()).Style(stMuted) })
 				ui.Show(func() bool { return showQR.Get() && st.devices.Get().Sharing }, func() {
 					// A QR code carries the same long-lived secret as the link.
 					ui.OnCleanup(ui.Current().After(time.Minute, func() { showQR.Set(false) }))
@@ -252,13 +255,26 @@ func deviceSharing(st *appState, busy *ui.Signal[bool], run func(func() error)) 
 				ui.Text(locales.RemoteNoIP()).Style(stMuted)
 				return
 			}
-			selected.Set(addresses[0].IP)
+			start := ui.NewSignal(false)
+			selected := ui.NewSignal(addresses[0].IP)
+			details := ui.NewSignal(false)
+			ui.AlertDialog(start, locales.RemoteConfirm(), func() string {
+				if details.Get() {
+					return locales.RemotePrivacy() + "\n" + locales.RemoteUsagePrivacy()
+				}
+				return locales.RemotePrivacy()
+			}, ui.AlertButton{Label: locales.Cancel()},
+				ui.AlertButton{Label: locales.RemoteStart(), OnClick: func() {
+					ip, include := selected.Peek(), details.Peek()
+					run(func() error { return m.ShareWithUsage(ip, include) })
+				}})
+			settingRow(locales.RemoteShareUsage(), func() { ui.Switch(details, "").Label(locales.RemoteShareUsage()).Disabled(busy) })
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
 				for _, addr := range addresses {
-					ui.Text(label(addresses, addr.IP)).Style(stRangeTab, s.When(func() bool { return selected.Get() == addr.IP }, stRangeTabActive)).OnClick(func() { selected.Set(addr.IP) })
+					ui.Text(label(addresses, addr.IP)).Style(stRangeTab, s.When(func() bool { return selected.Get() == addr.IP }, stRangeTabActive)).Role(ui.RoleButton).Focusable().OnClick(func() { selected.Set(addr.IP) })
 				}
 				ui.Spacer()
-				ui.Text(locales.RemoteStart()).Style(stActionBtn).Disabled(busy).OnClick(func() { start.Set(true) })
+				ui.Text(locales.RemoteStart()).Style(stActionBtn).Disabled(busy).Role(ui.RoleButton).Focusable().OnClick(func() { start.Set(true) })
 			})
 		})
 		ui.Show(func() bool { return st.devices.Get().Err != nil }, func() {

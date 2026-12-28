@@ -160,7 +160,15 @@ func samplingConfig(cfg domain.HistorySettings, live domain.ResourceMask) domain
 func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
 	h := health{}
 	var prev baseline
-	cfg := samplingConfig(*d.config.Load(), domain.ResourceMask(d.live.Load()))
+	var usageIdle <-chan time.Time
+	config := func() domain.HistorySettings {
+		live := domain.ResourceMask(d.live.Load())
+		if usageIdle != nil {
+			live |= domain.ActivityMonitor | domain.CPU | domain.Memory
+		}
+		return samplingConfig(*d.config.Load(), live)
+	}
+	cfg := config()
 	tick := time.NewTicker(cfg.Refresh.Duration())
 	defer tick.Stop()
 	var apps appSampler
@@ -186,12 +194,17 @@ func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(do
 			c.configure(appCtx, cfg, d.visible.Load())
 		}
 		last = off
+		var prime <-chan time.Time
 		if off&domain.SystemMetrics != domain.SystemMetrics {
 			prev.refresh = cfg.Refresh
 			p := prev.sample(off)
 			var frame *domain.AppResourceFrame
 			if apps != nil {
-				frame = apps.sample(time.UnixMilli(p.AtMS), &p)
+				frame = apps.sample(prev.at, &p)
+				// CPU needs two observations, even at the 5s and 10s cadences.
+				if frame != nil && frame.IntervalMS == 0 && off&domain.CPU == 0 && cfg.Refresh.Duration() > time.Second {
+					prime = time.After(time.Second)
+				}
 			}
 			state := domain.Active
 			if (off&domain.CPU == 0 && prev.cpu == nil) || (off&domain.Memory == 0 && p.MemTotal == nil) || (off&domain.Disk == 0 && p.DiskTotal == nil) {
@@ -221,15 +234,22 @@ func (d *desktop) runSystem(ctx context.Context, _ []domain.Cursor, emit func(do
 				if c, ok := apps.(configurableAppSampler); ok {
 					c.configure(appCtx, cfg, d.visible.Load())
 				}
+				continue
+			case <-d.usage:
+				// Cover the longest supported viewer interval (10s) plus transit.
+				usageIdle = time.After(12 * time.Second)
+			case <-usageIdle:
+				usageIdle = nil
 			case <-d.changed:
-				next := samplingConfig(*d.config.Load(), domain.ResourceMask(d.live.Load()))
-				if cfg == next {
-					continue
-				}
-				cfg = next
+			case <-prime:
 				tick.Reset(cfg.Refresh.Duration())
 				break wait
 			case <-tick.C:
+				break wait
+			}
+			if next := config(); cfg != next {
+				cfg = next
+				tick.Reset(cfg.Refresh.Duration())
 				break wait
 			}
 		}

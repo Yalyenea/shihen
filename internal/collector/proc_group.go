@@ -1,6 +1,27 @@
 package collector
 
-import "shihen/internal/domain"
+import (
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"shihen/internal/domain"
+)
+
+var claudeVersion = regexp.MustCompile(`/claude/versions/[0-9]+\.[0-9]+\.[0-9]+$`)
+
+func processExecutableName(path, comm string) string {
+	name := filepath.Base(path)
+	// Native Claude installations resolve the executable symlink to a version.
+	if strings.Contains(name, ".") && claudeVersion.MatchString(filepath.ToSlash(path)) {
+		return "claude"
+	}
+	// An interpreter is not evidence of an agent without a specific process name.
+	if comm != "" && name != comm && domain.AgentExecutable(comm) != "" && domain.AgentExecutable(name) == "" {
+		return comm
+	}
+	return name
+}
 
 type processGroups struct {
 	index   map[string]int
@@ -14,7 +35,7 @@ func newProcessGroups(index map[string]int, size int) processGroups {
 	return g
 }
 
-func (g *processGroups) add(id, name string, pid, ppid int32, proc domain.AppResource) {
+func (g *processGroups) add(id, name string, pid, ppid int32, proc domain.AppResource) *domain.ProcessResource {
 	i, exists := g.index[id]
 	if !exists {
 		i = len(g.apps)
@@ -52,4 +73,5 @@ func (g *processGroups) add(id, name string, pid, ppid int32, proc domain.AppRes
 		Next: app.Processes,
 	})
 	app.Processes = &g.members[len(g.members)-1]
+	return app.Processes
 }

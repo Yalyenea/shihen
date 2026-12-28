@@ -73,17 +73,36 @@ func (a aiAggregate) volume() string {
 	return fmtCount(a.input + a.output + a.daily)
 }
 
+const (
+	aiUsage     = "usage"
+	aiAccounts  = "accounts"
+	aiResources = "resources"
+)
+
 func viewAI(st *appState) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 		compact := narrowWindow()
 		tabs := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.Wrap(true)).Children(func() {
 			navigationTabs(compact).Children(func() {
-				navigationTab(locales.AiUsageTab(), compact, func() bool { return !st.showAccounts.Get() }, func() { st.showAccounts.Set(false) })
-				navigationTab(locales.AiAccountsTab(), compact, st.showAccounts.Get, func() { st.showAccounts.Set(true) })
+				for _, tab := range []choice[string]{{aiUsage, locales.AiUsageTab()}, {aiAccounts, locales.AiAccountsTab()}, {aiResources, locales.AgentResources()}} {
+					navigationTab(tab.label, compact, func() bool { return st.aiTab.Get() == tab.value }, func() { st.aiTab.Set(tab.value) })
+				}
 			})
-			ui.Show(func() bool { return !st.showAccounts.Get() }, func() { rangePicker(st.rangeState) })
+			ui.Show(func() bool {
+				return st.aiTab.Get() == aiUsage || st.aiTab.Get() == aiResources && st.agentMode.Get() == agentRecords
+			}, func() { rangePicker(st.rangeState) })
 		})
-		ui.Show(st.showAccounts, func() { st.pageToolbar(tabs); viewAccounts(st) }, func() { viewAgentUsage(st) })
+		ui.DynamicOn(st.aiTab.Get, func(tab string) {
+			switch tab {
+			case aiAccounts:
+				st.pageToolbar(tabs)
+				viewAccounts(st)
+			case aiResources:
+				viewAgentResources(st)
+			default:
+				viewAgentUsage(st)
+			}
+		})
 	})
 }
 
@@ -125,15 +144,18 @@ func viewAgentUsage(st *appState) {
 						ids[strings.TrimPrefix(q.Source, "ai:")] = true
 					}
 				}
-				ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Wrap(true)).Children(func() {
-					for _, id := range append([]string{"all"}, slices.Sorted(maps.Keys(ids))...) {
-						name := friendlyAgent(id, "")
-						label := locales.SourceLabel(name)
-						if id == "all" {
-							name, label = locales.All(), locales.AllSources()
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
+					ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4), s.Wrap(true)).Children(func() {
+						for _, id := range append([]string{"all"}, slices.Sorted(maps.Keys(ids))...) {
+							name := friendlyAgent(id, "")
+							label := locales.SourceLabel(name)
+							if id == "all" {
+								name, label = locales.All(), locales.AllSources()
+							}
+							ui.Text(name).Style(stRangeTab, s.When(func() bool { return active == id }, stRangeTabActive)).Role(ui.RoleButton).Focusable().Label(label).OnClick(func() { st.aiAgent.Set(id) })
 						}
-						ui.Text(name).Style(stRangeTab, s.When(func() bool { return active == id }, stRangeTabActive)).Label(label).OnClick(func() { st.aiAgent.Set(id) })
-					}
+					})
+					quotaRefreshButton(st.snap, st.aiAgent.Get, st.host.RefreshQuotas, false)
 				})
 			})
 		})
@@ -154,7 +176,7 @@ func viewAgentUsage(st *appState) {
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(6)).Children(func() {
 				ui.Text(locales.AcctLinkedAccounts()).Style(stMicroLabel)
 				for _, v := range linked {
-					ui.Text(v.Name).Style(stInlineLink, s.TextColor(colAccent)).OnClick(func() { st.revealAccountID = v.ID; st.showAccounts.Set(true) })
+					ui.Text(v.Name).Style(stInlineLink, s.TextColor(colAccent)).OnClick(func() { st.revealAccountID = v.ID; st.aiTab.Set(aiAccounts) })
 				}
 			})
 		})
@@ -256,6 +278,8 @@ func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate, barsM
 	} else if mode == "requests" && !a.counted || mode == "split" && a.input+a.output == 0 {
 		mode = "total"
 	}
+	useBars := mode != "split" && barsMode.Get()
+	includeCache := mode == "split" && a.cached > 0 && showCache.Get()
 	st.section().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 		sectionHeader(locales.UsageTrend(), func() {
 			cadence := trendCadence(h)
@@ -299,7 +323,7 @@ func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate, barsM
 		lines := []trendLine{{name, colAccent, bars}}
 		if mode == "split" {
 			lines = []trendLine{{locales.AiNetInput(), colAccent, bars}, {locales.Output(), colTeal, make([]barDatum, len(slots))}}
-			if a.cached > 0 && showCache.Get() {
+			if includeCache {
 				lines = append(lines, trendLine{locales.CacheRead(), colAmber, make([]barDatum, len(slots))})
 			}
 		}
@@ -329,12 +353,12 @@ func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate, barsM
 				}
 				d.Value, d.Tip = float64(n), fmt.Sprintf("%d Token", n)
 			}
-			if barsMode.Get() {
+			if useBars {
 				d.Tip = time.UnixMilli(b.StartMS).Format("01/02 15:04") + " · " + d.Tip
 			}
 			bars[i] = d
 		}
-		if mode != "split" && barsMode.Get() {
+		if useBars {
 			bucketBarChart(locales.AiTrend(), 116, bars, colAccent)
 			return
 		}
@@ -458,6 +482,17 @@ func quotaGroups(qs []domain.Quota) (pools map[string][]domain.Quota, general, a
 		}
 		pools[name] = append(pools[name], q)
 	}
+	for _, windows := range pools {
+		slices.SortStableFunc(windows, func(a, b domain.Quota) int {
+			if weeklyQuota(a.Scope) == weeklyQuota(b.Scope) {
+				return 0
+			}
+			if weeklyQuota(a.Scope) {
+				return 1
+			}
+			return -1
+		})
+	}
 	return
 }
 
@@ -474,7 +509,7 @@ func (st *appState) quotaRings(qs []domain.Quota) {
 				for _, name := range names {
 					windows := pools[name]
 					ui.Column().Style(s.Width(float32(max(122, len(windows)*84))), s.Grow(1), s.MaxWidth(float32(max(156, len(windows)*96))), s.Align(s.Center), s.Gap(6)).Children(func() {
-						ui.Text(name).Style(stBody, s.FontWeight(s.Medium))
+						ui.Text(name).Style(stBody, s.FontWeight(s.Medium), s.MaxWidth(s.Fill), s.SingleLine(true)).TruncateMiddle().Tooltip(name)
 						ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(len(windows), s.Fr(1)))).Children(func() {
 							for _, q := range windows {
 								renderQuotaRing(q)
@@ -548,12 +583,15 @@ func (ctrl *screenshots) compactQuotas(qs []domain.Quota, nowMS int64) {
 		for _, name := range append(general, agy...) {
 			group := pools[name]
 			ui.Column().Style(s.Width(float32(max(56, 46*len(group)))), s.Grow(1), s.Align(s.Center), s.Gap(6)).Children(func() {
-				ui.Text(name).Style(stNum, s.FontSize(11), s.SingleLine(true)).Tooltip(name)
+				ui.Text(name).Style(stNum, s.FontSize(11), s.MaxWidth(s.Fill), s.SingleLine(true)).TruncateMiddle().Tooltip(name)
 				ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(len(group), s.Fr(1)))).Children(func() {
 					for _, q := range group {
 						_, period := quotaLabels(q)
 
 						tip := friendlyQuotaTitle(q)
+						if q.AtMS > 0 {
+							tip += "\n" + fmt.Sprintf(locales.QuotaSample(), time.UnixMilli(q.AtMS).Format("01/02 15:04:05"))
+						}
 						if q.ResetMS != nil {
 							tip += " · " + fmtResetUntil(*q.ResetMS, nowMS)
 						}

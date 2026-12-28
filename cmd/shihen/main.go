@@ -157,6 +157,15 @@ func main() {
 		}
 	}
 
+	refreshQuotas := func(agent string) {
+		mu.Lock()
+		engine := eng
+		mu.Unlock()
+		if engine != nil {
+			go engine.RefreshQuotas(bootCtx, agent)
+		}
+	}
+
 	toggleFlyout := func() {
 		mu.Lock()
 		fl := flyout
@@ -176,7 +185,7 @@ func main() {
 		panelSnap := ui.NewSignalFunc[*domain.Snapshot](snap, nil)
 		const panelWidth = 348
 		onResize := prepareTrayFlyout(panelWidth)
-		content := shihenui.DeviceFlyout(panelSnap, off, cfg, showMain, navigateMain, mygo.App.Quit, screenshot(&flyout), devices, refresh, updateTrayCfg)
+		content := shihenui.DeviceFlyout(panelSnap, off, cfg, showMain, navigateMain, mygo.App.Quit, screenshot(&flyout), shihenui.FlyoutActions{Devices: devices, Refresh: refresh, UpdateTray: updateTrayCfg, RefreshQuotas: refreshQuotas})
 		panel := mygo.NewFlyout(mygo.FlyoutOptions{
 			Tray:       tr,
 			Placement:  mygo.PlacementBottom,
@@ -452,13 +461,19 @@ func main() {
 		// The fanout runs off the main thread. Render from the latest state
 		// when dispatched, so a queued stacked icon cannot overwrite a new style.
 		trayPending := false
+		closeAgentNotice := make(map[string]func())
 		onSnapshot := func(snap *domain.Snapshot) {
 			mu.Lock()
+			previous, ai := lastSnap, prefs.AISettings
 			lastSnap = snap
 			schedule := !trayPending
 			trayPending = true
 			saveP := false
 			if prefsLoaded && prefsPath != "" {
+				if !slices.Equal(prefs.SeenAgentStorage, snap.Agents.SeenStorage) {
+					prefs.SeenAgentStorage = slices.Clone(snap.Agents.SeenStorage)
+					saveP = true
+				}
 				if snap.IdleMinutes > 0 && snap.IdleMinutes != prefs.effectiveIdleMinutes() {
 					prefs.IdleMinutes = snap.IdleMinutes
 					saveP = true
@@ -474,6 +489,35 @@ func main() {
 			}
 			fl, panelSnap := flyout, flyoutSnap
 			mu.Unlock()
+			if previous != nil {
+				for _, old := range previous.Agents.Alerts {
+					if old.Seen || slices.ContainsFunc(snap.Agents.Alerts, func(a domain.AgentAlert) bool { return !a.Seen && old.SameEvent(a) }) {
+						continue
+					}
+					id := "agent:" + old.Agent + ":" + old.Kind
+					if closeNotice := closeAgentNotice[id]; closeNotice != nil {
+						closeNotice()
+						delete(closeAgentNotice, id)
+					} else if old.Resumed {
+						mygo.NewNotification(mygo.NotificationOptions{ID: id}).Close()
+					}
+				}
+			}
+			for _, alert := range snap.Agents.Alerts {
+				if alert.Seen || alert.Resumed || ai.Disabled || !ai.Selected(alert.Agent) || !ai.Limits(alert.Agent).Notify || previous != nil && slices.ContainsFunc(previous.Agents.Alerts, alert.SameEvent) {
+					continue
+				}
+				title, body := shihenui.AgentNotification(alert)
+				id := "agent:" + alert.Agent + ":" + alert.Kind
+				noteCtx, cancel := context.WithCancel(bootCtx)
+				n := mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body, ID: id})
+				closeAgentNotice[id] = func() { cancel(); n.Close() }
+				go func() {
+					if err := n.ShowContext(noteCtx); err != nil && noteCtx.Err() == nil {
+						log.Printf("agent notification: %v", err)
+					}
+				}()
+			}
 			if schedule {
 				mygo.App.WhenReady(func() {
 					mu.Lock()
@@ -532,10 +576,30 @@ func main() {
 			applyTray(snap, cfg)
 		}
 		desktop := collector.New(prefs.HistorySettings)
+		onRemoteLoad := func(ctx context.Context, notice remote.LoadNotice) {
+			title, body := shihenui.RemoteNotification(notice)
+			kind := "cpu"
+			if notice.Metric == domain.Memory {
+				kind = "memory"
+			}
+			n := mygo.NewNotification(mygo.NotificationOptions{ID: "device:" + notice.Device.ID + ":" + kind, Title: title, Body: body})
+			if err := n.ShowContext(ctx); err != nil {
+				if ctx.Err() == nil {
+					log.Printf("device notification: %v", err)
+				}
+				return
+			}
+			context.AfterFunc(ctx, func() {
+				if bootCtx.Err() == nil {
+					n.Close()
+				}
+			})
+		}
 		syncVisible = func() {
 			mu.Lock()
 			mainOpen, panelOpen := win != nil, flyout != nil
 			engine, cfg, off := eng, trayCfg, prefs.disabled()
+			needProcesses := off&domain.AIMonitor == 0 && len(prefs.AISettings.EnabledAgents) > 0
 			if (mainOpen || panelOpen) && reclaimTimer != nil {
 				reclaimTimer.Stop()
 				reclaimTimer = nil
@@ -551,10 +615,37 @@ func main() {
 			} else if devices != nil && devices.Link() != "" {
 				live |= domain.SystemMetrics
 			}
+			if needProcesses {
+				live |= domain.CPU | domain.Memory | domain.ActivityMonitor
+			}
 			desktop.SetDemand(live, mainOpen || panelOpen && !cfg.HideRanking)
 			if engine != nil {
 				engine.SetView(mainOpen, panelOpen, cfg.TrayQuery(panelOpen, off))
 			}
+		}
+		if devices != nil {
+			devices.SetLoadHandler(prefs.HistorySettings.Refresh, onRemoteLoad)
+			devices.SetUsageReader(func(ctx context.Context) (remote.Usage, error) {
+				desktop.RequestUsage()
+				tick := time.NewTicker(125 * time.Millisecond)
+				defer tick.Stop()
+				for {
+					mu.Lock()
+					snap, off, refresh := lastSnap, prefs.disabled(), prefs.HistorySettings.Refresh
+					mu.Unlock()
+					if off&domain.ActivityMonitor != 0 || off&(domain.CPU|domain.Memory) == domain.CPU|domain.Memory {
+						return remote.Usage{}, remote.ErrUsageUnavailable
+					}
+					if snap != nil && len(snap.LiveApps) > 0 && time.Since(time.UnixMilli(snap.LiveAppsMS)).Abs() <= refresh.Duration()+time.Second/2 && (off&domain.CPU != 0 || snap.LiveIntervalMS > 0) {
+						return remote.UsageFromSnapshot(snap, off), nil
+					}
+					select {
+					case <-ctx.Done():
+						return remote.Usage{}, ctx.Err()
+					case <-tick.C:
+					}
+				}
+			})
 		}
 		scheduleReclaim = func() {
 			mu.Lock()
@@ -640,11 +731,30 @@ func main() {
 				updatePrefs(func(p *appPrefs) {
 					p.HistorySettings = settings
 					desktop.SetMonitoring(settings)
+					if devices != nil {
+						devices.SetLoadHandler(settings.Refresh, onRemoteLoad)
+					}
 					if eng != nil {
 						eng.SetHistory(settings)
 					}
 				})
 				refreshMonitors()
+			},
+			MarkAgentAlertsSeen: func(alerts []domain.AgentAlert) {
+				mu.Lock()
+				engine := eng
+				mu.Unlock()
+				if engine != nil {
+					go engine.MarkAgentAlertsSeen(bootCtx, alerts)
+				}
+			},
+			RefreshQuotas: refreshQuotas,
+			RefreshAgentSpace: func() {
+				mu.Lock()
+				defer mu.Unlock()
+				if eng != nil {
+					eng.RefreshAgentSpace()
+				}
 			},
 			AIAgents:   agents,
 			AISettings: prefs.AISettings,
@@ -871,6 +981,8 @@ func main() {
 			// Apply persisted idle & retention settings before Start so initial prune honors user config.
 			engine.SetHistory(p.HistorySettings)
 			engine.SetKeyboard(p.KeyboardEnabled)
+			engine.MeasureAgents = collector.MeasureAgents
+			engine.InitialSeenStorage = p.SeenAgentStorage
 			engine.SetAI(p.AISettings)
 			engine.SetIdleMinutes(p.effectiveIdleMinutes())
 			engine.SetRetentionDays(p.effectiveRetentionDays())
@@ -900,6 +1012,30 @@ func main() {
 				}
 			})
 		}()
+	})
+
+	// A notification may launch the app before the tray and window exist.
+	mygo.App.OnNotificationClick(func(id string) {
+		mygo.App.WhenReady(func() {
+			if strings.HasPrefix(id, "device:") || strings.HasPrefix(id, "agent:") {
+				mygo.NewNotification(mygo.NotificationOptions{ID: id}).Close()
+			}
+			if raw, ok := strings.CutPrefix(id, "device:"); ok && devices != nil {
+				device, kind, _ := strings.Cut(raw, ":")
+				if !slices.ContainsFunc(devices.Devices(), func(d remote.Device) bool { return d.ID == device && !d.Paused }) {
+					return
+				}
+				metric := domain.CPU
+				if kind == "memory" {
+					metric = domain.Memory
+				}
+				navigateMain(shihenui.Destination{Page: shihenui.PageSystem, DeviceID: device, DeviceUsage: true, Metric: metric})
+				return
+			}
+			if strings.HasPrefix(id, "agent:") {
+				navigateMain(shihenui.Destination{Page: shihenui.PageAI, AgentAlerts: true})
+			}
+		})
 	})
 
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
@@ -1027,18 +1163,19 @@ func guidePermission(ctx context.Context, kind string) {
 }
 
 type appPrefs struct {
-	BackupDir       string                   `json:"backup_dir,omitempty"`
-	Screenshot      shihenui.ScreenshotPrefs `json:"screenshot,omitzero"`
-	QuickViewKey    string                   `json:"quick_view_key,omitempty"`
-	HistorySettings domain.HistorySettings   `json:"history,omitzero"`
-	AISettings      domain.AISettings        `json:"ai,omitzero"`
-	Theme           string                   `json:"theme,omitempty"`
-	SidebarOpen     bool                     `json:"sidebar_open"`
-	SeparateRanges  bool                     `json:"separate_ranges,omitempty"`
-	StartHidden     bool                     `json:"start_hidden"`
-	KeyboardEnabled bool                     `json:"keyboard_enabled"`
-	IdleMinutes     int                      `json:"idle_minutes,omitempty"`
-	RetentionDays   *int                     `json:"retention_days,omitempty"`
+	BackupDir        string                   `json:"backup_dir,omitempty"`
+	Screenshot       shihenui.ScreenshotPrefs `json:"screenshot,omitzero"`
+	QuickViewKey     string                   `json:"quick_view_key,omitempty"`
+	HistorySettings  domain.HistorySettings   `json:"history,omitzero"`
+	AISettings       domain.AISettings        `json:"ai,omitzero"`
+	SeenAgentStorage []string                 `json:"seen_agent_storage,omitempty"`
+	Theme            string                   `json:"theme,omitempty"`
+	SidebarOpen      bool                     `json:"sidebar_open"`
+	SeparateRanges   bool                     `json:"separate_ranges,omitempty"`
+	StartHidden      bool                     `json:"start_hidden"`
+	KeyboardEnabled  bool                     `json:"keyboard_enabled"`
+	IdleMinutes      int                      `json:"idle_minutes,omitempty"`
+	RetentionDays    *int                     `json:"retention_days,omitempty"`
 }
 
 func (p appPrefs) disabled() domain.ResourceMask {

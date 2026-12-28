@@ -1,10 +1,38 @@
 package collector
 
 import (
+	"context"
+	"runtime"
 	"testing"
+	"time"
 
 	"shihen/internal/domain"
 )
+
+func TestUsageWarmsProcessSampler(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+		t.Skip("desktop sampler")
+	}
+	d := New(domain.HistorySettings{AppsOff: true, SystemOff: true, Refresh: 10})
+	d.SetDemand(domain.CPU|domain.Memory, false)
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	asked, ready := false, false
+	err := d.runSystem(ctx, nil, func(e domain.Event) error {
+		if e.System != nil && !asked {
+			asked = true
+			d.RequestUsage()
+		}
+		if f := e.AppResources; f != nil && len(f.Apps) > 0 && f.IntervalMS > 0 {
+			ready = true
+			cancel()
+		}
+		return nil
+	})
+	if err != nil || !ready {
+		t.Fatal("cold CPU sample missed the detail deadline", err)
+	}
+}
 
 func TestSamplingDemand(t *testing.T) {
 	cfg := domain.HistorySettings{SystemOff: true, AppsOff: true}

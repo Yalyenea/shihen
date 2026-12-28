@@ -14,16 +14,15 @@ import (
 	"shihen/internal/domain"
 )
 
-var quotaCLI = map[string]string{"agy": "agy", "claude": "claude", "qoder": "qodercli", "qoder-cn": "qoderclicn"}
+var quotaCLI = map[string]string{"codex": "codex", "agy": "agy", "claude": "claude", "qoder": "qodercli", "qoder-cn": "qoderclicn"}
 
 type quotaReply struct {
 	quotas      []domain.Quota
 	unavailable bool
 }
 
-// A quota request must not block incremental file scans. Both kinds of event
-// are delivered on the collector's goroutine, with the same cancellation and
-// per-agent settings.
+// Keep file scans and command results ordered on the collector goroutine.
+// An explicit request joins a running poll instead of starting a second CLI.
 func (s *scanner) pollUsage(ctx context.Context, home string, interval time.Duration, emit func(domain.Event) error, scan func() error) error {
 	cli := quotaCLI[s.agent]
 	if cli == "" {
@@ -41,10 +40,66 @@ func (s *scanner) pollUsage(ctx context.Context, home string, interval time.Dura
 	const refresh = 10 * time.Minute
 	cursor.UpdatedMS = s.cursors[cursor.StreamHash].UpdatedMS
 	next := time.UnixMilli(cursor.UpdatedMS).Add(refresh)
-	h := health{}
-	return poll(ctx, interval, func() error {
+	running, manual := false, false
+	start := func(requested bool) {
+		manual = manual || requested
+		if running {
+			return
+		}
+		next = time.Now().Add(refresh)
+		path := findCLI(home, cli)
+		if path == "" {
+			if manual {
+				replies <- quotaReply{unavailable: true}
+				running = true
+			}
+			return
+		}
+		running = true
+		go func() {
+			child, stop := context.WithTimeout(ctx, 50*time.Second)
+			defer stop()
+			q := s.readQuota(child, path, home)
+			select {
+			case replies <- q:
+			case <-ctx.Done():
+			}
+		}()
+	}
+	sample := func() error {
+		// Codex normally gets limits from session logs. Only an explicit
+		// request may start its app server and query the signed-in account.
+		if s.agent != "codex" && !time.Now().Before(next) {
+			start(false)
+		}
+		return scan()
+	}
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	if err := sample(); err != nil {
+		return err
+	}
+	for ctx.Err() == nil {
 		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+			if err := sample(); err != nil {
+				return err
+			}
+		case <-s.quotaRequests:
+			start(true)
 		case reply := <-replies:
+			running = false
+			// Both channels can become ready while scanning a large file.
+			select {
+			case <-s.quotaRequests:
+				manual = true
+			default:
+			}
+			if ctx.Err() != nil {
+				return nil
+			}
 			st := status(s.source, "quota", domain.Active)
 			switch {
 			case len(reply.quotas) > 0:
@@ -52,35 +107,18 @@ func (s *scanner) pollUsage(ctx context.Context, home string, interval time.Dura
 				if err := emit(domain.Event{AI: &domain.AIPage{Quotas: reply.quotas, Cursors: []domain.Cursor{cursor}}}); err != nil {
 					return err
 				}
-			case reply.unavailable || cursor.UpdatedMS == 0:
-				// A CLI can be installed with no signed-in subscription.
+			case !manual && (reply.unavailable || cursor.UpdatedMS == 0):
 				st.State = domain.Unsupported
 			default:
 				st.State, st.Detail = domain.Error, "quota_refresh"
 			}
-			if err := h.report(emit, st); err != nil {
+			if err := emit(domain.Event{Status: &st, QuotaRefreshed: manual}); err != nil {
 				return err
 			}
-		default:
+			manual = false
 		}
-		if time.Now().After(next) {
-			next = time.Now().Add(refresh)
-			path := findCLI(home, cli)
-			if path == "" {
-				return scan()
-			}
-			go func() {
-				child, stop := context.WithTimeout(ctx, 50*time.Second)
-				defer stop()
-				qs := s.readQuota(child, path, home)
-				select {
-				case replies <- qs:
-				case <-ctx.Done():
-				}
-			}()
-		}
-		return scan()
-	})
+	}
+	return nil
 }
 
 // GUI launches on macOS usually have a system-only PATH.
@@ -130,8 +168,10 @@ func (s *scanner) readQuota(ctx context.Context, path, home string) quotaReply {
 			login.Active = ""
 		}
 		return quotaReply{quotas: c.agyQuotas(data, login.Active, time.Now())}
+	case "codex":
+		return quotaReply{quotas: quotaProtocol(ctx, path, home, "app-server", codexQuotaFrames)}
 	case "qoder", "qoder-cn":
-		return quotaReply{quotas: c.qoderQuota(ctx, path, home, s.agent)}
+		return quotaReply{quotas: quotaProtocol(ctx, path, home, "--sdk", func(in io.Writer, out io.Reader) []domain.Quota { return c.qoderFrames(in, out, s.agent) })}
 	case "claude":
 		var auth struct {
 			LoggedIn          bool
@@ -201,23 +241,23 @@ func (c *checkpoint) agyQuotas(data []byte, user string, at time.Time) []domain.
 
 // Use the CLI's own signed-in identity. Only daemon control frames are sent:
 // Qoder can treat a slash command in print mode as a model prompt.
-func (c *checkpoint) qoderQuota(ctx context.Context, path, home, agent string) []domain.Quota {
+func quotaProtocol(ctx context.Context, path, home, arg string, read func(io.Writer, io.Reader) []domain.Quota) []domain.Quota {
 	child, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := newQuotaCommand(child, path, home, "--sdk")
-	reader, in, err := os.Pipe()
+	cmd := newQuotaCommand(child, path, home, arg)
+	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil
 	}
 	defer in.Close()
-	cmd.Stdin = reader
 	out, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
-		_ = reader.Close()
 		return nil
 	}
-	_ = reader.Close()
-	result := c.qoderFrames(in, io.LimitReader(out, 2<<20), agent)
+	// A launcher may exit while its child still holds stdout.
+	stop := context.AfterFunc(child, func() { _ = out.Close() })
+	result := read(in, io.LimitReader(out, 2<<20))
+	stop()
 	cancel()
 	_ = cmd.Wait()
 	return result

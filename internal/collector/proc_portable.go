@@ -56,8 +56,9 @@ func (s *portableAppSampler) group(now time.Time, gpu map[int32]float64) *domain
 	if len(s.next) == 0 {
 		return nil
 	}
-	intervalMS := now.UnixMilli() - s.prevAt.UnixMilli()
-	if s.prevAt.IsZero() || intervalMS <= 0 || intervalMS > s.refresh.MaxGap().Milliseconds() {
+	intervalMS := now.Sub(s.prevAt).Milliseconds()
+	wallMS := now.UnixMilli() - s.prevAt.UnixMilli()
+	if s.prevAt.IsZero() || intervalMS <= 0 || intervalMS > s.refresh.MaxGap().Milliseconds() || wallMS <= 0 || wallMS > s.refresh.MaxGap().Milliseconds() {
 		intervalMS = 0
 	}
 	if s.index == nil {
@@ -102,7 +103,7 @@ func (s *portableAppSampler) group(now time.Time, gpu map[int32]float64) *domain
 				proc.DiskWriteBPS = float64(proc.DiskWriteBytes) * 1000 / float64(intervalMS)
 			}
 		}
-		groups.add(cur.id, cur.name, pid, cur.parent, proc)
+		groups.add(cur.id, cur.name, pid, cur.parent, proc).Started = cur.start
 	}
 	for i := range groups.apps {
 		app := &groups.apps[i]

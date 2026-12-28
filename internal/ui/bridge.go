@@ -107,6 +107,9 @@ type HostActions struct {
 	AIAgents             []string
 	AISettings           domain.AISettings
 	SetAI                func(domain.AISettings)
+	RefreshAgentSpace    func()
+	RefreshQuotas        func(string)
+	MarkAgentAlertsSeen  func([]domain.AgentAlert)
 	ChosenLocale         func() string
 	SetLocale            func(string)
 	Theme                string
@@ -160,28 +163,29 @@ type appState struct {
 // MyGo rebuilds the native view on a locale change. Keep window preferences,
 // navigation and the latest snapshot outside that view's subscription lifetime.
 type windowState struct {
-	navigation     *ui.Signal[pageHistory]
-	showDeviceInfo *ui.Signal[bool]
-	deviceID       *ui.Signal[string]
-	storageBusy    atomic.Bool
-	drive          driveReading
-	recording      *ui.Signal[domain.HistorySettings]
-	aiSettings     domain.AISettings
-	aiEnabled      *ui.Signal[bool]
-	snap           *ui.Signal[*domain.Snapshot]
-	page           *ui.Signal[string]
-	settingsTab    *ui.Signal[string]
-	sysTab         *ui.Signal[string]
-	sysMode        *ui.Signal[string]
-	appFilter      appFilter
-	computeSort    *ui.Signal[string]
-	computeDesc    *ui.Signal[bool]
-	aiAgent        *ui.Signal[string]
-	showAccounts   *ui.Signal[bool]
-	aiChartMode    *ui.Signal[string]
-	trayCfg        *ui.Signal[TrayConfig]
-	onTrayChange   func(TrayConfig)
-	sidebarOpen    *ui.Signal[bool]
+	navigation                  *ui.Signal[pageHistory]
+	devicePane                  *ui.Signal[string]
+	deviceMetric                *ui.Signal[domain.ResourceMask]
+	deviceID                    *ui.Signal[string]
+	storageBusy                 atomic.Bool
+	drive                       driveReading
+	recording                   *ui.Signal[domain.HistorySettings]
+	aiSettings                  domain.AISettings
+	aiEnabled                   *ui.Signal[bool]
+	snap                        *ui.Signal[*domain.Snapshot]
+	page                        *ui.Signal[string]
+	settingsTab                 *ui.Signal[string]
+	sysTab                      *ui.Signal[string]
+	sysMode                     *ui.Signal[string]
+	appFilter                   appFilter
+	computeSort                 *ui.Signal[string]
+	computeDesc                 *ui.Signal[bool]
+	aiAgent                     *ui.Signal[string]
+	aiTab, agentMode, agentOpen *ui.Signal[string]
+	aiChartMode                 *ui.Signal[string]
+	trayCfg                     *ui.Signal[TrayConfig]
+	onTrayChange                func(TrayConfig)
+	sidebarOpen                 *ui.Signal[bool]
 	*rangeState
 	pageRanges     map[string]rangeSelection
 	exportRange    *rangeState
@@ -235,7 +239,8 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 	}
 	state := &windowState{
 		navigation:     ui.NewSignalFunc(pageHistory{index: -1}, nil),
-		showDeviceInfo: ui.NewSignal(false),
+		devicePane:     ui.NewSignal(deviceLivePane),
+		deviceMetric:   ui.NewSignal(domain.CPU),
 		deviceID:       ui.NewSignal(""),
 		recording:      ui.NewSignal(host.HistorySettings),
 		aiSettings:     host.AISettings,
@@ -249,7 +254,9 @@ func newWindowState(sharedSnap *ui.Signal[*domain.Snapshot], initialTray TrayCon
 		computeSort:    ui.NewSignal("cpu"),
 		computeDesc:    ui.NewSignal(true),
 		aiAgent:        ui.NewSignal("all"),
-		showAccounts:   ui.NewSignal(false),
+		aiTab:          ui.NewSignal(aiUsage),
+		agentMode:      ui.NewSignal(agentLive),
+		agentOpen:      ui.NewSignal(""),
 		aiChartMode:    ui.NewSignal("total"),
 		trayCfg:        ui.NewSignalFunc(initialTray.normalized(), nil),
 		onTrayChange:   onTrayChange,
@@ -378,6 +385,9 @@ func (st *appState) setSidebarOpen(on bool) {
 
 // Destination carries the clicked metric even when CPU and GPU share a tab.
 type Destination struct {
+	DeviceUsage bool
+	AgentAlerts bool
+	Agent       string
 	Page        string
 	DeviceID    string
 	SettingsTab string
@@ -395,13 +405,36 @@ func (st *appState) openDestination(target Destination) {
 	if target.Page == PageSystem && target.DeviceID != "" {
 		st.deviceID.Set(target.DeviceID)
 		st.openLiveSystem(sysTabDevices)
+		if target.DeviceUsage {
+			if target.Metric == domain.CPU || target.Metric == domain.Memory {
+				st.deviceMetric.Set(target.Metric)
+			}
+			st.devicePane.Set(deviceUsagePane)
+			return
+		}
 		if st.deviceJump != nil {
 			st.deviceJump.Set(target)
 		}
 		return
 	}
 	if target.Page == PageAI {
-		st.showAccounts.Set(false)
+		if target.Agent != "" {
+			st.agentOpen.Set(target.Agent)
+			st.agentMode.Set(agentLive)
+			st.aiTab.Set(aiResources)
+		} else if target.AgentAlerts {
+			if st.page.Get() != PageAI && st.pageRanges != nil {
+				if st.pageRanges[PageAI].preset == domain.Custom {
+					st.pageRanges[PageAI] = rangeSelection{preset: domain.Today}
+				}
+			} else if st.selectedRange.Peek() == domain.Custom {
+				st.selectPreset(domain.Today)
+			}
+			st.agentMode.Set(agentRecords)
+			st.aiTab.Set(aiResources)
+		} else {
+			st.aiTab.Set(aiUsage)
+		}
 		st.aiAgent.Set("all")
 	}
 	if target.Page != PageSystem || target.Metric == 0 {
@@ -446,7 +479,7 @@ func (st *appState) openDestination(target Destination) {
 func (st *appState) openLiveSystem(tab string) {
 	st.sysMode.Set(SysModeLive)
 	if tab == sysTabDevices {
-		st.showDeviceInfo.Set(false)
+		st.devicePane.Set(deviceLivePane)
 	}
 	st.sysTab.Set(tab)
 	st.page.Set(PageSystem)

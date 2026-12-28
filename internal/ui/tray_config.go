@@ -25,6 +25,8 @@ const (
 
 // TrayConfig controls which metrics appear in the menu bar and how compactly they render.
 type TrayConfig struct {
+	TrayAgentMemory   bool                `json:"tray_agent_memory,omitempty"`
+	QuickAgentMemory  bool                `json:"quick_agent_memory,omitempty"`
 	Style             string              `json:"style"`
 	QuickHidden       domain.ResourceMask `json:"quick_hidden,omitempty"`
 	HideRanking       bool                `json:"hide_ranking,omitempty"`
@@ -109,6 +111,8 @@ func (c TrayConfig) Visible(off domain.ResourceMask) TrayConfig {
 	c.ShowDisk = c.ShowDisk && off&domain.Disk == 0
 	c.ShowNet = c.ShowNet && off&domain.Network == 0
 	c.ShowAI = c.ShowAI && off&domain.AIMonitor == 0
+	c.TrayAgentMemory = c.TrayAgentMemory && off&agentMemoryMonitors == 0
+	c.QuickAgentMemory = c.QuickAgentMemory && off&agentMemoryMonitors == 0
 	c.TrayTemperatures = c.TrayTemperatures && off&domain.Thermal == 0
 	return c
 }
@@ -116,6 +120,9 @@ func (c TrayConfig) Visible(off domain.ResourceMask) TrayConfig {
 // LiveMetrics includes the readings used by the macOS hover tooltip.
 func (c TrayConfig) LiveMetrics(panel bool, peers []remote.Device) domain.ResourceMask {
 	var live domain.ResourceMask
+	if c.TrayAgentMemory && c.Style != TrayStyleIconOnly || c.QuickAgentMemory && panel {
+		live |= domain.Memory | domain.ActivityMonitor
+	}
 	if c.Style != TrayStyleIconOnly {
 		if c.TrayTemperatures {
 			live |= domain.Thermal
@@ -154,7 +161,7 @@ func (c TrayConfig) TrayQuery(panel bool, off domain.ResourceMask) domain.TrayQu
 
 // HasMetrics reports whether at least one status bar metric is enabled.
 func (c TrayConfig) HasMetrics() bool {
-	return c.hasPercentages() || c.ShowNet || c.ShowDisk || c.TrayTemperatures
+	return c.hasPercentages() || c.TrayAgentMemory || c.ShowNet || c.ShowDisk || c.TrayTemperatures
 }
 
 func (c TrayConfig) hasPercentages() bool {
@@ -193,9 +200,10 @@ func SaveTrayConfig(path string, cfg TrayConfig) error {
 
 // AppKit system colors, mixed toward the menu bar foreground for small text.
 var (
-	trayLow    = s.LightDark(s.Hex("#34c759").Mix(s.RGB(0, 0, 0), .40), s.Hex("#30d158").Mix(s.RGB(255, 255, 255), .25))
-	trayMedium = s.LightDark(s.Hex("#ffcc00").Mix(s.RGB(0, 0, 0), .46), s.Hex("#ffd600").Mix(s.RGB(255, 255, 255), .25))
-	trayHigh   = s.LightDark(s.Hex("#ff383c").Mix(s.RGB(0, 0, 0), .23), s.Hex("#ff4245").Mix(s.RGB(255, 255, 255), .25))
+	trayWarning = s.LightDark(amberLight, amberDark)
+	trayLow     = s.LightDark(s.Hex("#34c759").Mix(s.RGB(0, 0, 0), .40), s.Hex("#30d158").Mix(s.RGB(255, 255, 255), .25))
+	trayMedium  = s.LightDark(s.Hex("#ffcc00").Mix(s.RGB(0, 0, 0), .46), s.Hex("#ffd600").Mix(s.RGB(255, 255, 255), .25))
+	trayHigh    = s.LightDark(s.Hex("#ff383c").Mix(s.RGB(0, 0, 0), .23), s.Hex("#ff4245").Mix(s.RGB(255, 255, 255), .25))
 )
 
 // TrayRow represents a menu bar reading. An unset color uses the bar's foreground.
@@ -311,6 +319,10 @@ func (cfg TrayConfig) trayTemperatures(snap *domain.Snapshot, add func(TrayRow))
 // BuildTrayColumns builds single or paired readings from the current Snapshot and TrayConfig.
 func BuildTrayColumns(snap *domain.Snapshot, cfg TrayConfig) []TrayColumn {
 	cfg = cfg.normalized()
+	var warning []TrayColumn
+	if snap != nil && slices.ContainsFunc(snap.Agents.Alerts, func(e domain.AgentAlert) bool { return !e.Seen }) {
+		warning = []TrayColumn{{Top: TrayRow{Value: "●", color: trayWarning}}}
+	}
 	if snap == nil || cfg.Style == TrayStyleIconOnly || !cfg.HasMetrics() {
 		return nil
 	}
@@ -374,8 +386,11 @@ func BuildTrayColumns(snap *domain.Snapshot, cfg TrayConfig) []TrayColumn {
 			cols = append(cols, col)
 		}
 	}
+	if cfg.TrayAgentMemory {
+		percentage(trayAgentMemory(snap, cfg))
+	}
 	cfg.trayTemperatures(snap, percentage)
-	return cols
+	return append(cols, warning...)
 }
 
 // FormatTrayTitleWithConfig builds an ultra-compact single-line status bar string.
@@ -396,6 +411,9 @@ func FormatTrayTitleWithConfig(snap *domain.Snapshot, cfg TrayConfig) string {
 // in a tooltip small enough for the Windows notification area.
 func DesktopTrayText(appName string, snap *domain.Snapshot, cfg TrayConfig) (string, string) {
 	title := FormatTrayTitleWithConfig(snap, cfg)
+	if msg := agentWarning(snap); msg != "" {
+		appName += "\n" + msg
+	}
 	if msg := writeWarning(snap); msg != "" {
 		return title, appName + "\n" + msg
 	}

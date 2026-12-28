@@ -28,14 +28,24 @@ type desktop struct {
 	config     atomic.Pointer[domain.HistorySettings]
 	changed    chan struct{}
 	visChanged chan struct{}
+	usage      chan struct{}
 }
 
 func New(cfg domain.HistorySettings) *desktop {
-	d := &desktop{changed: make(chan struct{}, 1), visChanged: make(chan struct{}, 1)}
+	d := &desktop{changed: make(chan struct{}, 1), visChanged: make(chan struct{}, 1), usage: make(chan struct{}, 1)}
 	d.visible.Store(true)
 	d.live.Store(uint32(domain.SystemMetrics | domain.ActivityMonitor))
 	d.config.Store(&cfg)
 	return d
+}
+
+// RequestUsage keeps the process sampler warm between authorized detail reads.
+// It does not subscribe the viewer to future snapshots.
+func (d *desktop) RequestUsage() {
+	select {
+	case d.usage <- struct{}{}:
+	default:
+	}
 }
 
 // SetDemand reports live readings needed in addition to recorded history.
@@ -77,7 +87,7 @@ func (d *desktop) Sources() []domain.Collector {
 		source{"app_usage", d.runApp},
 		source{"key_stats", d.runKeys},
 		source{"sys_metrics", d.runSystem},
-		newAI("codex"), newAI("claude"), newOpenCode(), newAI("qoder"), newAI("qoder-cn"), newAI("pi"), newAgy(), newDevin(),
+		newAI("codex"), newAI("claude"), newOpenCode(), newAI("qoder"), newAI("qoder-cn"), newAI("pi"), newAI("agy"), newDevin(),
 		newAI("kimi"), newAI("qwen"), newAI("omp"), newHermes(), newCopilot(), newCline(), newKilo(), newAmp(),
 	}
 }

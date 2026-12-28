@@ -3,7 +3,7 @@
 package collector
 
 import (
-	"path/filepath"
+	"bytes"
 	"strings"
 	"sync"
 	"unsafe"
@@ -51,18 +51,31 @@ func bundleIdentifier(path string) string {
 	return text(bundleCF.get(info, bundleCF.key))
 }
 
-func resolveAppIdentity(pid int32, fallback string, bundles map[string]string) processIdentity {
-	var p processIdentity
-	// PROC_PIDT_SHORTBSDINFO (sys/proc_info.h). Its first fields are PID, PPID.
-	var bsd [16]uint32
-	if libproc.pidInfo(pid, 13, 0, unsafe.Pointer(&bsd), int32(unsafe.Sizeof(bsd))) == int32(unsafe.Sizeof(bsd)) && bsd[0] == uint32(pid) {
-		p.parent = int32(bsd[1])
+// proc_bsdshortinfo in <sys/proc_info.h>.
+type shortBSDInfo struct {
+	pid, parent int32
+	_           [2]uint32
+	comm        [16]byte
+	_           [8]uint32
+}
+
+func shortProcessInfo(pid int32) shortBSDInfo {
+	var info shortBSDInfo
+	const size = int32(unsafe.Sizeof(info))
+	if libproc.pidInfo(pid, 13, 0, unsafe.Pointer(&info), size) != size || info.pid != pid {
+		return shortBSDInfo{}
 	}
+	return info
+}
+
+func resolveAppIdentity(pid int32, fallback string, bundles map[string]string) processIdentity {
+	bsd := shortProcessInfo(pid)
+	p := processIdentity{parent: bsd.parent}
 	var buf [procPidPathMaxSize]byte
 	if n := libproc.pidPath(pid, &buf[0], uint32(len(buf))); n > 0 {
 		path := string(buf[:n])
 		p.appID, p.appName = appIdentityFromPath(path, fallback)
-		p.processName = filepath.Base(path)
+		p.processName = processExecutableName(path, string(bytes.TrimRight(bsd.comm[:], "\x00")))
 		if bundle, ok := strings.CutPrefix(p.appID, "app:"); ok {
 			var found bool
 			p.bundle, found = bundles[bundle]

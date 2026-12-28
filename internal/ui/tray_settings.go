@@ -55,13 +55,17 @@ func trayMetricChoices(st *appState) {
 						continue
 					}
 					label := labels[kind]
-					ui.Text(label).Style(stRangeTab, s.Padding(5, 8), s.When(*cfg.metricFlag(kind), stRangeTabActive)).Label(locales.MetricLabel(label)).OnClick(func() {
+					ui.Text(label).Style(stRangeTab, s.Padding(5, 8), s.When(*cfg.metricFlag(kind), stRangeTabActive)).Role(ui.RoleButton).Focusable().Label(locales.MetricLabel(label)).OnClick(func() {
 						st.updateTray(func(c *TrayConfig) { v := c.metricFlag(kind); *v = !*v })
 					})
 				}
+				if off&agentMemoryMonitors == 0 {
+					label := locales.QuickAgentMemory()
+					ui.Text(label).Style(stRangeTab, s.Padding(5, 8), s.When(cfg.TrayAgentMemory, stRangeTabActive)).Role(ui.RoleButton).Focusable().Label(locales.MetricLabel(label)).OnClick(func() { st.updateTray(func(c *TrayConfig) { c.TrayAgentMemory = !c.TrayAgentMemory }) })
+				}
 				if off&domain.Thermal == 0 {
 					label := locales.DriveTemp()
-					ui.Text(label).Style(stRangeTab, s.Padding(5, 8), s.When(cfg.TrayTemperatures, stRangeTabActive)).Label(locales.MetricLabel(label)).OnClick(func() {
+					ui.Text(label).Style(stRangeTab, s.Padding(5, 8), s.When(cfg.TrayTemperatures, stRangeTabActive)).Role(ui.RoleButton).Focusable().Label(locales.MetricLabel(label)).OnClick(func() {
 						st.updateTray(func(c *TrayConfig) { c.TrayTemperatures = !c.TrayTemperatures })
 					})
 				}
@@ -153,7 +157,7 @@ func quickChoices(title string, body func()) {
 
 func quickChoice(st *appState, group, name string, selected bool, edit func(*TrayConfig)) {
 	ui.Text(name).Style(stRangeTab, s.Padding(5, 8), s.SingleLine(true), s.MaxWidth(165), s.When(selected, stRangeTabActive)).
-		Label(group + " · " + name).OnClick(func() { st.updateTray(edit) })
+		Role(ui.RoleButton).Focusable().Label(group + " · " + name).OnClick(func() { st.updateTray(edit) })
 }
 
 func quickViewChoices(st *appState) {
@@ -184,6 +188,9 @@ func quickViewChoices(st *appState) {
 				}
 				toggle(locales.QuickExtras(), domain.ActivityMonitor)
 				toggle(locales.QuickExtras(), domain.AIMonitor)
+				if off&agentMemoryMonitors == 0 {
+					quickChoice(st, locales.QuickExtras(), locales.QuickAgentMemory(), cfg.QuickAgentMemory, func(c *TrayConfig) { c.QuickAgentMemory = !c.QuickAgentMemory })
+				}
 			})
 		}
 	})

@@ -23,12 +23,19 @@ func TestDirectoryChartNavigation(t *testing.T) {
 	}
 	root.Children = append(root.Children, diskinfo.Node{Name: "archive", Dir: true, Bytes: 1, Children: []diskinfo.Node{{Name: "old", Bytes: 1}}})
 	var shown string
+	scan := ui.NewSignal(&diskScan{root: root, path: root.Name, at: time.Now()})
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			st := &appState{host: HostActions{RevealDiskItem: func(path string) { shown = path }}}
-			st.directoryView(&diskScan{root: root, path: root.Name, at: time.Now()})
+			var trail []*diskLocation
+			ui.DynamicOn(scan.Get, func(result *diskScan) { st.browseDirectory(result, fmtDiskBytes, &trail) })
 		})
 	}, 960, 680)
+	refresh := func() {
+		next := *root
+		scan.Set(&diskScan{root: &next, path: next.Name, at: time.Now()})
+		tt.Frame()
+	}
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
@@ -76,6 +83,10 @@ func TestDirectoryChartNavigation(t *testing.T) {
 		t.Fatal(shown)
 	}
 	click("archive")
+	refresh()
+	if !tt.HasText("old") {
+		t.Fatal("lost folder on rescan", tt.Texts())
+	}
 	click("上一级")
 	tt.Frame()
 	if !tt.HasText("archive") || tt.HasText("Editor.app") {
@@ -88,6 +99,10 @@ func TestDirectoryChartNavigation(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 	click("Editor.app")
+	refresh()
+	if !tt.HasText("binary") {
+		t.Fatal("lost bundle subfolder on rescan", tt.Texts())
+	}
 	click("上一级")
 	if tt.HasText("file0") || !tt.HasText("Editor.app") {
 		t.Fatal(tt.Texts())

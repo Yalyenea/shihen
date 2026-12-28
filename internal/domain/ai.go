@@ -5,10 +5,16 @@ import (
 	"slices"
 )
 
+type QuotaSource struct {
+	Agent      string
+	Refreshing bool
+}
+
 // An empty selection enables no agents. Pausing preserves the selection.
 type AISettings struct {
-	Disabled      bool     `json:"disabled,omitempty"`
-	EnabledAgents []string `json:"enabled_agents,omitempty"`
+	AgentLimits   map[string]AgentLimits `json:"agent_limits,omitempty"`
+	Disabled      bool                   `json:"disabled,omitempty"`
+	EnabledAgents []string               `json:"enabled_agents,omitempty"`
 }
 
 func (s AISettings) Selected(agent string) bool {

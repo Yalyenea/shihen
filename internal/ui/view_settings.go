@@ -689,6 +689,8 @@ func retentionOptions(st *appState) {
 
 func statusDetail(cs domain.Status) string {
 	switch cs.Detail {
+	case "agent_space":
+		return locales.AgentSpaceFailed()
 	case "commit_failed":
 		return locales.WriteRetry()
 	case "growth_failed":

@@ -16,10 +16,14 @@ func TestAgentOptIn(t *testing.T) {
 		t.Fatal("fresh installation should show AI without starting tools", p.AISettings)
 	}
 	p.AISettings = p.AISettings.WithAgent("pi", true)
+	p.SeenAgentStorage = []string{"pi:disk"}
 	if err := saveAppPrefs(path, p); err != nil {
 		t.Fatal(err)
 	}
 	p = loadAppPrefs(path)
+	if !slices.Equal(p.SeenAgentStorage, []string{"pi:disk"}) {
+		t.Fatal(p.SeenAgentStorage)
+	}
 	if !slices.Equal(p.AISettings.EnabledAgents, []string{"pi"}) {
 		t.Fatal(p.AISettings)
 	}
@@ -59,5 +63,16 @@ func TestAgentPreferencesUpgrade(t *testing.T) {
 		if !slices.Equal(got.AISettings.EnabledAgents, want) || got.AISettings.Disabled != p.AISettings.Disabled {
 			t.Fatal("changed after save", got.AISettings)
 		}
+	}
+}
+
+func TestPartialAgentLimitPreferences(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prefs.json")
+	if err := os.WriteFile(path, []byte(`{"ai":{"enabled_agents":["codex"],"agent_limits":{"codex":{"memory":0,"seconds":0,"notify":true}}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got := loadAppPrefs(path).AISettings.Limits("codex")
+	if got.CPU != 30 || got.Memory != 0 || got.Disk != 10 || got.Seconds != 60 || !got.Orphans || !got.Notify {
+		t.Fatal(got)
 	}
 }

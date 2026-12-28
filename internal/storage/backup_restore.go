@@ -290,8 +290,10 @@ var restoreGroups = []struct {
 		  AND m.minute_ms<a.minute_ms ORDER BY minute_ms DESC LIMIT 1),a.minute_ms)<=a.minute_ms`,
 			"INSERT INTO system_anomaly SELECT * FROM src_system_anomaly WHERE true ON CONFLICT DO NOTHING",
 		}},
-	{"ai", []string{"ai_daily", "ai_usage", "ai_series", "ai_quota", "ai_quota_series", "ai_quota_state", "api_accounts", "api_samples", "api_days"},
-		[]restoreCount{{"ai_daily", "start_ms", "end_ms-1"}, {"ai_usage", "at_ms", "coalesce(last_ms,at_ms)"}, {"ai_quota", "at_ms", "at_ms"}, {"api_samples", "at_ms", "at_ms"}, {"api_days", "start_ms", "start_ms"}}, []string{
+	{"ai", []string{"ai_space", "ai_alert", "ai_daily", "ai_usage", "ai_series", "ai_quota", "ai_quota_series", "ai_quota_state", "api_accounts", "api_samples", "api_days"},
+		[]restoreCount{{"ai_space", "at_ms", "at_ms"}, {"ai_alert", "start_ms", "end_ms"}, {"ai_daily", "start_ms", "end_ms-1"}, {"ai_usage", "at_ms", "coalesce(last_ms,at_ms)"}, {"ai_quota", "at_ms", "at_ms"}, {"api_samples", "at_ms", "at_ms"}, {"api_days", "start_ms", "start_ms"}}, []string{
+			"INSERT INTO ai_space SELECT * FROM src_ai_space WHERE true ON CONFLICT DO NOTHING",
+			"INSERT INTO ai_alert SELECT * FROM src_ai_alert WHERE true ON CONFLICT DO NOTHING",
 			`INSERT INTO ai_daily SELECT s.* FROM src_ai_daily s
 		 WHERE NOT EXISTS(SELECT 1 FROM ai_daily d WHERE d.model=s.model AND d.start_ms<s.end_ms AND d.end_ms>s.start_ms)
 		 ON CONFLICT DO NOTHING`,

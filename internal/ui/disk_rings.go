@@ -262,7 +262,7 @@ func diskRingLayout(chart func(ui.Element), details func(ui.Element)) {
 	})
 }
 
-func directoryChart(area ui.Element, root *diskinfo.Node, hover *ui.Signal[*diskinfo.Node], open func([]*diskinfo.Node)) {
+func directoryChart(area ui.Element, root *diskinfo.Node, hover *ui.Signal[*diskinfo.Node], open func([]*diskinfo.Node), size func(int64) string) {
 	rings := directoryRings(root)
 	area.Label(locales.DriveUsage())
 	hit := func(x, y float32) *diskSegment { return rings.hit(x, y, area.Bounds().W) }
@@ -294,7 +294,7 @@ func directoryChart(area ui.Element, root *diskinfo.Node, hover *ui.Signal[*disk
 		}
 	}).TooltipFollowsPointer().Tooltip(func() string {
 		if n := hover.Get(); n != nil {
-			return fmt.Sprintf("%s · %s · %.1f%%", diskName(n), fmtDiskBytes(n.Bytes), 100*float64(n.Bytes)/float64(root.Bytes))
+			return fmt.Sprintf("%s · %s · %.1f%%", diskName(n), size(n.Bytes), 100*float64(n.Bytes)/float64(root.Bytes))
 		}
 		return locales.DriveScanHint()
 	}).Draw(func(p *ui.Painter, r ui.Rect) {
@@ -304,7 +304,7 @@ func directoryChart(area ui.Element, root *diskinfo.Node, hover *ui.Signal[*disk
 		if selected != nil {
 			title, value = diskName(selected), selected.Bytes
 		}
-		ringLabel(p, r, title, fmtDiskBytes(value))
+		ringLabel(p, r, title, size(value))
 	})
 	ui.Effect(func() { hover.Get(); area.Repaint() })
 }

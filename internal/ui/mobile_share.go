@@ -48,6 +48,17 @@ func (a *mobileDevices) share() {
 		a.view.Get()
 		return m.Addresses()
 	}, slices.Equal[[]remote.Address])
+	ui.WatchFunc(addresses.Get, func(list, _ []remote.Address) {
+		if slices.ContainsFunc(list, func(addr remote.Address) bool { return addr.IP == selected.Peek() }) {
+			return
+		}
+		confirm.Set(false)
+		if len(list) == 0 {
+			selected.Set("")
+		} else {
+			selected.Set(list[0].IP)
+		}
+	}, slices.Equal[[]remote.Address])
 	a.page(locales.DeviceSharePhone(), nil, func() {
 		ui.DynamicOn(func() string { return a.view.Get().Share }, func(address string) {
 			if address == "" {
@@ -56,9 +67,6 @@ func (a *mobileDevices) share() {
 					if len(list) == 0 {
 						ui.Text(locales.RemoteNoIP()).Style(phoneNote)
 						return
-					}
-					if !slices.ContainsFunc(list, func(addr remote.Address) bool { return addr.IP == selected.Peek() }) {
-						selected.Set(list[0].IP)
 					}
 					ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 						for _, item := range list {

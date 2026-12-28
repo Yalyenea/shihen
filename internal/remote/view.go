@@ -35,12 +35,13 @@ func (r Row) Latest() *domain.SystemPoint {
 }
 
 type View struct {
-	Rows    []Row
-	Total   Row
-	Online  int
-	Share   string
-	Sharing bool
-	Err     error
+	SharingUsage bool
+	Rows         []Row
+	Total        Row
+	Online       int
+	Share        string
+	Sharing      bool
+	Err          error
 }
 
 // Use the viewer's clock for the entire plot, including after a clock jump.
@@ -61,10 +62,41 @@ func appendPoint(points []domain.SystemPoint, p domain.SystemPoint) []domain.Sys
 	return append(points, p)
 }
 
+func (c *connection) fresh(now time.Time) bool {
+	if c == nil || c.err != nil || len(c.points) == 0 {
+		return false
+	}
+	last := c.points[len(c.points)-1]
+	age := now.UnixMilli() - last.AtMS
+	return age >= -5000 && age <= max(8000, last.Refresh.MaxGap().Milliseconds())
+}
+
+// Use the same live endpoint for the comparison, alerts and their click target.
+// Prefer an opted-in endpoint when a machine was added under several aliases.
+func (m *Monitor) duplicateLocked(c *connection, now time.Time) bool {
+	if c.boot == "" {
+		return false
+	}
+	var first *connection
+	for _, d := range m.cfg.Devices {
+		other := m.active[d.ID]
+		if d.Paused || other == nil || other.boot != c.boot || !other.fresh(now) {
+			continue
+		}
+		if d.Alert {
+			return other != c
+		}
+		if first == nil {
+			first = other
+		}
+	}
+	return first != nil && first != c
+}
+
 func (m *Monitor) View(now time.Time, snap *domain.Snapshot) View {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	v := View{Rows: make([]Row, 0, len(m.cfg.Devices)+1), Share: m.cfg.Share, Sharing: m.server != nil, Err: m.loadErr}
+	v := View{SharingUsage: m.server != nil && m.sharingUsage, Rows: make([]Row, 0, len(m.cfg.Devices)+1), Share: m.cfg.Share, Sharing: m.server != nil, Err: m.loadErr}
 	if v.Err == nil {
 		v.Err = m.shareErr
 	}
@@ -82,7 +114,6 @@ func (m *Monitor) View(now time.Time, snap *domain.Snapshot) View {
 		}
 	}
 	v.Rows = append(v.Rows, local)
-	seen := map[string]bool{}
 	for _, d := range m.cfg.Devices {
 		row := Row{Device: d}
 		if c := m.active[d.ID]; c != nil {
@@ -90,20 +121,14 @@ func (m *Monitor) View(now time.Time, snap *domain.Snapshot) View {
 			if n := len(c.points); n > 0 {
 				last := c.points[n-1]
 				row.LastMS = last.AtMS
-				age := now.UnixMilli() - last.AtMS
 				switch {
 				case row.Err != nil:
-				case age < -5000 || age > max(8000, last.Refresh.MaxGap().Milliseconds()):
+				case !c.fresh(now):
 					row.Err = ErrTimeout
+				case m.duplicateLocked(c, now):
+					row.Err = ErrDuplicate
 				default:
-					if c.boot != "" && seen[c.boot] {
-						row.Err = ErrDuplicate
-					} else {
-						if c.boot != "" {
-							seen[c.boot] = true
-						}
-						row.Recent = slices.Clip(c.points)
-					}
+					row.Recent = slices.Clip(c.points)
 				}
 			}
 		}

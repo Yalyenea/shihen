@@ -94,7 +94,7 @@ func accountReport(st *appState, v domain.AccountView) {
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5), s.Align(s.Center)).Children(func() {
 				ui.Text(locales.AcctTools()).Style(stMicroLabel)
 				for _, id := range strings.Fields(v.LocalAgents) {
-					ui.Text(friendlyAgent(id, "")).Style(stInlineLink, s.TextColor(colAccent)).OnClick(func() { st.aiAgent.Set(id); st.showAccounts.Set(false) })
+					ui.Text(friendlyAgent(id, "")).Style(stInlineLink, s.TextColor(colAccent)).OnClick(func() { st.aiAgent.Set(id); st.aiTab.Set(aiUsage) })
 				}
 			})
 		}

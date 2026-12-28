@@ -24,6 +24,9 @@ func (s *scanner) readDir(path string, visit visitEntry) error {
 	u32, u64 := binary.NativeEndian.Uint32, binary.NativeEndian.Uint64
 	for s.ctx.Err() == nil {
 		count, _, errno := syscall.Syscall6(unix.SYS_GETATTRLISTBULK, uintptr(fd), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&s.buf[0])), uintptr(len(s.buf)), unix.FSOPT_PACK_INVAL_ATTRS, 0)
+		if errno == unix.EINTR {
+			continue
+		}
 		if errno != 0 {
 			return errno
 		}
@@ -43,6 +46,9 @@ func (s *scanner) readDir(path string, visit visitEntry) error {
 			b = b[length:]
 			// length, attribute_set_t, error, attrreference_t, vnode type,
 			// flags, file ID, then either mount status (directory) or link count and size (file).
+			if u32(r[24:]) == uint32(unix.ENOENT) {
+				continue
+			}
 			if u32(r[24:]) != 0 || u32(r[4:])&common != common {
 				s.progress.Skipped++
 				continue
@@ -75,7 +81,7 @@ func (s *scanner) readDir(path string, visit visitEntry) error {
 				size = int64(u64(r[56:]))
 			}
 			var name string
-			if kind == 2 || path == s.root || size >= smallFile {
+			if kind == 2 || !s.totalOnly && (path == s.root || size >= smallFile) {
 				name = string(r[start : start+l-1])
 			}
 			visit(name, kind == 2, size, id)
