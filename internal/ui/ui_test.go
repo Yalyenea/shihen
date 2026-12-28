@@ -872,6 +872,55 @@ func TestLocaleSwitchPreservesSettings(t *testing.T) {
 	}
 }
 
+func TestUpdateSettings(t *testing.T) {
+	dash := newFakeDashboard()
+	dash.initial = sampleSnapshot(time.Now().UnixMilli())
+	checks, downloads, requests := true, false, 0
+	updates := &UpdateHost{
+		Version:               "0.1.0",
+		Check:                 func() { requests++ },
+		AutomaticChecks:       ui.NewSignal(checks),
+		AutomaticDownloads:    ui.NewSignal(downloads),
+		SetAutomaticChecks:    func(on bool) { checks = on },
+		SetAutomaticDownloads: func(on bool) { downloads = on },
+	}
+	tt := ui.NewTester(RootWithHost(dash, HostActions{Updates: updates}), 960, 900)
+	defer tt.Close()
+	tt.SetLocale("zh-Hans")
+	waitForText(t, tt, "Terminal")
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(label, err, tt.Texts())
+		}
+	}
+	click("设置")
+	if !tt.HasText("Shihen 0.1.0") || !tt.Checked("软件更新 · 自动检查更新") || tt.Checked("软件更新 · 自动下载并安装") {
+		t.Fatal(tt.Texts())
+	}
+	click("软件更新 · 自动下载并安装")
+	click("软件更新 · 自动检查更新")
+	if !downloads || checks || tt.HasText("自动下载并安装") {
+		t.Fatal("background updates did not pause")
+	}
+	tt.Resize(560, 900)
+	tt.SetDark(true)
+	tt.SetLocale("en")
+	click("Check for updates…")
+	click("Software updates · Check automatically")
+	if requests != 1 || !checks || !tt.Checked("Software updates · Download and install automatically") {
+		t.Fatal(requests, checks, tt.Texts())
+	}
+	updates.AutomaticDownloads.Set(false)
+	tt.Frame()
+	if tt.Checked("Software updates · Download and install automatically") {
+		t.Fatal("settings did not follow the update window")
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatal(tt.Untracked(), tt.StaticEffects())
+	}
+}
+
 func TestAISettingsKeepAgentChoices(t *testing.T) {
 	dash := newFakeDashboard()
 	dash.initial = sampleSnapshot(time.Now().UnixMilli())

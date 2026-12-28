@@ -30,6 +30,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/permissionflow"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -43,6 +44,7 @@ func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+	mygo.Use(updater.Plugin)
 
 	bgFlag := slices.Contains(os.Args[1:], "--background")
 
@@ -315,6 +317,7 @@ func main() {
 		}
 		traySelection = ui.NewSignalFunc(trayCfg, nil)
 		appName := mygo.App.Name()
+		updates := updateHost()
 
 		trayOpts := mygo.TrayOptions{ID: "main", MonospacedTitle: true, ToolTip: appName}
 		if runtime.GOOS != "darwin" {
@@ -346,12 +349,15 @@ func main() {
 				if !quickKey.IsZero() {
 					quick += "    " + quickKey.String()
 				}
+				check := updater.MenuItem()
+				check.Hidden = updates == nil
 				return mygo.NewMenu([]*mygo.MenuItem{
 					{Label: locales.OpenWindow(), Click: func(*mygo.MenuItem, *mygo.Window) { showMain() }},
 					{Label: quick, Click: func(*mygo.MenuItem, *mygo.Window) { toggleFlyout() }},
 					mygo.Separator(),
 					{Label: locales.SystemMonitor(), Hidden: hideSystem, Click: func(*mygo.MenuItem, *mygo.Window) { navigateMain(shihenui.Destination{Page: shihenui.PageSystem}) }},
 					{Label: locales.MenuSettings(), Click: func(*mygo.MenuItem, *mygo.Window) { navigateMain(shihenui.Destination{Page: shihenui.PageSettings}) }},
+					check,
 					mygo.Separator(),
 					{Label: locales.QuitApp(appName), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 				})
@@ -673,6 +679,7 @@ func main() {
 		accounts := service.NewAccounts()
 		backups := new(service.Backups)
 		host := shihenui.HostActions{
+			Updates:        updates,
 			Devices:        devices,
 			TraySelection:  traySelection,
 			DeviceRevision: ui.NewSignal(0),
@@ -1008,6 +1015,8 @@ func main() {
 				syncVisible()
 				dashSig.Set(fanout)
 				if startHidden {
+					// A tray-only launch has no first window to confirm the update.
+					mygo.Updater.ConfirmStart()
 					scheduleReclaim()
 				}
 			})
@@ -1081,6 +1090,26 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func updateHost() *shihenui.UpdateHost {
+	if !mygo.Updater.Enabled() {
+		return nil
+	}
+	host := &shihenui.UpdateHost{
+		Version:               mygo.App.Version(),
+		Check:                 updater.CheckForUpdates,
+		AutomaticChecks:       ui.NewSignal(updater.AutomaticChecks()),
+		AutomaticDownloads:    ui.NewSignal(updater.AutomaticDownloads()),
+		SetAutomaticChecks:    updater.SetAutomaticChecks,
+		SetAutomaticDownloads: updater.SetAutomaticDownloads,
+	}
+	// The update window can change these preferences while Settings is open.
+	updater.OnChange(func() {
+		host.AutomaticChecks.Set(updater.AutomaticChecks())
+		host.AutomaticDownloads.Set(updater.AutomaticDownloads())
+	})
+	return host
 }
 
 type fanoutDashboard struct {

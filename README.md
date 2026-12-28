@@ -1,8 +1,40 @@
 # Shihen · 时间的痕迹
 
-Shihen 在 macOS、Linux 和 Windows 上统计应用使用时长、键盘活动、系统资源和 AI 用量。点击菜单栏或系统托盘图标可查看实时负载、电池状态和占用最高的应用。打开主窗口后，可以按日期回看历史。
+[下载最新版](https://github.com/Yalyenea/shihen/releases/latest) · [更新日志](CHANGELOG.md) · [本地数据与权限](#本地数据与权限) · [从源码构建](#开发与安装) · [MIT](LICENSE)
 
-Android 版可在一屏对比手机和多台电脑，查看本机近 7 天的应用时长，也能主动向电脑共享手机的实时读数。
+Shihen 在本机记录应用使用时长、键盘活动、系统资源和 AI 用量。打开主窗口按日期回看，或点菜单栏和托盘图标，在速览里查看实时负载、应用排行、各工具的 Token 用量和剩余额度。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
+    <img src="docs/images/overview.png" width="69%" alt="Shihen 总览，展示年度活动热力图、应用时长和 AI 额度，使用示例数据">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/quick-view-dark.png">
+    <img src="docs/images/quick-view.png" width="28%" alt="速览，展示实时负载、应用排行、分工具 Token 用量和额度，使用示例数据">
+  </picture>
+</p>
+
+Android 版可在一屏对比手机和多台电脑，查看手机近 7 天的应用时长，也能向电脑共享手机的实时读数。键盘统计、各个 AI 工具的采集、账户同步和设备共享都需要主动开启。
+
+## 安装与更新
+
+在 [GitHub Releases](https://github.com/Yalyenea/shihen/releases/latest) 里按设备选择文件。`amd64` 适用于 Intel 和 AMD 的 64 位处理器，`arm64` 适用于 Apple 芯片和其他 64 位 ARM 设备。每版附有 `SHA256SUMS`，可用于核对下载文件。
+
+| 平台 | 下载与安装 |
+| --- | --- |
+| macOS 13 及以上 | 下载对应架构的 `.dmg`，将 Shihen 拖入「应用程序」，再从那里启动。 |
+| Windows | 下载对应架构的 `shihen-setup-*.exe`，按提示为当前用户安装。 |
+| Linux | 下载 `install.sh` 并运行 `sh install.sh`，安装到 `~/.local/shihen.app`。也可用发行版对应的 `.deb` 或 `.rpm`。需要 GTK 4.14 及以上。 |
+| Android 8.0 及以上 | 下载 `.apk` 安装。一个包包含 arm64-v8a、armeabi-v7a 和 x86_64。后续下载新版 APK 覆盖安装。 |
+
+v0.1.0 的 macOS 版采用临时签名，未经 Apple 公证，首次打开可能被系统拦截。请先核对下载来源和校验值，再参考 [Apple 的打开说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)。Windows 安装程序未使用 Authenticode 签名，系统可能提示未知发布者。
+
+桌面端默认在启动后约 10 秒检查更新，持续运行时每天检查一次。发现新版本后可以查看更新说明、稍后提醒或跳过。打开「设置 → 通用 → 软件更新」可以手动检查、关掉自动检查，或开启「自动下载并安装」。自动安装的版本在下次启动时生效。使用 `.deb` 或 `.rpm` 安装时，请用包管理器安装后续版本。
+
+检查更新时，Shihen 向 GitHub 请求对应系统和架构的更新清单。下载后用内置公钥验证更新包，使用记录和账户信息不会随更新请求发送。开发版和安装位置不可写的版本不提供应用内更新。
+
+## 桌面导航
 
 桌面端点击左上角的左右箭头可返回上一页或前进到下一页。macOS 使用 `⌘←` 和 `⌘→`，Linux 和 Windows 使用 `Ctrl+←` 和 `Ctrl+→`。在文本框中编辑时，快捷键仍用于移动光标。
 
@@ -233,7 +265,7 @@ Shihen 只记录测量时间、工具和字节数，最多保留 30 天。今天
 | `just android` | 在通过 ADB 连接的 Android 设备上运行开发版 |
 | `just android-build` | 构建 Android arm64 安装包，产物位于 `.tmp/dist/android/` |
 
-构建 Android 版需要配置 JDK、Android SDK 和 NDK。手机采样和应用时长的 Kotlin 实现在 [internal/phone/kotlin](internal/phone/kotlin)。签名密钥和本机 SDK 配置留在本地。
+构建 Android 版需要配置 JDK、Android SDK 和 NDK。手机采样和应用时长的 Kotlin 实现在 [internal/phone/kotlin](internal/phone/kotlin)。`just android-build` 默认用调试密钥，不能覆盖安装签名不同的正式包。签名密钥和本机 SDK 配置留在本地。
 
 macOS 的 `just dev` 和 `just run` 会调用 [本地签名脚本](scripts/local-signing.sh)。首次使用时，脚本会在登录钥匙串中创建并信任用于开发的「Shihen Local Code Signing」证书。安装时会先退出已有实例，将旧应用移至 `.tmp/trash/`，保留用户数据。
 
@@ -243,4 +275,4 @@ macOS 的 `just dev` 和 `just run` 会调用 [本地签名脚本](scripts/local
 go run github.com/egoist/mygo/cmd/mygo@$(go list -m -f '{{.Version}}' github.com/egoist/mygo) build -platform linux/amd64,windows/amd64 -skip-installer
 ```
 
-更多改动见 [更新日志](CHANGELOG.md)。
+分发安装包和签名更新的步骤见[发布指南](docs/releasing.md)。Shihen 使用 [MIT 许可证](LICENSE)，依赖许可见[第三方声明](resources/THIRD_PARTY_NOTICES.txt)。

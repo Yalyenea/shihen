@@ -2,11 +2,24 @@
   "name": "Shihen",
   "identifier": "com.shihen.app",
   "version": "0.1.0",
+  "copyright": "© 2026 Yalyenea",
+  "license": "MIT",
+  "resources": ["LICENSE"],
+  "updates": {
+    "github": "Yalyenea/shihen",
+    "publicKey": "WC9Uo9YKTVvC4FAKahIZ+7p76ahv+q8kIe0bwrgWg+c="
+  },
   "main": "./cmd/shihen",
   "out": ".tmp/dist",
   "icon": "assets/icons/Shihen.png",
   "macos": {
     "icon": "assets/icons/AppIcon.icon"
+  },
+  "linux": {
+    "maintainer": "Yalyenea <111286947+Yalyenea@users.noreply.github.com>",
+    "comment": "Monitor app time, system resources and AI usage",
+    "categories": ["System", "Monitor"],
+    "formats": ["deb", "rpm"]
   },
   "i18n": {
     "dir": "internal/locales",

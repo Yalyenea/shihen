@@ -25,6 +25,7 @@ keystore.properties
 *.idsig
 *.jks
 *.keystore
+*.jks.pass
 
 # Local runs, test reports and profiling
 .tmp/
@@ -59,6 +60,7 @@ shihen-export*.csv
 *.key
 *.pem
 *.p12
+*.p12.pass
 *.pfx
 *.keychain
 *.keychain-db

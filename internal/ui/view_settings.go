@@ -385,6 +385,22 @@ func generalSettings(st *appState) {
 		settingOptions(locales.IdleAfter(), st.idleMinutes.Get, st.setIdleMinutes, locales.IdleLabel,
 			choice[int]{3, locales.ThreeMinutes()}, choice[int]{5, locales.FiveMinutes()}, choice[int]{10, locales.TenMinutes()}, choice[int]{15, locales.FifteenMinutes()})
 	})
+	if updates := st.host.Updates; updates != nil {
+		st.settingsGroup(locales.SettingsUpdates(), func() {
+			toggle := func(label string, on *ui.Signal[bool], save func(bool)) {
+				settingRow(label, func() {
+					ui.Switch(on, "").Label(locales.SettingsUpdates() + " · " + label).OnChange(func() { save(on.Peek()) })
+				})
+			}
+			settingRow("Shihen "+updates.Version, func() {
+				ui.Button(locales.CheckForUpdates()).Style(stActionBtn).OnClick(updates.Check)
+			})
+			toggle(locales.AutomaticChecks(), updates.AutomaticChecks, updates.SetAutomaticChecks)
+			ui.Show(updates.AutomaticChecks, func() {
+				toggle(locales.AutomaticDownloads(), updates.AutomaticDownloads, updates.SetAutomaticDownloads)
+			})
+		})
+	}
 }
 
 func collectionSettings(st *appState) {

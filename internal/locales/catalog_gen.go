@@ -10534,6 +10534,54 @@ func (msgs Messages) SettingsStartup() string {
 	return Catalog.Format(msgs.locale, "settingsStartup", nil)
 }
 
+// SettingsUpdates says "软件更新"
+// in the language the app shows.
+func SettingsUpdates() string {
+	return Catalog.Say("settingsUpdates", nil)
+}
+
+// SettingsUpdates says "软件更新"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdates() string {
+	return Catalog.Format(msgs.locale, "settingsUpdates", nil)
+}
+
+// CheckForUpdates says "检查更新…"
+// in the language the app shows.
+func CheckForUpdates() string {
+	return Catalog.Say("checkForUpdates", nil)
+}
+
+// CheckForUpdates says "检查更新…"
+// in the language of msgs.
+func (msgs Messages) CheckForUpdates() string {
+	return Catalog.Format(msgs.locale, "checkForUpdates", nil)
+}
+
+// AutomaticChecks says "自动检查更新"
+// in the language the app shows.
+func AutomaticChecks() string {
+	return Catalog.Say("automaticChecks", nil)
+}
+
+// AutomaticChecks says "自动检查更新"
+// in the language of msgs.
+func (msgs Messages) AutomaticChecks() string {
+	return Catalog.Format(msgs.locale, "automaticChecks", nil)
+}
+
+// AutomaticDownloads says "自动下载并安装"
+// in the language the app shows.
+func AutomaticDownloads() string {
+	return Catalog.Say("automaticDownloads", nil)
+}
+
+// AutomaticDownloads says "自动下载并安装"
+// in the language of msgs.
+func (msgs Messages) AutomaticDownloads() string {
+	return Catalog.Format(msgs.locale, "automaticDownloads", nil)
+}
+
 // SettingsCleanup says "清理历史"
 // in the language the app shows.
 func SettingsCleanup() string {

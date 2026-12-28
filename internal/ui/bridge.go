@@ -87,9 +87,19 @@ func (st *appState) navItems(off domain.ResourceMask) []navItem {
 	return slices.DeleteFunc(items, func(n navItem) bool { return !st.pageEnabled(n.ID, off) })
 }
 
+type UpdateHost struct {
+	Version               string
+	Check                 func()
+	AutomaticChecks       *ui.Signal[bool]
+	AutomaticDownloads    *ui.Signal[bool]
+	SetAutomaticChecks    func(bool)
+	SetAutomaticDownloads func(bool)
+}
+
 // HostActions connects the pure UI package to OS/host actions owned by cmd/shihen.
 // Zero values are valid for headless tests via Root(dash).
 type HostActions struct {
+	Updates              *UpdateHost
 	Devices              *remote.Monitor
 	TraySelection        *ui.Signal[TrayConfig]
 	DeviceRevision       *ui.Signal[int]

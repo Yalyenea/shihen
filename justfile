@@ -78,3 +78,34 @@ android:
 # 构建 arm64 Android 安装包
 android-build:
     {{mygo}} build -platform android/arm64
+
+# 构建桌面安装包、签名更新和校验清单，不上传
+[macos]
+release-desktop:
+    #!/bin/bash
+    set -euo pipefail
+    : "${MYGO_UPDATER_PRIVATE_KEY:?Set MYGO_UPDATER_PRIVATE_KEY to the Shihen update signing key}"
+    command -v makensis >/dev/null || { echo "Install NSIS to build the Windows installers." >&2; exit 1; }
+    export GOFLAGS="${GOFLAGS:-} -buildvcs=false"
+    unset MYGO_INSPECTOR
+    {{mygo}} build -platform darwin/arm64,darwin/amd64,windows/amd64,windows/arm64,linux/amd64,linux/arm64 -o .tmp/release
+
+# 用发布密钥构建 Android APK 和 AAB，保持开发构建使用的配置不变
+release-android:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    : "${SHIHEN_ANDROID_KEYSTORE:?Set SHIHEN_ANDROID_KEYSTORE to the release keystore path}"
+    : "${MYGO_ANDROID_KEYSTORE_PASSWORD:?Set MYGO_ANDROID_KEYSTORE_PASSWORD}"
+    key=$(realpath "$SHIHEN_ANDROID_KEYSTORE")
+    test -f "$key" && test -r "$key" || { echo "Cannot read the release keystore." >&2; exit 1; }
+    mkdir -p .tmp
+    stage=$(mktemp -d .tmp/android-release.XXXXXX)
+    cp -R assets cmd internal resources go.mod go.sum LICENSE "$stage/"
+    jq --arg key "$key" '.android.keystore = $key | .android.keyAlias = "shihen"' mygo.json > "$stage/mygo.json"
+    export GOFLAGS="${GOFLAGS:-} -buildvcs=false"
+    unset MYGO_INSPECTOR
+    {{mygo}} build -platform android -o "$PWD/.tmp/release" "$stage"
+
+# 汇总两个构建环境的发布文件，核对清单并生成 SHA256SUMS
+release-assets:
+    bash scripts/release-assets.sh
