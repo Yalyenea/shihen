@@ -3,6 +3,7 @@ package storage
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 
 	"shihen/internal/domain"
@@ -43,6 +44,9 @@ func (s *store) readDailyAI(ctx context.Context, h *domain.History) error {
 		day := &h.Days[bucketIndex(h.Days, start)]
 		if day.AIByAgent == nil {
 			day.AIByAgent = make(map[string]domain.AIBucket)
+		} else if len(h.Hours) == 0 {
+			// Keep the cached day free of daily totals added after this query.
+			day.AIByAgent = maps.Clone(day.AIByAgent)
 		}
 		a := day.AIByAgent["claude"]
 		a.DailyTokens += tokens

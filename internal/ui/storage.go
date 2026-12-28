@@ -50,7 +50,7 @@ func storageOverview(st *appState) {
 						return
 					}
 					ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
-						ui.Text(storageSize(stats.SizeBytes)).Style(stKPIVal).Label(locales.Database()).Tooltip(locales.DatabaseSize(storageSize(stats.SizeBytes-stats.JournalBytes), storageSize(stats.JournalBytes)))
+						ui.Text(fmtBinarySize(stats.SizeBytes)).Style(stKPIVal).Label(locales.Database()).Tooltip(locales.DatabaseSize(fmtBinarySize(stats.SizeBytes-stats.JournalBytes), fmtBinarySize(stats.JournalBytes)))
 						ui.Text(locales.Database()).Style(stMuted)
 					})
 					details := locales.Records(fmtCount(stats.AppRows + stats.KeyRows + stats.SystemRows + stats.AppSysRows + stats.AIRows))
@@ -90,7 +90,7 @@ func storageOverview(st *appState) {
 						ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(6)).Children(func() {
 							ui.Box().Style(s.Width(s.Percent(100*float32(p.bytes)/float32(parts[0].bytes))), s.MinWidth(2), s.Height(s.Fill), s.Radius(3), s.Background(colAccent.Alpha(.74)))
 						})
-						ui.Box().Style(s.Width(80), s.Align(s.End)).Children(func() { ui.Text(storageSize(p.bytes)).Style(stNum) })
+						ui.Box().Style(s.Width(80), s.Align(s.End)).Children(func() { ui.Text(fmtBinarySize(p.bytes)).Style(stNum) })
 					})
 				}
 			})
@@ -257,17 +257,22 @@ func rollupSettings(st *appState) {
 			}
 		})
 	})
+	rule := func(period, detail string) {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(period).Style(stMuted, s.NoShrink(true))
+			ui.Spacer()
+			ui.Text(detail).Style(stMuted, s.TextAlign(s.End))
+		})
+	}
 	ui.Show(enabled, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(7), s.Padding(6, 0, 6, 0)).Children(func() {
-			for _, row := range [][2]string{{locales.RollupRecent(), locales.RollupDetail()}, {locales.RollupMedium(), locales.RollupMediumRates()}, {locales.RollupOld(), locales.RollupOldRates()}} {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.Text(row[0]).Style(stMuted)
-					ui.Spacer()
-					ui.Text(row[1]).Style(stNumMuted)
-				})
-			}
+			rule(locales.RollupFresh(), locales.RollupDetail())
+			rule(locales.RollupEarlier(), locales.RollupAppBudget())
+			rule(locales.RollupMedium(), locales.RollupMediumRates())
+			rule(locales.RollupOld(), locales.RollupOldRates())
 		})
 	})
+	rule(locales.QuotaHistoryLimit(), locales.QuotaHistoryRate())
 	ui.Dynamic(func() {
 		snap := st.snap.Get()
 		if snap == nil {

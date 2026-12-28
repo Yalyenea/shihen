@@ -487,13 +487,6 @@ func aiCollectionSettings(st *appState) {
 	})
 }
 
-func storageSize(n int64) string {
-	if n >= 1<<20 && n < 1<<30 {
-		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
-	}
-	return fmtBytes(n)
-}
-
 type monitorOption struct {
 	key   domain.ResourceMask
 	label string

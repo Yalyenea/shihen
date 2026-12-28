@@ -196,7 +196,7 @@ func newScanner(agent, home string, resume []domain.Cursor) *scanner {
 		if cur.Source != s.source {
 			continue
 		}
-		var c checkpoint
+		var c struct{ Salt string }
 		if json.Unmarshal([]byte(cur.Generation), &c) != nil || len(c.Salt) != 32 {
 			continue
 		}
@@ -436,7 +436,11 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 		if start == pos && !c.ZstdComplete {
 			return nil
 		}
-		data, err := json.Marshal(c)
+		saved := c
+		if c.ZstdComplete {
+			saved = checkpoint{Salt: c.Salt, File: c.File, UsageVersion: c.UsageVersion, ZstdComplete: true}
+		}
+		data, err := json.Marshal(saved)
 		if err != nil {
 			return err
 		}
@@ -452,7 +456,7 @@ func (s *scanner) scan(ctx context.Context, path string, from time.Time, emit fu
 		return nil
 	}
 	for ctx.Err() == nil {
-		line, n, err := completeLine(r)
+		line, n, err := transcriptLine(r, s.agent == "codex")
 		if err == io.EOF {
 			if !compressed || n == 0 {
 				c.ZstdComplete = compressed
@@ -517,14 +521,22 @@ func (d dbStamp) matches(other dbStamp) bool {
 	return d.from == other.from && sameStamp(d.db, other.db) && sameStamp(d.wal, other.wal)
 }
 
-// Never advance over a partial tail. Discard oversized lines in bounded chunks.
 func completeLine(r *bufio.Reader) ([]byte, int64, error) {
+	return transcriptLine(r, false)
+}
+
+// Never advance over a partial tail. Discard oversized lines in bounded chunks.
+func transcriptLine(r *bufio.Reader, codex bool) ([]byte, int64, error) {
 	var line []byte
 	var n int64
+	var skip bool
 	for {
 		part, err := r.ReadSlice('\n')
+		if n == 0 && err == bufio.ErrBufferFull && codex {
+			skip = unmeteredCodexLine(part)
+		}
 		n += int64(len(part))
-		if n <= 8<<20 {
+		if !skip && n <= 8<<20 {
 			if line == nil && err == nil {
 				return part, n, nil
 			}

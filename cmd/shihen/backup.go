@@ -22,7 +22,7 @@ func backupHost(manager *service.Backups, parent func() *mygo.Window, saveDir fu
 			}
 			if !folder {
 				opts.Title = locales.BackupPickFile()
-				opts.Filters = []mygo.FileFilter{{Name: locales.BackupFileType(), Extensions: []string{"db"}}}
+				opts.Filters = []mygo.FileFilter{{Name: locales.BackupFileType(), Extensions: []string{"db", "gz"}}}
 			}
 			paths, err := mygo.Dialog.Open(opts)
 			if errors.Is(err, mygo.ErrCanceled) || (err == nil && len(paths) == 0) {

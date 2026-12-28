@@ -14,6 +14,15 @@ import (
 )
 
 func (s *store) Read(ctx context.Context, w domain.Window) (domain.History, error) {
+	return s.read(ctx, w, false)
+}
+
+// Exports need all hours. Long dashboard ranges only draw days.
+func (s *store) ReadDashboard(ctx context.Context, w domain.Window) (domain.History, error) {
+	return s.read(ctx, w, true)
+}
+
+func (s *store) read(ctx context.Context, w domain.Window, dashboard bool) (domain.History, error) {
 	if w.Location == nil || w.ToMS < w.FromMS {
 		return domain.History{}, fmt.Errorf("invalid history window")
 	}
@@ -31,28 +40,34 @@ func (s *store) Read(ctx context.Context, w domain.Window) (domain.History, erro
 		w.FromMS = domain.DayStart(time.UnixMilli(first).In(w.Location), 0).UnixMilli()
 	}
 	h := domain.History{Window: w}
-	h.Hours, h.Days = buckets(w)
-	// Reuse the finished hours of the last range until a late write
+	daily := dashboard && w.Daily()
+	h.Hours, h.Days = splitBuckets(w, daily)
+	slots := h.Hours
+	if daily {
+		slots = h.Days
+	}
+	// Reuse the finished buckets of the last range until a late write
 	// invalidates them. Sessions crossing a boundary are resolved afresh.
 	cached := 0
-	for cached < min(len(s.hours), len(h.Hours)-1) {
-		old, next := s.hours[cached], h.Hours[cached]
+	for cached < min(len(s.intervals), len(slots)-1) {
+		old, next := s.intervals[cached], slots[cached]
 		if old.StartMS != next.StartMS || old.EndMS != next.EndMS {
 			break
 		}
 		cached++
 	}
-	copy(h.Hours, s.hours[:cached])
-	if err := s.readHours(ctx, h.Hours[cached:], w.FromMS); err != nil {
+	copy(slots, s.intervals[:cached])
+	if err := s.readSlots(ctx, slots[cached:], w.FromMS); err != nil {
 		return domain.History{}, err
 	}
-	if err := s.readAIIntervals(ctx, &h, cached); err != nil {
+	if err := s.readAIIntervals(ctx, &h, slots, cached); err != nil {
 		return domain.History{}, err
 	}
-	if len(h.Hours) > 1 {
-		s.hours = append(s.hours[:cached], h.Hours[cached:len(h.Hours)-1]...)
+	if len(slots) > 1 && len(slots) <= 366 {
+		clear(s.intervals[cached:])
+		s.intervals = append(s.intervals[:cached], slots[cached:len(slots)-1]...)
 	} else {
-		s.hours = nil
+		s.intervals = nil
 	}
 	if err := s.readSessions(ctx, &h); err != nil {
 		return domain.History{}, err
@@ -63,7 +78,7 @@ func (s *store) Read(ctx context.Context, w domain.Window) (domain.History, erro
 		idx := bucketIndex(h.Days, hour.StartMS)
 		day := &h.Days[idx]
 		mergeKeys(&day.Keys, hour.Keys)
-		mergeKeys(&h.Keys, hour.Keys)
+		h.HourlyKeyPeak = max(h.HourlyKeyPeak, hour.Keys.Total)
 		mergeAI(day, hour)
 		if hour.System != nil {
 			if daySys[idx] == nil {
@@ -73,16 +88,24 @@ func (s *store) Read(ctx context.Context, w domain.Window) (domain.History, erro
 		}
 	}
 	for i := range h.Days {
+		mergeKeys(&h.Keys, h.Days[i].Keys)
 		if daySys[i] != nil {
 			h.Days[i].System = daySys[i].Point()
+		}
+		if p := h.Days[i].System; p != nil {
 			if system == nil {
-				system = &domain.SystemSummary{AtMS: daySys[i].AtMS}
+				system = &domain.SystemSummary{AtMS: p.AtMS}
 			}
-			system.Add(*h.Days[i].System)
+			system.Add(*p)
 		}
 	}
 	if system != nil {
 		h.System = system.Point()
+	}
+	if daily && h.Keys.Total > 0 {
+		if err := s.readKeyPeak(ctx, &h); err != nil {
+			return domain.History{}, err
+		}
 	}
 	if err := s.readKeyDetails(ctx, &h); err != nil {
 		return domain.History{}, err
@@ -107,9 +130,19 @@ func (s *store) Read(ctx context.Context, w domain.Window) (domain.History, erro
 	return h, nil
 }
 
+func buckets(w domain.Window) (hours, days []domain.Bucket) { return splitBuckets(w, false) }
+
 // Advance by elapsed time to the next local clock hour or zone transition.
 // Reconstructing a repeated wall-clock time with time.Date loses one occurrence.
-func buckets(w domain.Window) (hours, days []domain.Bucket) {
+func splitBuckets(w domain.Window, daily bool) (hours, days []domain.Bucket) {
+	if daily {
+		for start := w.FromMS; start < w.ToMS; {
+			end := min(domain.DayStart(time.UnixMilli(start).In(w.Location), 1).UnixMilli(), w.ToMS)
+			days = append(days, domain.Bucket{StartMS: start, EndMS: end})
+			start = end
+		}
+		return
+	}
 	var lastDate string
 	for start := w.FromMS; start < w.ToMS; {
 		t := time.UnixMilli(start).In(w.Location)
@@ -224,8 +257,8 @@ func addSession(a *domain.Activity, x domain.Session, from, to int64) {
 
 // Pass local hour boundaries into SQLite so it returns at most one summary
 // per hour instead of buffering every minute of a 30-day window in Go.
-func (s *store) readHours(ctx context.Context, hours []domain.Bucket, fromMS int64) error {
-	for slots := range slices.Chunk(hours, 256) {
+func (s *store) readSlots(ctx context.Context, periods []domain.Bucket, fromMS int64) error {
+	for slots := range slices.Chunk(periods, 256) {
 		sql := `WITH slots(i,lo,hi) AS (VALUES ` + strings.TrimSuffix(strings.Repeat("(?,?,?),", len(slots)), ",") + ") "
 		args := make([]any, 0, len(slots)*3)
 		for i, h := range slots {
@@ -267,9 +300,9 @@ func (s *store) readHours(ctx context.Context, hours []domain.Bucket, fromMS int
 
 // Short ranges expose half-hour points. Read them once and merge them into
 // the existing hourly summaries used by exports and the activity dashboard.
-func (s *store) readAIIntervals(ctx context.Context, h *domain.History, cached int) error {
-	slots := h.Hours[cached:]
-	if h.Window.ToMS-h.Window.FromMS <= (36 * time.Hour).Milliseconds() {
+func (s *store) readAIIntervals(ctx context.Context, h *domain.History, periods []domain.Bucket, cached int) error {
+	slots := periods[cached:]
+	if !h.Window.Daily() {
 		for _, hour := range h.Hours {
 			for start := hour.StartMS; start < hour.EndMS; {
 				t := time.UnixMilli(start).In(h.Window.Location)
@@ -331,6 +364,29 @@ func (s *store) readAIIntervals(ctx context.Context, h *domain.History, cached i
 		if i >= cached {
 			mergeAI(&h.Hours[i], b)
 		}
+	}
+	return nil
+}
+
+// A daily chart still shows the busiest clock hour. Split at timezone
+// transitions so the two occurrences of a repeated hour remain distinct.
+func (s *store) readKeyPeak(ctx context.Context, h *domain.History) error {
+	w := h.Window
+	for start := w.FromMS; start < w.ToMS; {
+		t := time.UnixMilli(start).In(w.Location)
+		base := t.Truncate(time.Minute).Add(-time.Duration(t.Minute()) * time.Minute)
+		end := w.ToMS
+		if _, change := t.ZoneBounds(); change.After(t) {
+			end = min(end, change.UnixMilli())
+		}
+		rows, err := s.db.Query(ctx, `SELECT coalesce(max(hits),0) FROM (
+ SELECT sum(alpha+digit+enter_key+backspace+modifier+shortcut+arrow+space+other) hits
+ FROM key_stats WHERE minute_ms>=? AND minute_ms<? GROUP BY (minute_ms-?)/3600000)`, start, end, base.UnixMilli())
+		if err != nil {
+			return err
+		}
+		h.HourlyKeyPeak = max(h.HourlyKeyPeak, rows.Values[0][0].(int64))
+		start = end
 	}
 	return nil
 }

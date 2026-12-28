@@ -35,7 +35,7 @@ func (s *store) RollupAI(ctx context.Context, now time.Time) error {
 	if err != nil || !changed {
 		return err
 	}
-	s.hours, s.days = nil, nil
+	s.intervals, s.days = nil, nil
 	if s.file {
 		_, err = s.db.Query(ctx, "PRAGMA incremental_vacuum(1024)")
 	}

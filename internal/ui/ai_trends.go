@@ -109,7 +109,7 @@ func (st *appState) quotaTrend(h *domain.History, agent string, selected *ui.Sig
 }
 
 func trendCadence(h *domain.History) string {
-	if h.Window.ToMS-h.Window.FromMS > 36*3600000 && len(h.Days) > 0 {
+	if h.Window.Daily() && len(h.Days) > 0 {
 		return locales.AiDay()
 	}
 	if len(h.AIIntervals) > 0 {

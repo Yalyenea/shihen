@@ -45,3 +45,12 @@ func TestAppBatchBoundaries(t *testing.T) {
 		t.Fatal("merged across clear", a.batch.AppResources)
 	}
 }
+
+func TestAppHistoryResolution(t *testing.T) {
+	for _, tc := range []struct{ selected, period int }{{0, 60}, {1, 1}, {15, 15}, {60, 60}} {
+		cfg := domain.HistorySettings{AppMinutes: tc.selected}
+		if got := cfg.AppPeriod(); got != tc.period {
+			t.Fatalf("period %d: got %d minutes", tc.selected, got)
+		}
+	}
+}

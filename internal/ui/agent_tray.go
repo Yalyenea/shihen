@@ -76,7 +76,7 @@ func flyoutAgentMemory(snap *ui.Signal[*domain.Snapshot], shoot *screenshots, ju
 				ui.Row().Style(stInlineLink, s.Padding(4, 6), s.Align(s.Center), s.Gap(5)).Role(ui.RoleButton).Focusable().Label(locales.AgentLive()).Tooltip(locales.AgentLive()).
 					OnClick(func() { jump(Destination{Page: PageAI, Agent: "all"}) }).Children(func() {
 					ui.Icon(icoJump).Style(stChevron, s.TextColor(colMuted))
-					ui.Text(agentSize(agentMemoryTotal(current))).Style(stNum)
+					ui.Text(fmtBinarySize(agentMemoryTotal(current))).Style(stNum)
 				})
 			})
 			ui.Show(expanded, func() {
@@ -90,7 +90,7 @@ func flyoutAgentMemory(snap *ui.Signal[*domain.Snapshot], shoot *screenshots, ju
 								ui.Box().Style(s.Width(60)).Children(func() {
 									ui.Box().Style(s.Height(4), s.Width(s.Percent(100*float32(a.Memory)/float32(max(1, agents[0].Memory)))), s.Radius(2), s.Background(diskColors[i%len(diskColors)]))
 								})
-								ui.Text(agentSize(a.Memory)).Style(stNumMuted, s.Width(84), s.TextAlign(s.End))
+								ui.Text(fmtBinarySize(a.Memory)).Style(stNumMuted, s.Width(84), s.TextAlign(s.End))
 							} else {
 								ui.Text("—").Style(stNumMuted)
 							}

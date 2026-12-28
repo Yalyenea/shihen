@@ -12,12 +12,12 @@ import (
 
 func storageDelta(n int64) string {
 	if n < 0 {
-		return "−" + storageSize(-n)
+		return "−" + fmtBinarySize(-n)
 	}
 	if n > 0 {
-		return "+" + storageSize(n)
+		return "+" + fmtBinarySize(n)
 	}
-	return storageSize(0)
+	return fmtBinarySize(0)
 }
 
 // Only compare complete, non-overlapping weeks of daily observations. The
@@ -134,7 +134,7 @@ func growthChart(all []domain.StorageReading) {
 		slots = append(slots, domain.Bucket{StartMS: start.UnixMilli(), EndMS: domain.DayStart(today, i+1).UnixMilli()})
 		point := barDatum{Value: float64(v.Used()), HasData: ok}
 		if prior, exists := byDay[domain.DayStart(today, i-1).Format(time.DateOnly)]; ok && exists {
-			point.Tip = storageSize(v.Used()) + " · " + locales.GrowthChange() + " " + storageDelta(v.Used()-prior.Used())
+			point.Tip = fmtBinarySize(v.Used()) + " · " + locales.GrowthChange() + " " + storageDelta(v.Used()-prior.Used())
 		}
 		used = append(used, point)
 		free = append(free, barDatum{Value: float64(v.Free), HasData: ok})
@@ -142,5 +142,5 @@ func growthChart(all []domain.StorageReading) {
 	trendChart(locales.GrowthChart(), slots, []trendLine{
 		{name: locales.GrowthUsed(), color: colAccent, points: used},
 		{name: locales.StorageFree(), color: colTeal, points: free},
-	}, 0, func(v float64) string { return storageSize(int64(v)) })
+	}, 0, func(v float64) string { return fmtBinarySize(int64(v)) })
 }

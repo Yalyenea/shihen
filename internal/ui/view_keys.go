@@ -275,12 +275,7 @@ func keyCadence(st *appState) {
 				if snap == nil || snap.History == nil {
 					return ""
 				}
-				var peak int64
-				for _, b := range snap.History.Hours {
-					if b.Keys.Total > peak {
-						peak = b.Keys.Total
-					}
-				}
+				peak := snap.History.HourlyKeyPeak
 				if peak == 0 {
 					return ""
 				}
@@ -294,7 +289,7 @@ func keyCadence(st *appState) {
 				return
 			}
 			h := snap.History
-			useDays := h.Window.ToMS-h.Window.FromMS > 36*3600_000 && len(h.Days) > 0
+			useDays := h.Window.Daily() && len(h.Days) > 0
 			src := h.Hours
 			if useDays {
 				src = h.Days

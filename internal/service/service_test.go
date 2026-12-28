@@ -41,6 +41,7 @@ func (s *testStore) RollupAI(context.Context, time.Time) error {
 	s.aiRollups.Add(1)
 	return nil
 }
+func (s *testStore) CompactQuotas(context.Context, time.Time) (bool, error) { return false, nil }
 func (s *testStore) RollupSystem(context.Context, time.Time) (bool, error) {
 	return s.rollups.Add(1) == 1, nil
 }
@@ -65,6 +66,9 @@ func (s *testStore) ReadTray(_ context.Context, w domain.Window, q domain.TrayQu
 }
 func (s *testStore) Read(_ context.Context, w domain.Window) (domain.History, error) {
 	return domain.History{Window: w, AI: []domain.AITotal{{Requests: new(int64(len(s.writes)))}}}, nil
+}
+func (s *testStore) ReadDashboard(ctx context.Context, w domain.Window) (domain.History, error) {
+	return s.Read(ctx, w)
 }
 func (s *testStore) Write(ctx context.Context, b domain.Batch) error {
 	if err := ctx.Err(); err != nil {
@@ -231,6 +235,35 @@ func TestKeyboardToggleAndDrain(t *testing.T) {
 		}
 		if k := db.writes[0].Keys[0]; k.Chords[0] != 2 || k.ObservedMS != 200 || k.Counts.Total() != 2 {
 			t.Fatalf("lost final counters: %+v", k)
+		}
+	})
+}
+
+func TestQuotaOnlyImportIsBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := new(testStore)
+		src := testSource{"ai:test", func(ctx context.Context, _ []domain.Cursor, emit func(domain.Event) error) error {
+			for _, page := range []*domain.AIPage{
+				{Quotas: make([]domain.Quota, 256)},
+				{Cursors: make([]domain.Cursor, 256)},
+			} {
+				if err := emit(domain.Event{AI: page}); err != nil {
+					return err
+				}
+			}
+			<-ctx.Done()
+			return nil
+		}}
+		e := New(db, []domain.Collector{src})
+		e.SetAI(domain.AISettings{}.WithAgent("test", true))
+		e.SetRetentionDays(0)
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer e.Shutdown(t.Context())
+		synctest.Wait()
+		if len(db.writes) != 2 || len(db.writes[0].AI.Quotas) != 256 || len(db.writes[1].AI.Cursors) != 256 {
+			t.Fatal("import accumulated until the timed flush", len(db.writes))
 		}
 	})
 }

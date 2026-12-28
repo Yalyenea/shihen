@@ -529,7 +529,7 @@ func TestSettingsAndHostActions(t *testing.T) {
 	}
 
 	// Verify DBStats loaded asynchronously on Storage mount.
-	waitForText(t, tt, "2.0 MB")
+	waitForText(t, tt, "2.0 MiB")
 
 	// Status bar customization + General controls.
 	tab(trayTab(true))

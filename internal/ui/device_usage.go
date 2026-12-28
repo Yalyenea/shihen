@@ -39,7 +39,7 @@ func RemoteNotification(n remote.LoadNotice) (string, string) {
 			if *top.Memory == 0 {
 				continue
 			}
-			value = agentSize(*top.Memory)
+			value = fmtBinarySize(*top.Memory)
 		} else {
 			if *top.CPU < .05 {
 				continue
@@ -212,7 +212,7 @@ func usageColumns(st *appState, read func() remote.Usage, metric *ui.Signal[doma
 						if available&domain.Memory != 0 {
 							ui.Text(func() string {
 								if v := row.Get().Memory; v != nil {
-									return agentSize(*v)
+									return fmtBinarySize(*v)
 								}
 								return "—"
 							}).Style(stNum, s.TextAlign(s.End), s.When(func() bool { return metric.Get() == domain.Memory }, s.TextColor(color)))

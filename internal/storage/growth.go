@@ -25,12 +25,23 @@ func (s *store) RecordStorageDay(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Transaction(ctx, []sqlite.Statement{
+	batch := []sqlite.Statement{
+		{SQL: "DELETE FROM ai_space WHERE at_ms < ?", Args: []any{domain.DayStart(now, 1-domain.StorageHistoryDays).UnixMilli()}},
 		{SQL: "DELETE FROM storage_days WHERE day < ?", Args: []any{domain.DayStart(now, 1-domain.StorageHistoryDays).Format(time.DateOnly)}},
 		{SQL: `INSERT INTO storage_days(day,measured_ms,apps,keys,system,app_system,ai_usage,quotas,accounts,other,free,hourly_before,daily_before)
 		 SELECT ?,?,?,?,?,?,?,?,?,?,?,hourly_before,daily_before FROM system_rollup WHERE id=1`,
 			Args: []any{day, now.UnixMilli(), v.Apps, v.Keys, v.System, v.AppSystem, v.AIUsage, v.Quotas, v.Accounts, v.Other, v.Free}},
-	})
+	}
+	// Keep a full week plus a day on either side of the seven-day
+	// comparison. The older part of the directory chart only uses day ends.
+	for i := 1 - domain.StorageHistoryDays; i < -8; i++ {
+		batch = append(batch, sqlite.Statement{
+			SQL: `DELETE FROM ai_space WHERE at_ms>=?1 AND at_ms<?2 AND (at_ms,agent) NOT IN
+ (SELECT max(at_ms),agent FROM ai_space WHERE at_ms>=?1 AND at_ms<?2 GROUP BY agent)`,
+			Args: []any{domain.DayStart(now, i).UnixMilli(), domain.DayStart(now, i+1).UnixMilli()},
+		})
+	}
+	_, err = s.db.Transaction(ctx, batch)
 	return err
 }
 

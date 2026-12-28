@@ -38,10 +38,10 @@ type HistorySettings struct {
 // AppPeriod groups new per-app totals without changing live sampling.
 func (s HistorySettings) AppPeriod() int {
 	switch s.AppMinutes {
-	case 1, 60:
+	case 1, 15, 60:
 		return s.AppMinutes
 	default:
-		return 15
+		return 60
 	}
 }
 

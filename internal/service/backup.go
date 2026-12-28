@@ -52,6 +52,7 @@ func (b *Backups) Restore(ctx context.Context, path, scope string) (domain.Resto
 			r.activeAgentAlerts()
 			r.reloadReports(ctx, false)
 			r.nextAIRollup = time.Time{}
+			r.nextQuotaRollup = time.Time{}
 		}
 		r.nextRollup = time.Time{}
 		r.History = nil

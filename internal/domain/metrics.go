@@ -181,6 +181,8 @@ type AppResourceFrame struct {
 type AppResourceMinute struct {
 	Omitted        ResourceMask
 	MinuteMS       int64
+	FirstMinute    int64 // Offset within the sampling period.
+	LastMinute     int64
 	AppID          string
 	Name           string
 	Samples        int64

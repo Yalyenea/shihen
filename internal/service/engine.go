@@ -270,7 +270,7 @@ func (e *Engine) Start(parent context.Context) error {
 	e.cancel, e.abort = cancel, abort
 	e.mu.Unlock()
 
-	r := &runner{Engine: e, events: make(chan message, 128), ioCtx: ioCtx}
+	r := &runner{Engine: e, events: make(chan message, 32), ioCtx: ioCtx}
 	if err := r.initialize(ctx); err != nil {
 		e.finish(err)
 		return e.err
@@ -344,6 +344,8 @@ type runner struct {
 	dayStartMS                 int64
 	nextRollup                 time.Time
 	nextAIRollup               time.Time
+	nextQuotaRollup            time.Time
+	rollingQuotas              bool
 	retryBackup                time.Time
 	dirty                      bool
 	activityDirty              bool
@@ -471,6 +473,9 @@ func (r *runner) startAI(ctx context.Context, c domain.Collector) {
 		c = src.WithQuotaRequests(p.request)
 	}
 	r.launch(child, c)
+	// The scanner owns its checkpoints now. A restart reads committed
+	// positions again and overlays the pending batch above.
+	delete(r.resume, id)
 }
 
 func (r *runner) prune(ctx context.Context, cutoff int64) bool {
@@ -717,6 +722,8 @@ func (r *runner) run(ctx context.Context) error {
 	r.controls(ctx)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	lastLiveTick := time.Now().Unix()
+	statusChanged := false
 	next := time.Now().Add(flushInterval)
 	r.activityDirty = true
 	if !r.view.trayOnly {
@@ -752,7 +759,12 @@ func (r *runner) run(ctx context.Context) error {
 			r.receiveAgentSpace(spaces)
 			push = true
 		case m := <-events:
+			previousAlerts := r.Agents.Alerts
 			r.accept(m)
+			statusChanged = statusChanged || m.event.Status != nil || m.exited
+			if !slices.EqualFunc(previousAlerts, r.Agents.Alerts, domain.AgentAlert.SameEvent) {
+				push = true
+			}
 			if m.event.QuotaRefreshed {
 				if poll := r.quotaPolls[m.source]; poll != nil {
 					poll.busy = false
@@ -771,9 +783,17 @@ func (r *runner) run(ctx context.Context) error {
 				push = true
 			}
 			r.scanAgentSpace(ctx, now)
+			// Keep housekeeping on the one-second ticker. Publishing a
+			// duplicate live frame keeps the renderer and its surfaces busy.
 			if !r.view.trayOnly || r.view.panel {
-				push = true
+				elapsed := now.Unix() - lastLiveTick
+				if elapsed < 0 || elapsed >= int64(r.recording.Refresh.Seconds()) {
+					lastLiveTick = now.Unix()
+					push = true
+				}
+				push = push || statusChanged
 			}
+			statusChanged = false
 			if r.retry.IsZero() && r.LastCommitMS == 0 && now.After(r.last) {
 				// Include the first still-open session before the next app poll.
 				r.extend(now)
@@ -824,6 +844,9 @@ func (r *runner) run(ctx context.Context) error {
 			if r.retry.IsZero() && !now.Before(r.nextAIRollup) {
 				r.rollupAI(ctx, now)
 			}
+			if r.retry.IsZero() && !now.Before(r.nextQuotaRollup) {
+				r.rollupQuotas(ctx, now)
+			}
 			if r.recording.AutoRollup && r.retry.IsZero() && !now.Before(r.nextRollup) {
 				r.rollup(ctx, now)
 			}
@@ -834,7 +857,10 @@ func (r *runner) run(ctx context.Context) error {
 		if !r.retry.IsZero() {
 			periodic = !time.Now().Before(r.retry)
 		}
-		if periodic || (r.retry.IsZero() && len(r.batch.AI.Usage) >= 256) {
+		// Quota-only imports and completed archives can produce thousands
+		// of samples or checkpoints without a single new usage event.
+		page := &r.batch.AI
+		if periodic || r.retry.IsZero() && max(len(page.Usage), len(page.Quotas), len(page.Cursors)) >= 256 {
 			first := r.LastCommitMS == 0
 			if err := r.commit(); err != nil {
 				r.report(domain.Status{Source: "storage", Capability: "write", State: domain.Error, Detail: "commit_failed"})
@@ -893,6 +919,21 @@ func (r *runner) rollupAI(ctx context.Context, now time.Time) {
 	r.Status = slices.DeleteFunc(r.Status, func(s domain.Status) bool { return s.Source == "storage" && s.Capability == "ai_rollup" })
 	r.nextAIRollup = until.Add(domain.AIUsageInterval + aiImportDelay)
 	r.dirty = true
+}
+
+func (r *runner) rollupQuotas(ctx context.Context, now time.Time) {
+	more, err := r.store.CompactQuotas(ctx, now)
+	r.rollingQuotas = more && err == nil
+	if err != nil {
+		r.report(domain.Status{Source: "storage", Capability: "quota_rollup", State: domain.Error, Detail: "ai_rollup_failed"})
+		r.nextQuotaRollup = now.Add(5 * time.Minute)
+		return
+	}
+	r.Status = slices.DeleteFunc(r.Status, func(s domain.Status) bool { return s.Source == "storage" && s.Capability == "quota_rollup" })
+	if !more {
+		r.nextQuotaRollup = now.Add(domain.AIUsageInterval)
+		r.dirty = true
+	}
 }
 
 func (r *runner) clearRollupError() {
@@ -975,6 +1016,9 @@ func (r *runner) commit() error {
 	}
 	if len(b.AI.Quotas) > 0 {
 		r.quotasDirty = true
+		if slices.ContainsFunc(b.AI.Quotas, func(q domain.Quota) bool { return q.AtMS < now.Add(-48*time.Hour).UnixMilli() }) {
+			r.nextQuotaRollup = now.Add(aiImportDelay)
+		}
 	}
 	r.batch = domain.Batch{}
 	r.LastCommitMS = now.UnixMilli()
@@ -989,7 +1033,7 @@ func (r *runner) read(ctx context.Context) error {
 	if r.view.trayOnly {
 		h, err = r.store.ReadTray(ctx, w, r.view.query)
 	} else {
-		h, err = r.store.Read(ctx, w)
+		h, err = r.store.ReadDashboard(ctx, w)
 	}
 	if err != nil {
 		return fmt.Errorf("read dashboard: %w", err)
@@ -1015,6 +1059,7 @@ func (r *runner) publish() {
 	r.AsOfMS = time.Now().UnixMilli()
 	r.trimRecent(r.AsOfMS)
 	snap := r.Snapshot
+	snap.RollingUp = r.RollingUp || r.rollingQuotas
 	for _, id := range r.ai.EnabledAgents {
 		if p := r.quotaPolls["ai:"+id]; p != nil {
 			snap.QuotaSources = append(snap.QuotaSources, domain.QuotaSource{Agent: id, Refreshing: p.busy})

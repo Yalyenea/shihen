@@ -428,6 +428,21 @@ func fmtCount(n int64) string {
 	}
 }
 
+func fmtBinarySize(bytes int64) string {
+	switch {
+	case bytes < 0:
+		return "—"
+	case bytes >= 1<<30:
+		return fmt.Sprintf("%.2f GiB", float64(bytes)/(1<<30))
+	case bytes >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(bytes)/(1<<20))
+	case bytes >= 1<<10:
+		return fmt.Sprintf("%.0f KiB", float64(bytes)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", bytes)
+	}
+}
+
 func fmtBytes(b int64) string {
 	if b < 0 {
 		return "—"

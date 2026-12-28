@@ -269,7 +269,8 @@ func (a *aggregate) appResources(f domain.AppResourceFrame) {
 	}
 	// Align to local time so an hourly bucket never crosses local midnight.
 	at := time.UnixMilli(f.AtMS)
-	minuteMS := at.Truncate(time.Minute).Add(-time.Duration(at.Minute()%a.recording.AppPeriod()) * time.Minute).UnixMilli()
+	offset := int64(at.Minute() % a.recording.AppPeriod())
+	minuteMS := at.Truncate(time.Minute).UnixMilli() - offset*60000
 	// Commit and clear both drop the slice. Keep its index intact on a failed write.
 	if a.batch.AppResources == nil {
 		a.batch.AppResources = make([]domain.AppResourceMinute, 0, len(f.Apps))
@@ -316,6 +317,10 @@ func (a *aggregate) appResources(f domain.AppResourceFrame) {
 			})
 		}
 		total := &a.batch.AppResources[i]
+		if total.Samples == 0 || offset < total.FirstMinute {
+			total.FirstMinute = offset
+		}
+		total.LastMinute = max(total.LastMinute, offset)
 		total.Name = app.Name
 		total.Samples++
 		total.ObservedMS += f.IntervalMS

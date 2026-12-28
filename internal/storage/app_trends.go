@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"shihen/internal/domain"
 )
@@ -37,7 +36,7 @@ func (s *store) ReadAppTrends(ctx context.Context, h *domain.History, metric dom
 	}
 	in := "(" + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + ")"
 	w := h.Window
-	out.Daily = w.ToMS-w.FromMS > (36 * time.Hour).Milliseconds()
+	out.Daily = w.Daily()
 	if !out.Daily && metric != domain.ActivityMonitor {
 		// A daily aggregate must never appear as a spike at midnight.
 		r, err := s.db.Query(ctx, `SELECT EXISTS(SELECT 1 FROM resource_identities a CROSS JOIN app_sys_metrics m ON m.app_key=a.id

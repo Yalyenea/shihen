@@ -2,7 +2,6 @@ package ui
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strconv"
 
@@ -68,21 +67,6 @@ func agentData(st *appState) domain.AgentResources {
 		return f.Agents
 	}
 	return domain.AgentResources{}
-}
-
-func agentSize(bytes int64) string {
-	switch {
-	case bytes < 0:
-		return "—"
-	case bytes >= 1<<30:
-		return fmt.Sprintf("%.2f GiB", float64(bytes)/(1<<30))
-	case bytes >= 1<<20:
-		return fmt.Sprintf("%.1f MiB", float64(bytes)/(1<<20))
-	case bytes >= 1<<10:
-		return fmt.Sprintf("%.0f KiB", float64(bytes)/(1<<10))
-	default:
-		return fmt.Sprintf("%d B", bytes)
-	}
 }
 
 func agentOverview(st *appState, ids []string) {
@@ -171,7 +155,7 @@ func agentRows(ids []string, d domain.AgentResources, metric domain.ResourceMask
 		}
 		for _, v := range d.Spaces {
 			if v.Reading.Agent == id && v.Reading.AtMS > 0 {
-				r.space = agentSize(v.Reading.Bytes)
+				r.space = fmtBinarySize(v.Reading.Bytes)
 				if v.Partial {
 					r.space += "+"
 				}
@@ -357,7 +341,7 @@ func agentValues(cpu float64, mem int64, off, available domain.ResourceMask, cpu
 		pct = percentTrend(cpu)
 	}
 	if off&domain.Memory == 0 {
-		ram = agentSize(mem)
+		ram = fmtBinarySize(mem)
 	}
 	if available&domain.CPU != 0 {
 		agentNumber(pct, cpuHigh)

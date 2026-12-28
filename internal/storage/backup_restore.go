@@ -132,6 +132,11 @@ func (s *store) mergeBackup(ctx context.Context, path, scope string, apply bool)
 				if _, err := tx.Execute("UPDATE system_rollup SET hourly_before=0,daily_before=0"); err != nil {
 					return err
 				}
+				if group.scope == "ai" && added > 0 {
+					if _, err := tx.Execute("UPDATE ai_history SET quota_before_ms=1 WHERE quota_before_ms>0"); err != nil {
+						return err
+					}
+				}
 			}
 			plan.Added += added
 			for _, t := range group.counts {
@@ -172,7 +177,7 @@ func (s *store) mergeBackup(ctx context.Context, path, scope string, apply bool)
 	if err != nil {
 		return domain.RestorePreview{}, err
 	}
-	s.hours, s.days = nil, nil
+	s.intervals, s.days = nil, nil
 	return plan, nil
 }
 
@@ -186,7 +191,11 @@ func copySnapshot(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(out, in)
+	if strings.EqualFold(filepath.Ext(src), ".gz") {
+		err = unpackSnapshot(out, in)
+	} else {
+		_, err = io.Copy(out, in)
+	}
 	return errors.Join(err, out.Close())
 }
 
@@ -282,7 +291,7 @@ var restoreGroups = []struct {
 			"INSERT OR IGNORE INTO resource_apps(app_id,app_name) SELECT app_id,app_name FROM src_resource_apps",
 			"CREATE UNIQUE INDEX temp.restore_apps ON src_resource_apps(id)",
 			`INSERT INTO app_sys_metrics SELECT a.minute_ms,r.id,a.omitted,a.samples,a.observed_ms,a.cpu_ms,a.gpu_ms,
-		 a.mem_bytes_sum,a.mem_bytes_max,a.disk_read_bytes,a.disk_write_bytes,a.net_rx_bytes,a.net_tx_bytes,a.rollup_end_ms
+		 a.mem_bytes_sum,a.mem_bytes_max,a.disk_read_bytes,a.disk_write_bytes,a.net_rx_bytes,a.net_tx_bytes,a.rollup_end_ms,a.first_minute,a.last_minute
 		 FROM src_app_sys_metrics a JOIN src_resource_apps b ON a.app_key=b.id JOIN resource_apps r USING(app_id,app_name)
 		 WHERE NOT EXISTS(SELECT 1 FROM app_sys_metrics m WHERE m.app_key=r.id AND m.omitted=a.omitted
 		  AND m.minute_ms>=a.minute_ms AND m.minute_ms<coalesce(a.rollup_end_ms,a.minute_ms+60000))

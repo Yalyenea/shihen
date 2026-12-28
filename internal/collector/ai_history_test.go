@@ -1,8 +1,10 @@
 package collector
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,8 +41,33 @@ func TestCodexCompressedHistory(t *testing.T) {
 	if len(again) != 1 || len(again[0].Usage) != 1 || again[0].Usage[0].EventID != pages[0].Usage[0].EventID {
 		t.Fatal("compression changed the event ID")
 	}
+	var saved checkpoint
+	if json.Unmarshal([]byte(again[0].Cursors[0].Generation), &saved) != nil || !saved.ZstdComplete || saved.Session != "" || saved.Total != nil || saved.Salt != s.salt {
+		t.Fatal("completed archive retained parser state or lost its identity")
+	}
 	if got := scanPages(t, newScanner("codex", home, again[0].Cursors), usageStart); len(got) != 0 {
 		t.Fatal("replayed compressed session")
+	}
+}
+
+func TestLargeCodexMessagesKeepCursorOffsets(t *testing.T) {
+	body := strings.Repeat("x", 1024)
+	for _, head := range []string{
+		`{"type":"response_item","payload":{"type":"function_call_output","output":"`,
+		`{"timestamp":"2026-12-01T00:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"`,
+	} {
+		msg := head + body + `"}}` + "\n"
+		record := `{"payload":{"type":"token_count","unrelated":"` + body + `"},"type":"event_msg"}` + "\n"
+		r := bufio.NewReaderSize(strings.NewReader(msg+record+msg[:len(msg)-1]), 128)
+		if b, n, err := transcriptLine(r, true); err != nil || n != int64(len(msg)) || b != nil {
+			t.Fatal("large message retained or cursor drifted", len(b), n, err)
+		}
+		if b, n, err := transcriptLine(r, true); err != nil || n != int64(len(record)) || string(b) != record {
+			t.Fatal("lost accounting record after message", len(b), n, err)
+		}
+		if _, _, err := transcriptLine(r, true); err != io.EOF {
+			t.Fatal("advanced over partial tail", err)
+		}
 	}
 }
 

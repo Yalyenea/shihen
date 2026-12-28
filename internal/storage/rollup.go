@@ -10,6 +10,8 @@ import (
 	"shihen/internal/domain"
 )
 
+const appHistoryBudget = 2 << 20
+
 // RollupSystem advances at most one local date per tick. The two cursors move
 // with the data in the same transaction, so restarts skip completed work.
 func (s *store) RollupSystem(ctx context.Context, now time.Time) (bool, error) {
@@ -56,29 +58,70 @@ func (s *store) RollupSystem(ctx context.Context, now time.Time) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if more {
-		s.hours = nil
-	}
-	if s.file {
-		// Bound each maintenance pass even after a large backlog. Leave a
-		// small reserve for new writes instead of moving pages every day.
-		rows, err := s.db.Query(ctx, "PRAGMA freelist_count")
+	if !more && s.file {
+		more, err = s.rollupLargeAppHistory(ctx, now)
 		if err != nil {
 			return false, err
 		}
-		if free := rows.Values[0][0].(int64); free > 128 {
-			if _, err := s.db.Query(ctx, "PRAGMA incremental_vacuum(512)"); err != nil {
-				return false, err
-			}
-			more = more || free > 640
-		}
 	}
-	return more, nil
+	if more {
+		s.intervals = nil
+	}
+	pages, err := s.reclaimPages(ctx)
+	return more || pages, err
+}
+
+// The finest per-app trend uses clock hours. For a large history, keep
+// the original samples near rolling window edges and coalesce older hours.
+// RollupSystem is only scheduled while the user has auto-rollup enabled.
+func (s *store) rollupLargeAppHistory(ctx context.Context, now time.Time) (bool, error) {
+	end := now.Add(-48 * time.Hour)
+	end = end.Truncate(time.Minute).Add(-time.Duration(end.Minute()) * time.Minute)
+	first, err := s.db.Query(ctx, `SELECT min(minute_ms) FROM app_sys_metrics
+ WHERE minute_ms>=? AND minute_ms<? AND rollup_end_ms IS NULL`, domain.RetentionCutoff(now, 7), end.UnixMilli())
+	if err != nil {
+		return false, err
+	}
+	at, ok := first.Values[0][0].(int64)
+	if !ok {
+		return false, nil
+	}
+	space, err := s.space(ctx)
+	if err != nil || space.AppSystem < appHistoryBudget {
+		return false, err
+	}
+	t := time.UnixMilli(at).In(now.Location())
+	w := domain.Window{FromMS: domain.DayStart(t, 0).UnixMilli(), ToMS: min(domain.DayStart(t, 1).UnixMilli(), end.UnixMilli()), Location: now.Location()}
+	hours, _ := buckets(w)
+	err = s.db.TransactionFunc(ctx, func(tx *sqlite.Tx) error {
+		return mergeSlots(tx, "app_sys_metrics", rollupAppsSQL, hours)
+	})
+	return err == nil, err
+}
+
+// Bound each maintenance pass even after a large backlog. Leave a
+// small reserve for new writes instead of moving pages every day.
+func (s *store) reclaimPages(ctx context.Context) (bool, error) {
+	if !s.file {
+		return false, nil
+	}
+	rows, err := s.db.Query(ctx, "PRAGMA freelist_count")
+	if err != nil {
+		return false, err
+	}
+	free := rows.Values[0][0].(int64)
+	if free <= 32 {
+		return false, nil
+	}
+	_, err = s.db.Query(ctx, "PRAGMA incremental_vacuum(512)")
+	return free > 544, err
 }
 
 const rollupAppsSQL = ` SELECT lo,app_key,omitted,sum(samples),sum(observed_ms),
  sum(cpu_ms),sum(gpu_ms),sum(mem_bytes_sum),max(mem_bytes_max),sum(disk_read_bytes),
- sum(disk_write_bytes),sum(net_rx_bytes),sum(net_tx_bytes),hi
+ sum(disk_write_bytes),sum(net_rx_bytes),sum(net_tx_bytes),hi,
+ (min(minute_ms+coalesce(first_minute,0)*60000)-lo)/60000,
+ (max(coalesce(minute_ms+last_minute*60000,rollup_end_ms-60000,minute_ms))-lo)/60000
  FROM slots JOIN app_sys_metrics ON minute_ms>=lo AND minute_ms<hi
  GROUP BY lo,app_key,omitted`
 

@@ -28,6 +28,9 @@ type Window struct {
 	Location *time.Location
 }
 
+// Daily is the common chart resolution once a range exceeds 36 hours.
+func (w Window) Daily() bool { return w.ToMS-w.FromMS > (36 * time.Hour).Milliseconds() }
+
 // ResolveWindow applies the same local calendar and rolling bounds to views and exports.
 func ResolveWindow(now time.Time, r Range, customFromMS, customToMS int64) Window {
 	// A just-committed sample can have exactly the reader's millisecond.
@@ -168,6 +171,7 @@ type History struct {
 	PartialAI     bool `json:",omitempty"`
 	System        *SystemPoint
 	Keys          Keyboard
+	HourlyKeyPeak int64 `json:"-"`
 	Hours         []Bucket
 	AIIntervals   []Bucket `json:"-"`
 	Days          []Bucket

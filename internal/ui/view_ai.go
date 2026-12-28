@@ -309,7 +309,7 @@ func aiTrend(st *appState, h *domain.History, agent string, a aiAggregate, barsM
 			}
 		})
 		slots := trendSlots(h)
-		days := h.Window.ToMS-h.Window.FromMS > (36*time.Hour).Milliseconds() || a.daily > 0
+		days := h.Window.Daily() || a.daily > 0
 		if days && len(h.Days) > 0 {
 			slots = h.Days
 		}

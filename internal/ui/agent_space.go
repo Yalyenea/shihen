@@ -67,7 +67,7 @@ func agentFolders(st *appState) {
 					if spaces := sorted.Get(); len(spaces) > 0 {
 						size, _ := folderShares(spaces)
 						ui.Text(locales.AgentTotal()).Style(stMicroLabel)
-						ui.Text(agentSize(size)).Style(stKPIVal, s.FontSize(23)).Tooltip(fmtDiskBytes(size))
+						ui.Text(fmtBinarySize(size)).Style(stKPIVal, s.FontSize(23)).Tooltip(fmtDiskBytes(size))
 					}
 				})
 				ui.Spacer()
@@ -157,7 +157,7 @@ func folderRankings(st *appState, spaces []domain.AgentSpace, readings []domain.
 			id := v.Reading.Agent
 			ui.Box().Style(s.Width(s.Percent(100*float32(v.Reading.Bytes)/float32(total))), s.Height(8), s.Background(diskColors[i%len(diskColors)]), s.Cursor(s.CursorPointer),
 				s.When(func() bool { return hover.Get() == id }, s.Height(12)), s.When(func() bool { return hover.Get() != "" && hover.Get() != id }, s.Opacity(.45))).
-				Tooltip(friendlyAgent(id, "") + " · " + agentSize(v.Reading.Bytes)).OnHover(linkHover(id)).OnClick(func() { selected.Set(id) })
+				Tooltip(friendlyAgent(id, "") + " · " + fmtBinarySize(v.Reading.Bytes)).OnHover(linkHover(id)).OnClick(func() { selected.Set(id) })
 		}
 	})
 	width := settingsWidth(st)
@@ -220,7 +220,7 @@ func folderRankings(st *appState, spaces []domain.AgentSpace, readings []domain.
 						ui.Icon(icoChevronRight).Style(stChevron, s.TextColor(colSubtle), s.When(active, s.TextColor(colAccent)))
 					})
 					ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
-						val := agentSize(p.Bytes)
+						val := fmtBinarySize(p.Bytes)
 						if v.Partial {
 							val += "+"
 						}
@@ -265,10 +265,10 @@ func folderChanges(space domain.AgentSpace, readings []domain.AgentReading) (str
 			return "—"
 		}
 		if n < 0 {
-			return "−" + agentSize(-n)
+			return "−" + fmtBinarySize(-n)
 		}
 		if n > 0 {
-			return "+" + agentSize(n)
+			return "+" + fmtBinarySize(n)
 		}
 		return "0 B"
 	}
@@ -320,14 +320,14 @@ func agentTrend(spaces []domain.AgentSpace, readings []domain.AgentReading, expa
 		line := trendLine{name: friendlyAgent(v.Reading.Agent, ""), color: diskColors[i%len(diskColors)]}
 		for _, slot := range slots {
 			n, ok := days[slot.StartMS]
-			line.points = append(line.points, barDatum{Value: float64(n), HasData: ok, Tip: agentSize(n)})
+			line.points = append(line.points, barDatum{Value: float64(n), HasData: ok, Tip: fmtBinarySize(n)})
 		}
 		lines = append(lines, line)
 	}
 	if len(lines) > 0 {
 		resourceDisclosure(locales.AgentFolderTrend(), 0, expanded)
 		ui.Show(expanded, func() {
-			trendChart(locales.AgentFolderTrend(), slots, lines, 0, func(n float64) string { return agentSize(int64(n)) })
+			trendChart(locales.AgentFolderTrend(), slots, lines, 0, func(n float64) string { return fmtBinarySize(int64(n)) })
 		})
 	}
 }
@@ -358,9 +358,9 @@ func agentDirectory(st *appState, path string, reload *ui.Signal[int], busy *ui.
 			return
 		}
 		if scan.root.Bytes == 0 {
-			ui.Text(fmt.Sprintf("%s · %s", path, agentSize(0))).Style(stMuted)
+			ui.Text(fmt.Sprintf("%s · %s", path, fmtBinarySize(0))).Style(stMuted)
 			return
 		}
-		st.browseDirectory(scan, agentSize, &trail)
+		st.browseDirectory(scan, fmtBinarySize, &trail)
 	})
 }

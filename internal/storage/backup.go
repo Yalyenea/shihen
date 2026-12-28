@@ -121,6 +121,13 @@ func (s *store) snapshot(ctx context.Context, prefix, name string) (string, erro
 	if err := verifySnapshot(ctx, tmp); err != nil {
 		return "", err
 	}
+	if name != "" && n >= compressBackupAt {
+		path := filepath.Join(dir, name+".gz")
+		if err := archiveSnapshot(tmp, path); err != nil {
+			return "", err
+		}
+		return path, nil
+	}
 	if name == "" {
 		name = strings.TrimSuffix(strings.TrimPrefix(filepath.Base(tmp), "."), ".tmp") + ".db"
 	}
@@ -179,6 +186,7 @@ func (s *store) ScheduledBackup(ctx context.Context, now time.Time) error {
 	id := sha256.Sum256([]byte(host + "\x00" + path))
 	prefix := fmt.Sprintf("shihen-%x-", id[:6])
 	year, week := now.ISOWeek()
+	var today string
 	for _, plan := range []struct {
 		label, stamp, pattern string
 		keep                  int
@@ -189,20 +197,28 @@ func (s *store) ScheduledBackup(ctx context.Context, now time.Time) error {
 		head := prefix + plan.label + "-"
 		name := head + plan.stamp + ".db"
 		dir := s.backupRoot()
-		if info, e := os.Lstat(filepath.Join(dir, name)); errors.Is(e, os.ErrNotExist) {
-			if _, err := s.snapshot(ctx, head, name); err != nil {
+		path := filepath.Join(dir, name)
+		exists, err := scheduledExists(path)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			linked, err := linkArchive(today, path)
+			if err != nil {
 				return err
 			}
-		} else if e != nil {
-			return e
-		} else if !info.Mode().IsRegular() || info.Size() == 0 {
-			return errors.New("invalid backup destination")
+			if !linked {
+				today, err = s.snapshot(ctx, head, name)
+				if err != nil {
+					return err
+				}
+			}
 		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
 		}
-		pattern := regexp.MustCompile("^" + head + plan.pattern + `\.db$`)
+		pattern := regexp.MustCompile("^" + head + plan.pattern + `\.db(\.gz)?$`)
 		for i := len(entries) - 1; i >= 0; i-- {
 			entry := entries[i]
 			if entry.Type().IsRegular() && pattern.MatchString(entry.Name()) {

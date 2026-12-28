@@ -35,14 +35,14 @@ func (s *store) Write(ctx context.Context, b domain.Batch) error {
 	for _, u := range b.AI.Usage {
 		s.invalidateDays(u.AtMS)
 	}
-	if len(s.hours) > 0 {
-		end := s.hours[len(s.hours)-1].EndMS
+	if len(s.intervals) > 0 {
+		end := s.intervals[len(s.intervals)-1].EndMS
 		if len(b.AI.ReplacedCodexIDs) > 0 ||
 			slices.ContainsFunc(b.AI.Quotas, func(q domain.Quota) bool { return q.AtMS < end }) ||
 			slices.ContainsFunc(b.AI.Usage, func(u domain.Usage) bool { return u.AtMS < end }) ||
 			slices.ContainsFunc(b.Keys, func(k domain.KeyMinute) bool { return k.MinuteMS < end }) ||
 			slices.ContainsFunc(b.System, func(p domain.SystemPoint) bool { return p.AtMS < end }) {
-			s.hours = nil
+			s.intervals = nil
 		}
 	}
 	return s.db.TransactionFunc(ctx, func(tx *sqlite.Tx) error {
@@ -64,8 +64,8 @@ func (s *store) Write(ctx context.Context, b domain.Batch) error {
 				return err
 			}
 		}
-		// A block uses 14 parameters per row, below even SQLite's older 999-variable limit.
-		for block := range slices.Chunk(b.AppResources, 64) {
+		// A block uses 16 parameters per row, below even SQLite's older 999-variable limit.
+		for block := range slices.Chunk(b.AppResources, 60) {
 			if err := writeAppResources(tx, block); err != nil {
 				return err
 			}
@@ -123,7 +123,7 @@ func writeKeys(tx *sqlite.Tx, m domain.KeyMinute) error {
 
 func writeAppResources(tx *sqlite.Tx, block []domain.AppResourceMinute) error {
 	names := make([]any, 0, 2*len(block))
-	rows := make([]any, 0, 14*len(block))
+	rows := make([]any, 0, 16*len(block))
 	for _, r := range block {
 		names = append(names, r.AppID, r.Name)
 		metric := func(kind domain.ResourceMask, v int64) any {
@@ -136,19 +136,19 @@ func writeAppResources(tx *sqlite.Tx, block []domain.AppResourceMinute) error {
 			metric(domain.CPU, r.CPUMS), metric(domain.GPU, r.GPUMS),
 			metric(domain.Memory, r.MemBytesSum), metric(domain.Memory, r.MemBytesMax),
 			metric(domain.Disk, r.DiskReadBytes), metric(domain.Disk, r.DiskWriteBytes),
-			metric(domain.Network, r.NetRxBytes), metric(domain.Network, r.NetTxBytes))
+			metric(domain.Network, r.NetRxBytes), metric(domain.Network, r.NetTxBytes), r.FirstMinute, r.LastMinute)
 	}
 	values := func(group string) string { return strings.TrimSuffix(strings.Repeat(group+",", len(block)), ",") }
 	if _, err := tx.Execute("INSERT INTO resource_apps(app_id,app_name) VALUES "+values("(?,?)")+" ON CONFLICT DO NOTHING", names...); err != nil {
 		return err
 	}
 	_, err := tx.Execute(`WITH readings(minute_ms,app_id,app_name,omitted,samples,observed_ms,cpu_ms,gpu_ms,
- mem_bytes_sum,mem_bytes_max,disk_read_bytes,disk_write_bytes,net_rx_bytes,net_tx_bytes)
- AS (VALUES `+values("(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")+`)
+ mem_bytes_sum,mem_bytes_max,disk_read_bytes,disk_write_bytes,net_rx_bytes,net_tx_bytes,first_minute,last_minute)
+ AS (VALUES `+values("(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")+`)
  INSERT INTO app_sys_metrics(minute_ms,app_key,omitted,samples,observed_ms,cpu_ms,gpu_ms,
- mem_bytes_sum,mem_bytes_max,disk_read_bytes,disk_write_bytes,net_rx_bytes,net_tx_bytes)
+ mem_bytes_sum,mem_bytes_max,disk_read_bytes,disk_write_bytes,net_rx_bytes,net_tx_bytes,first_minute,last_minute)
  SELECT minute_ms,id,omitted,samples,observed_ms,cpu_ms,gpu_ms,
- mem_bytes_sum,mem_bytes_max,disk_read_bytes,disk_write_bytes,net_rx_bytes,net_tx_bytes
+ mem_bytes_sum,mem_bytes_max,disk_read_bytes,disk_write_bytes,net_rx_bytes,net_tx_bytes,first_minute,nullif(last_minute,0)
  FROM readings LEFT JOIN resource_apps USING(app_id,app_name) WHERE true
  ON CONFLICT(minute_ms,app_key,omitted) DO UPDATE SET
  samples=samples+excluded.samples,
@@ -160,7 +160,9 @@ func writeAppResources(tx *sqlite.Tx, block []domain.AppResourceMinute) error {
  disk_read_bytes=disk_read_bytes+excluded.disk_read_bytes,
  disk_write_bytes=disk_write_bytes+excluded.disk_write_bytes,
  net_rx_bytes=net_rx_bytes+excluded.net_rx_bytes,
- net_tx_bytes=net_tx_bytes+excluded.net_tx_bytes`, rows...)
+ net_tx_bytes=net_tx_bytes+excluded.net_tx_bytes,
+ first_minute=min(coalesce(first_minute,0),excluded.first_minute),
+ last_minute=nullif(max(coalesce(last_minute,0),coalesce(excluded.last_minute,0)),0)`, rows...)
 	return err
 }
 
@@ -226,8 +228,8 @@ func (s *store) writeAI(tx *sqlite.Tx, page domain.AIPage) error {
 			rowID = rows.Values[0][0]
 			old := rows.Values[0][1].(int64)
 			s.invalidateDays(old)
-			if len(s.hours) > 0 && old < s.hours[len(s.hours)-1].EndMS {
-				s.hours = nil
+			if len(s.intervals) > 0 && old < s.intervals[len(s.intervals)-1].EndMS {
+				s.intervals = nil
 			}
 		}
 		_, err = tx.Execute(`INSERT OR REPLACE INTO ai_usage(rowid,source,event_id,at_ms,series,
@@ -239,9 +241,13 @@ func (s *store) writeAI(tx *sqlite.Tx, page domain.AIPage) error {
 			return err
 		}
 	}
+	var earliest int64
 	for _, q := range page.Quotas {
 		if cleared > 0 && q.AtMS <= cleared {
 			continue
+		}
+		if earliest == 0 || q.AtMS < earliest {
+			earliest = q.AtMS
 		}
 		if _, err := tx.Execute(`INSERT INTO ai_quota_series(source,provider,account,scope) VALUES(?,?,?,?) ON CONFLICT DO NOTHING`, q.Source, q.Provider, q.Account, q.Scope); err != nil {
 			return err
@@ -268,9 +274,17 @@ func (s *store) writeAI(tx *sqlite.Tx, page domain.AIPage) error {
 			return err
 		}
 	}
+	if earliest > 0 {
+		// Revisit the affected half hour if a log arrives after compaction.
+		start := quotaSlot(time.UnixMilli(earliest)).UnixMilli()
+		if _, err := tx.Execute("UPDATE ai_history SET quota_before_ms=?1 WHERE id=1 AND quota_before_ms>?1", max(1, start)); err != nil {
+			return err
+		}
+	}
 	for _, c := range page.Cursors {
 		_, err := tx.Execute(`INSERT INTO ai_cursor(source,stream_hash,generation,position,updated_ms)
-   VALUES(?,?,?,?,?) ON CONFLICT(source,stream_hash) DO UPDATE SET
+   VALUES(?1,CASE WHEN length(?2)=64 AND lower(hex(unhex(?2)))=?2 THEN unhex(?2) ELSE ?2 END,?3,?4,?5)
+   ON CONFLICT(source,stream_hash) DO UPDATE SET
    generation=excluded.generation,position=excluded.position,updated_ms=excluded.updated_ms`,
 			c.Source, c.StreamHash, c.Generation, c.Position, c.UpdatedMS)
 		if err != nil {

@@ -17,7 +17,7 @@ type store struct {
 	// A history read spans multiple SQL statements. Exclude writes until
 	// those statements agree on a single revision, including during export.
 	mu        sync.Mutex
-	hours     []domain.Bucket
+	intervals []domain.Bucket
 	days      []domain.ActivityDay
 	db        *sqlite.DB
 	path      string
@@ -76,12 +76,13 @@ func (s *store) Close() error {
 	return err
 }
 
-// ShrinkMemory releases cached hourly buckets and trims SQLite's page cache
+// ShrinkMemory releases cached time buckets and trims SQLite's page cache
 // while no UI surface is open.
 func (s *store) ShrinkMemory(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.hours = nil
+	s.intervals = nil
+	s.days = nil
 	_, _ = s.db.Query(ctx, "PRAGMA shrink_memory")
 }
 
@@ -118,7 +119,7 @@ func (s *store) CountBefore(ctx context.Context, beforeMS int64) (int64, error) 
 func (s *store) Prune(ctx context.Context, beforeMS int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.hours = nil
+	s.intervals = nil
 	s.days = nil
 	batch := []sqlite.Statement{{SQL: "UPDATE app_usage SET start_ms=?,switched=0 WHERE start_ms<? AND end_ms>?", Args: []any{beforeMS, beforeMS, beforeMS}}}
 	for _, table := range retainedTables {
@@ -168,8 +169,8 @@ func pruneQuotaStates(tx *sqlite.Tx) error {
 }
 
 func (s *store) LoadCursors(ctx context.Context, source string) ([]domain.Cursor, error) {
-	rows, err := s.db.Query(ctx, `SELECT stream_hash,generation,position,updated_ms
- FROM ai_cursor WHERE source=? ORDER BY stream_hash`, source)
+	rows, err := s.db.Query(ctx, `SELECT CASE typeof(stream_hash) WHEN 'blob' THEN lower(hex(stream_hash)) ELSE stream_hash END,
+ generation,position,updated_ms FROM ai_cursor WHERE source=? ORDER BY 1`, source)
 	if err != nil {
 		return nil, fmt.Errorf("load cursors: %w", err)
 	}

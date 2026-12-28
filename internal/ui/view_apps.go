@@ -73,7 +73,7 @@ func viewApps(st *appState) {
 					return
 				}
 				h := snap.History
-				useDays := h.Window.ToMS-h.Window.FromMS > 36*3600_000 && len(h.Days) > 0
+				useDays := h.Window.Daily() && len(h.Days) > 0
 				src := h.Hours
 				if useDays {
 					src = h.Days

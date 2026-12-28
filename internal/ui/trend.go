@@ -142,7 +142,7 @@ func trendChart(label string, slots []domain.Bucket, lines []trendLine, ceiling 
 }
 
 func trendSlots(h *domain.History) []domain.Bucket {
-	if h.Window.ToMS-h.Window.FromMS > 36*3600000 && len(h.Days) > 0 {
+	if h.Window.Daily() && len(h.Days) > 0 {
 		return h.Days
 	}
 	if len(h.AIIntervals) > 0 {

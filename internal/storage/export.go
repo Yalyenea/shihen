@@ -99,7 +99,7 @@ func (s *store) Stats(ctx context.Context) (domain.DBStats, error) {
 func (s *store) Clear(ctx context.Context, scope string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.hours = nil
+	s.intervals = nil
 	s.days = nil
 	var queries []string
 	scope = strings.ToLower(strings.TrimSpace(scope))
@@ -143,7 +143,7 @@ func (s *store) Clear(ctx context.Context, scope string) error {
 		stmts = append(stmts, sqlite.Statement{SQL: "DELETE FROM ai_space"}, sqlite.Statement{SQL: "DELETE FROM ai_alert"}, sqlite.Statement{SQL: "DELETE FROM ai_daily"}, sqlite.Statement{SQL: "DELETE FROM api_days"}, sqlite.Statement{SQL: "DELETE FROM api_samples"})
 		// Session logs outlive Shihen's database. Persist the boundary atomically
 		// with the deletion so a restart or a queued page cannot restore usage.
-		stmts = append(stmts, sqlite.Statement{SQL: "UPDATE ai_history SET cleared_ms = ?", Args: []any{time.Now().UnixMilli()}})
+		stmts = append(stmts, sqlite.Statement{SQL: "UPDATE ai_history SET cleared_ms = ?,quota_before_ms=0", Args: []any{time.Now().UnixMilli()}})
 	}
 	if _, err := s.db.Transaction(ctx, stmts); err != nil {
 		return fmt.Errorf("clear %s: %w", scope, err)

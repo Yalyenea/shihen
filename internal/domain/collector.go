@@ -76,6 +76,7 @@ type Cursor struct {
 type Store interface {
 	ReadAgentSpace(context.Context, int64) ([]AgentReading, error)
 	LastStorageAlerts(context.Context, int64) ([]AgentAlert, error)
+	ReadDashboard(context.Context, Window) (History, error)
 	ReadTray(context.Context, Window, TrayQuery) (History, error)
 	AppTrendReader
 	LoadCursors(ctx context.Context, source string) ([]Cursor, error)
@@ -84,6 +85,7 @@ type Store interface {
 	Read(ctx context.Context, window Window) (History, error)
 	Prune(ctx context.Context, beforeMS int64) error
 	RollupAI(ctx context.Context, now time.Time) error
+	CompactQuotas(ctx context.Context, now time.Time) (more bool, err error)
 	RollupSystem(ctx context.Context, now time.Time) (more bool, err error)
 	CountBefore(ctx context.Context, beforeMS int64) (int64, error)
 	RecordStorageDay(ctx context.Context, now time.Time) error

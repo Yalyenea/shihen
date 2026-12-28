@@ -57,7 +57,10 @@ var schemaV15 string
 //go:embed migrations/016.sql
 var schemaV16 string
 
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16}
+//go:embed migrations/017.sql
+var schemaV17 string
+
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17}
 
 func execMigration(ctx context.Context, db *sqlite.DB, sqlText string, version int) error {
 	var stmts []sqlite.Statement

@@ -107,7 +107,7 @@ func resourcePlots(st *appState, snap *ui.Signal[*domain.Snapshot], metric *ui.S
 							if p == nil || p.MemUsed == nil {
 								return "—"
 							}
-							return agentSize(*p.MemUsed)
+							return fmtBinarySize(*p.MemUsed)
 						}).Style(stKPIVal, s.FontSize(23), s.When(compact, s.FontSize(19)))
 					})
 					plot.draw(snap, curve, line)
@@ -121,7 +121,7 @@ func resourcePlots(st *appState, snap *ui.Signal[*domain.Snapshot], metric *ui.S
 								return fmt.Sprintf(locales.CpuCoreCount(), p.CPUCores)
 							}
 							if kind == domain.Memory && p.MemUsed != nil && p.MemTotal != nil {
-								return agentSize(*p.MemUsed) + " / " + agentSize(*p.MemTotal)
+								return fmtBinarySize(*p.MemUsed) + " / " + fmtBinarySize(*p.MemTotal)
 							}
 							return "—"
 						}).Style(stNumMuted, s.SingleLine(true), s.When(compact, s.FontSize(11)))

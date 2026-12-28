@@ -5050,6 +5050,66 @@ func (msgs Messages) RollupRecent() string {
 	return Catalog.Format(msgs.locale, "rollupRecent", nil)
 }
 
+// RollupFresh says "最近 48 小时"
+// in the language the app shows.
+func RollupFresh() string {
+	return Catalog.Say("rollupFresh", nil)
+}
+
+// RollupFresh says "最近 48 小时"
+// in the language of msgs.
+func (msgs Messages) RollupFresh() string {
+	return Catalog.Format(msgs.locale, "rollupFresh", nil)
+}
+
+// RollupEarlier says "48 小时至 7 天"
+// in the language the app shows.
+func RollupEarlier() string {
+	return Catalog.Say("rollupEarlier", nil)
+}
+
+// RollupEarlier says "48 小时至 7 天"
+// in the language of msgs.
+func (msgs Messages) RollupEarlier() string {
+	return Catalog.Format(msgs.locale, "rollupEarlier", nil)
+}
+
+// RollupAppBudget says "应用记录达 2 MiB 后按小时汇总"
+// in the language the app shows.
+func RollupAppBudget() string {
+	return Catalog.Say("rollupAppBudget", nil)
+}
+
+// RollupAppBudget says "应用记录达 2 MiB 后按小时汇总"
+// in the language of msgs.
+func (msgs Messages) RollupAppBudget() string {
+	return Catalog.Format(msgs.locale, "rollupAppBudget", nil)
+}
+
+// QuotaHistoryLimit says "额度历史 ≥ 1 MiB"
+// in the language the app shows.
+func QuotaHistoryLimit() string {
+	return Catalog.Say("quotaHistoryLimit", nil)
+}
+
+// QuotaHistoryLimit says "额度历史 ≥ 1 MiB"
+// in the language of msgs.
+func (msgs Messages) QuotaHistoryLimit() string {
+	return Catalog.Format(msgs.locale, "quotaHistoryLimit", nil)
+}
+
+// QuotaHistoryRate says "48 小时前 · 每半小时首尾和重置点"
+// in the language the app shows.
+func QuotaHistoryRate() string {
+	return Catalog.Say("quotaHistoryRate", nil)
+}
+
+// QuotaHistoryRate says "48 小时前 · 每半小时首尾和重置点"
+// in the language of msgs.
+func (msgs Messages) QuotaHistoryRate() string {
+	return Catalog.Format(msgs.locale, "quotaHistoryRate", nil)
+}
+
 // RollupMedium says "第 8–30 天"
 // in the language the app shows.
 func RollupMedium() string {
@@ -5086,13 +5146,13 @@ func (msgs Messages) RollupConfirm() string {
 	return Catalog.Format(msgs.locale, "rollupConfirm", nil)
 }
 
-// RollupWarning says "将汇总已有和新增的系统历史，保留均值、峰值和总量。汇总后无法还原原始精度。"
+// RollupWarning says "将汇总已有和新增的系统历史，保留均值、峰值和总量。应用记录达到 2 MiB 时，48 …"
 // in the language the app shows.
 func RollupWarning() string {
 	return Catalog.Say("rollupWarning", nil)
 }
 
-// RollupWarning says "将汇总已有和新增的系统历史，保留均值、峰值和总量。汇总后无法还原原始精度。"
+// RollupWarning says "将汇总已有和新增的系统历史，保留均值、峰值和总量。应用记录达到 2 MiB 时，48 …"
 // in the language of msgs.
 func (msgs Messages) RollupWarning() string {
 	return Catalog.Format(msgs.locale, "rollupWarning", nil)
@@ -5110,13 +5170,13 @@ func (msgs Messages) RollupEnable() string {
 	return Catalog.Format(msgs.locale, "rollupEnable", nil)
 }
 
-// RollupWorking says "正在按天汇总系统历史…"
+// RollupWorking says "正在精简历史记录…"
 // in the language the app shows.
 func RollupWorking() string {
 	return Catalog.Say("rollupWorking", nil)
 }
 
-// RollupWorking says "正在按天汇总系统历史…"
+// RollupWorking says "正在精简历史记录…"
 // in the language of msgs.
 func (msgs Messages) RollupWorking() string {
 	return Catalog.Format(msgs.locale, "rollupWorking", nil)
@@ -10234,13 +10294,13 @@ func (msgs Messages) BackupPickFile() string {
 	return Catalog.Format(msgs.locale, "backupPickFile", nil)
 }
 
-// BackupFileType says "Shihen 数据库"
+// BackupFileType says "Shihen 备份"
 // in the language the app shows.
 func BackupFileType() string {
 	return Catalog.Say("backupFileType", nil)
 }
 
-// BackupFileType says "Shihen 数据库"
+// BackupFileType says "Shihen 备份"
 // in the language of msgs.
 func (msgs Messages) BackupFileType() string {
 	return Catalog.Format(msgs.locale, "backupFileType", nil)

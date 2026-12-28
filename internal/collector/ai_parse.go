@@ -16,14 +16,16 @@ import (
 )
 
 type checkpoint struct {
-	Salt, File, Session, Model string
-	Total                      *tokens
-	Epoch                      int
-	UsageVersion               int    `json:",omitempty"`
-	Native                     bool   `json:",omitempty"`
-	ZstdComplete               bool   `json:",omitempty"`
-	ReplayUntil                int64  `json:",omitempty"`
-	InheritedUntil             string `json:",omitempty"`
+	Salt, File     string
+	Session        string  `json:",omitempty"`
+	Model          string  `json:",omitempty"`
+	Total          *tokens `json:",omitempty"`
+	Epoch          int     `json:",omitempty"`
+	UsageVersion   int     `json:",omitempty"`
+	Native         bool    `json:",omitempty"`
+	ZstdComplete   bool    `json:",omitempty"`
+	ReplayUntil    int64   `json:",omitempty"`
+	InheritedUntil string  `json:",omitempty"`
 }
 
 func (c *checkpoint) hash(values ...string) string {
@@ -101,6 +103,44 @@ func (r limits) quotas(at time.Time) []domain.Quota {
 		result = append(result, q)
 	}
 	return result
+}
+
+// Large tool responses and messages often contain images. Identify their
+// enclosing record before copying the body. If an early field is incomplete
+// the normal parser still gets the line, including reordered usage records.
+func unmeteredCodexLine(prefix []byte) bool {
+	d := json.NewDecoder(bytes.NewReader(prefix[:min(len(prefix), 1024)]))
+	if tok, _ := d.Token(); tok != json.Delim('{') {
+		return false
+	}
+	payload, event := false, false
+	for d.More() {
+		key, err := d.Token()
+		if err != nil {
+			return false
+		}
+		value, err := d.Token()
+		if err != nil {
+			return false
+		}
+		if key == "payload" && event && value == json.Delim('{') {
+			payload = true
+			continue
+		}
+		if _, nested := value.(json.Delim); nested {
+			return false
+		}
+		if key == "type" {
+			if payload {
+				return value == "agent_message" || value == "user_message" || value == "exec_command_end"
+			}
+			if value == "response_item" {
+				return true
+			}
+			event = value == "event_msg"
+		}
+	}
+	return false
 }
 
 // Only typed accounting fields are projected. Unknown subtrees (including

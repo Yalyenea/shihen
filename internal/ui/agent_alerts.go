@@ -20,11 +20,11 @@ func agentMetric(e domain.AgentAlert) (label, value string) {
 	case domain.AgentCPU:
 		return "CPU", percentTrend(e.Peak)
 	case domain.AgentMemory:
-		return locales.Memory(), agentSize(int64(e.Peak))
+		return locales.Memory(), fmtBinarySize(int64(e.Peak))
 	case domain.AgentDisk:
-		return locales.AgentStorage(), agentSize(int64(e.Peak))
+		return locales.AgentStorage(), fmtBinarySize(int64(e.Peak))
 	case domain.AgentGrowth:
-		return locales.AgentDiskChange(), "+" + agentSize(int64(e.Peak))
+		return locales.AgentDiskChange(), "+" + fmtBinarySize(int64(e.Peak))
 	default:
 		return locales.AgentOrphans(), strconv.Itoa(int(e.Peak))
 	}
@@ -34,7 +34,7 @@ func agentProcessValue(e domain.AgentAlert) string {
 	if e.Process == "" || e.Kind == domain.AgentOrphans && e.ProcessValue <= 0 {
 		return ""
 	}
-	part := agentSize(int64(e.ProcessValue))
+	part := fmtBinarySize(int64(e.ProcessValue))
 	if e.Kind == domain.AgentCPU {
 		part = percentTrend(e.ProcessValue)
 	}
